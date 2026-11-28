@@ -3,7 +3,13 @@ import * as SecureStore from 'expo-secure-store';
 import { View } from 'react-native';
 
 import { api, ApiError, newIdempotencyKey } from '../api/client';
-import type { PassReceipt, PassSubscription, TermsVersion, TicketLot } from '../api/types';
+import type {
+  BillingCatalog,
+  PassReceipt,
+  PassSubscription,
+  TermsVersion,
+  TicketLot,
+} from '../api/types';
 import { useApp } from '../state/app';
 import { useNav, useTheme } from '../state/context';
 import { PaymentPix, paymentState } from '../ui/PaymentPix';
@@ -39,6 +45,7 @@ import {
   Txt,
 } from '../ui/kit';
 import { cents, dateOnly, shortDateTime } from '../ui/datetime';
+import { catalogStatusLabel, paymentMethodLabel } from '../ui/catalog';
 import { Icon } from '../ui/icons';
 import {
   BAND_LABELS,
@@ -48,6 +55,7 @@ import {
   TICKET_REFERENCE_CENTS,
 } from '../ui/tickets';
 import type { ScreenDef } from './types';
+import { CatalogSubscriptionScreen } from './catalog';
 
 const TICKET_SALES_DISCONTINUED_TEXT =
   'Os pacotes de ingressos foram substituídos pela assinatura. Escolha um plano para receber a franquia de cada ciclo.';
@@ -142,18 +150,210 @@ function LotList({ lots }: { lots: TicketLot[] }) {
   );
 }
 
+function LegacySubscriptionCard({
+  pass,
+  cycle,
+  passFailure,
+  onRetry,
+}: {
+  pass: PassSubscription | null;
+  cycle: PassSubscription['current_cycle'];
+  passFailure: boolean;
+  onRetry: () => void;
+}) {
+  const nav = useNav();
+  const subscriptionActive = pass?.status === 'active';
+  const subscriptionExpiry = cycle?.expires_at ?? cycle?.ends_at ?? null;
+  return (
+    <Card tone={subscriptionActive ? 'lime' : 'surface'}>
+      <Row between>
+        <Txt variant="h3">Assinatura</Txt>
+        <Badge tone={subscriptionActive ? 'lime' : pass ? 'orange' : 'default'}>
+          {passStatusLabel(pass?.status)}
+        </Badge>
+      </Row>
+      {pass ? (
+        <>
+          <Txt variant="tiny" style={{ marginTop: 4 }}>
+            {pass.plan_label} · {pass.tickets_per_month} ingressos/mês ·{' '}
+            {planDurationLabel(pass.cycle_months)}
+          </Txt>
+          {cycle ? (
+            <View style={{ marginTop: 7 }}>
+              <Kv label="Franquia do ciclo" value={`${cycle.tickets_granted} ingressos`} />
+              <Kv label="Usados" value={`${cycle.tickets_used}`} />
+              <Kv label="Restantes" value={`${cycle.tickets_remaining} · não acumula`} />
+              <Kv
+                label="Expira em"
+                value={subscriptionExpiry ? dateOnly(subscriptionExpiry) : 'fim do ciclo'}
+              />
+            </View>
+          ) : (
+            <Txt variant="tiny" style={{ marginTop: 6 }}>
+              Nenhum ciclo em andamento. A franquia é entregue mês a mês.
+            </Txt>
+          )}
+          <Btn
+            tone="ghost"
+            onPress={() =>
+              nav.go(pass.status === 'pending' ? 'checkout-pass' : 'pass-manage', {
+                planCode: pass.plan_code,
+              })
+            }
+          >
+            {pass.status === 'pending' ? 'Continuar pagamento' : 'Gerenciar assinatura'}
+          </Btn>
+        </>
+      ) : passFailure ? (
+        <>
+          <Txt variant="tiny" style={{ marginTop: 4 }}>
+            Não foi possível carregar sua assinatura agora. Seu saldo e o crédito legado não foram
+            alterados.
+          </Txt>
+          <Btn tone="ghost" onPress={onRetry}>
+            Tentar novamente
+          </Btn>
+        </>
+      ) : (
+        <>
+          <Txt variant="tiny" style={{ marginTop: 4 }}>
+            Você ainda não tem assinatura. A franquia é entregue no ciclo e não acumula.
+          </Txt>
+          <Btn tone="primary" go="pass">
+            Ver planos
+          </Btn>
+        </>
+      )}
+    </Card>
+  );
+}
+
+function CatalogSubscriptionCard({ catalog }: { catalog: BillingCatalog }) {
+  const nav = useNav();
+  const { palette } = useTheme();
+  const current = catalog.current_subscription;
+  const active = current?.status.toUpperCase() === 'ACTIVE';
+  const plans = [...catalog.plans].sort(
+    (left, right) => left.tickets_per_month - right.tickets_per_month,
+  );
+  return (
+    <>
+      <Card tone={active ? 'lime' : 'surface'}>
+        <Row between>
+          <Txt variant="h3">Assinatura</Txt>
+          <Badge tone={active ? 'lime' : current ? 'orange' : 'default'}>
+            {catalogStatusLabel(current?.status)}
+          </Badge>
+        </Row>
+        {current ? (
+          <>
+            <Txt variant="tiny" style={{ marginTop: 4 }}>
+              {current.plan_label} · {current.tickets_per_month} ingressos/mês ·{' '}
+              {paymentMethodLabel(current.payment_method, current.installments)}
+            </Txt>
+            {current.ends_at ? (
+              <Txt variant="tiny" style={{ marginTop: 3 }}>
+                Vai até {dateOnly(current.ends_at)}.
+              </Txt>
+            ) : null}
+            <Btn
+              tone="ghost"
+              onPress={() => nav.go('catalog-manage', { kind: 'subscription', id: current.id })}
+            >
+              {active ? 'Gerenciar assinatura' : 'Continuar pagamento'}
+            </Btn>
+          </>
+        ) : (
+          <>
+            <Txt variant="tiny" style={{ marginTop: 4 }}>
+              Escolha um plano mensal. A franquia cai todo mês e não acumula.
+            </Txt>
+            <Btn tone="primary" go="pass">
+              Ver planos
+            </Btn>
+          </>
+        )}
+      </Card>
+      {plans.length ? (
+        <CardList>
+          {plans.map((plan, index) => (
+            <ListRow
+              key={plan.code}
+              last={index === plans.length - 1}
+              onPress={() => {
+                if (current && !active) {
+                  nav.go('catalog-manage', { kind: 'subscription', id: current.id });
+                  return;
+                }
+                if (active) {
+                  nav.toast('Sua assinatura atual segue até o fim do mês.');
+                  return;
+                }
+                nav.go('catalog-checkout', { kind: 'subscription', code: plan.code });
+              }}
+            >
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
+                  {plan.tickets_per_month} ingressos/mês
+                </Text>
+                <Text style={{ fontSize: 13, color: palette.muted }}>
+                  Pix {cents(plan.pix_cents)} · cartão 1x {cents(plan.card_1x_cents)}
+                </Text>
+              </View>
+              <Txt variant="tiny" color="soft">
+                mensal
+              </Txt>
+            </ListRow>
+          ))}
+        </CardList>
+      ) : null}
+      {catalog.season_pass ? (
+        <Card
+          tone="blue"
+          onPress={() => nav.go('season-pass')}
+          accessibilityLabel="Ver passe de temporada"
+        >
+          <Row between>
+            <Txt variant="h3">Passe de temporada</Txt>
+            <Badge tone="blue">
+              {catalog.current_season_pass
+                ? catalogStatusLabel(catalog.current_season_pass.status)
+                : 'SEPARADO'}
+            </Badge>
+          </Row>
+          <Txt variant="tiny" style={{ marginTop: 4 }}>
+            {catalog.season_pass.tickets_included} ingressos grátis e os benefícios da temporada.
+          </Txt>
+          <Txt variant="tiny" style={{ marginTop: 3 }}>
+            Pix {cents(catalog.season_pass.pix_cents)} · cartão 1x{' '}
+            {cents(catalog.season_pass.card_1x_cents)} · 3x{' '}
+            {cents(catalog.season_pass.card_3x_cents)}
+          </Txt>
+        </Card>
+      ) : null}
+    </>
+  );
+}
+
 function Wallet() {
   const { palette } = useTheme();
   const nav = useNav();
-  const { wallet, pass, loadWallet, loadPass } = useApp();
+  const { wallet, pass, loadWallet, loadPass, billingCatalog, billingLegacy, loadBillingCatalog } =
+    useApp();
   const [loading, setLoading] = useState(true);
   const [failure, setFailure] = useState<'unavailable' | 'network' | null>(null);
   const [passFailure, setPassFailure] = useState(false);
+  const [catalogFailure, setCatalogFailure] = useState(false);
   const load = () => {
     setLoading(true);
     setFailure(null);
     setPassFailure(false);
-    return Promise.all([loadWallet(), loadPass().catch(() => setPassFailure(true))])
+    setCatalogFailure(false);
+    return Promise.all([
+      loadWallet(),
+      loadPass().catch(() => setPassFailure(true)),
+      loadBillingCatalog().catch(() => setCatalogFailure(true)),
+    ])
       .catch((error) => {
         setFailure(
           error instanceof ApiError && error.code === 'balance_unavailable'
@@ -165,7 +365,19 @@ function Wallet() {
   };
   useEffect(() => {
     let active = true;
-    Promise.all([loadWallet(), loadPass().catch(() => setPassFailure(true))])
+    Promise.all([
+      loadWallet(),
+      loadPass().catch(() => {
+        if (active) {
+          setPassFailure(true);
+        }
+      }),
+      loadBillingCatalog().catch(() => {
+        if (active) {
+          setCatalogFailure(true);
+        }
+      }),
+    ])
       .catch((error) => {
         if (active) {
           setFailure(
@@ -183,7 +395,7 @@ function Wallet() {
     return () => {
       active = false;
     };
-  }, [loadPass, loadWallet]);
+  }, [loadBillingCatalog, loadPass, loadWallet]);
   const retry = () => {
     void load();
   };
@@ -218,8 +430,6 @@ function Wallet() {
   const free = freeTickets(lots);
   const cycle = pass?.current_cycle ?? null;
   const subscriptionRemaining = cycle?.tickets_remaining ?? 0;
-  const subscriptionExpiry = cycle?.expires_at ?? cycle?.ends_at ?? null;
-  const subscriptionActive = pass?.status === 'active';
 
   if (failure) {
     return (
@@ -266,7 +476,14 @@ function Wallet() {
           ingressos disponíveis
         </Txt>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 12 }}>
-          <Badge>ASSINATURA {subscriptionRemaining}</Badge>
+          <Badge>
+            ASSINATURA{' '}
+            {billingCatalog
+              ? billingCatalog.current_subscription?.status.toUpperCase() === 'ACTIVE'
+                ? 'ATIVA'
+                : '—'
+              : subscriptionRemaining}
+          </Badge>
           <Badge>LEGADO {legacy}</Badge>
           <Badge>GRÁTIS {free}</Badge>
         </View>
@@ -274,66 +491,36 @@ function Wallet() {
       <Btn tone="ghost" go="wallet-breakdown">
         Ver detalhes
       </Btn>
-      <Card tone={subscriptionActive ? 'lime' : 'surface'}>
-        <Row between>
-          <Txt variant="h3">Assinatura</Txt>
-          <Badge tone={subscriptionActive ? 'lime' : pass ? 'orange' : 'default'}>
-            {passStatusLabel(pass?.status)}
-          </Badge>
-        </Row>
-        {pass ? (
-          <>
-            <Txt variant="tiny" style={{ marginTop: 4 }}>
-              {pass.plan_label} · {pass.tickets_per_month} ingressos/mês ·{' '}
-              {planDurationLabel(pass.cycle_months)}
-            </Txt>
-            {cycle ? (
-              <View style={{ marginTop: 7 }}>
-                <Kv label="Franquia do ciclo" value={`${cycle.tickets_granted} ingressos`} />
-                <Kv label="Usados" value={`${cycle.tickets_used}`} />
-                <Kv label="Restantes" value={`${cycle.tickets_remaining} · não acumula`} />
-                <Kv
-                  label="Expira em"
-                  value={subscriptionExpiry ? dateOnly(subscriptionExpiry) : 'fim do ciclo'}
-                />
-              </View>
-            ) : (
-              <Txt variant="tiny" style={{ marginTop: 6 }}>
-                Nenhum ciclo em andamento. A franquia é entregue mês a mês.
-              </Txt>
-            )}
-            <Btn
-              tone="ghost"
-              onPress={() =>
-                nav.go(pass.status === 'pending' ? 'checkout-pass' : 'pass-manage', {
-                  planCode: pass.plan_code,
-                })
-              }
-            >
-              {pass.status === 'pending' ? 'Continuar pagamento' : 'Gerenciar assinatura'}
-            </Btn>
-          </>
-        ) : passFailure ? (
-          <>
-            <Txt variant="tiny" style={{ marginTop: 4 }}>
-              Não foi possível carregar sua assinatura agora. Seu saldo e o crédito legado não foram
-              alterados.
-            </Txt>
-            <Btn tone="ghost" onPress={retry}>
-              Tentar novamente
-            </Btn>
-          </>
-        ) : (
-          <>
-            <Txt variant="tiny" style={{ marginTop: 4 }}>
-              Você ainda não tem assinatura. A franquia é entregue no ciclo e não acumula.
-            </Txt>
-            <Btn tone="primary" go="pass">
-              Ver planos
-            </Btn>
-          </>
-        )}
-      </Card>
+      {billingCatalog ? (
+        <CatalogSubscriptionCard catalog={billingCatalog} />
+      ) : billingLegacy ? (
+        <LegacySubscriptionCard
+          pass={pass}
+          cycle={cycle}
+          passFailure={passFailure}
+          onRetry={retry}
+        />
+      ) : catalogFailure ? (
+        <Card>
+          <Row between>
+            <Txt variant="h3">Assinatura</Txt>
+            <Badge tone="orange">INDISPONÍVEL</Badge>
+          </Row>
+          <Txt variant="tiny" style={{ marginTop: 4 }}>
+            Não foi possível carregar os planos agora. Seu saldo e o crédito legado não foram
+            alterados.
+          </Txt>
+          <Btn
+            tone="ghost"
+            onPress={() => {
+              setCatalogFailure(false);
+              loadBillingCatalog().catch(() => setCatalogFailure(true));
+            }}
+          >
+            Tentar novamente
+          </Btn>
+        </Card>
+      ) : null}
       <Row between>
         <Txt variant="h3">Lotes ativos</Txt>
         <Txt variant="tiny">{lots.length} lotes</Txt>
@@ -354,7 +541,9 @@ function Wallet() {
           {
             icon: 'trophy' as const,
             title: 'Passe JOGA',
-            sub: 'Planos mensal, trimestral e semestral',
+            sub: billingCatalog
+              ? 'Assinatura mensal e passe de temporada'
+              : 'Planos mensal, trimestral e semestral',
             go: 'pass',
           },
           {
@@ -715,7 +904,7 @@ function InsufficientTickets() {
   );
 }
 
-function Pass() {
+function LegacyPass() {
   const { palette } = useTheme();
   const nav = useNav();
   const { pass, passPlans, loadPass } = useApp();
@@ -893,6 +1082,65 @@ function Pass() {
       <TextBtn go="pass-past-due" muted>
         Minha assinatura está em atraso
       </TextBtn>
+    </Page>
+  );
+}
+
+/** Rota `pass`: catálogo v2 quando a flag está ligada; legado intacto no 404. */
+function Pass() {
+  const { billingCatalog, billingLegacy, loadBillingCatalog } = useApp();
+  const [loading, setLoading] = useState(!billingCatalog && !billingLegacy);
+
+  useEffect(() => {
+    if (billingCatalog || billingLegacy) {
+      return;
+    }
+    let active = true;
+    loadBillingCatalog()
+      .catch(() => undefined)
+      .finally(() => {
+        if (active) {
+          setLoading(false);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [billingCatalog, billingLegacy, loadBillingCatalog]);
+
+  if (billingLegacy) {
+    return <LegacyPass />;
+  }
+  if (billingCatalog) {
+    return <CatalogSubscriptionScreen />;
+  }
+  if (loading) {
+    return (
+      <Page title="Assinatura">
+        <LoadingState label="Buscando os planos do JOGA." variant="heroList" />
+      </Page>
+    );
+  }
+  return (
+    <Page title="Assinatura">
+      <StateScreen
+        icon="wifi-off"
+        title="Não foi possível carregar os planos"
+        text="Verifique a conexão e tente novamente. Nenhuma cobrança foi feita."
+        actions={
+          <Btn
+            tone="primary"
+            onPress={() => {
+              setLoading(true);
+              loadBillingCatalog()
+                .catch(() => undefined)
+                .finally(() => setLoading(false));
+            }}
+          >
+            Tentar novamente
+          </Btn>
+        }
+      />
     </Page>
   );
 }

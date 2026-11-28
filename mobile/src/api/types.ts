@@ -483,6 +483,166 @@ export type PassReceipt = {
   paid_at: string;
 };
 
+/** Catálogo mensal 20/40/70 e passe de temporada (ADR 0079). */
+export type CatalogPlan = {
+  code: string;
+  label: string;
+  tickets_per_month: number;
+  months: number;
+  pix_cents: number;
+  card_1x_cents: number;
+  entitlements: string[];
+};
+
+export type CatalogSeasonPassProduct = {
+  code: string;
+  label: string;
+  months: number;
+  tickets_included: number;
+  pix_cents: number;
+  card_1x_cents: number;
+  card_3x_cents: number;
+  card_3x_installments_cents: number[];
+  entitlements: string[];
+};
+
+export type CatalogPaymentMethods = {
+  pix: { installments: number[] };
+  card: { subscription: number[]; season_pass: number[] };
+};
+
+export type CatalogPaymentPix = {
+  qr_code: string | null;
+  copy_paste: string | null;
+  expires_at: string | null;
+};
+
+export type CatalogPayment = {
+  status: string;
+  amount_cents: number;
+  pix: CatalogPaymentPix | null;
+  checkout_url: string | null;
+};
+
+export type CatalogCycle = {
+  month_index: number;
+  tickets: number;
+  period: string;
+  starts_at: string;
+  ends_at: string;
+  status: string;
+  delivered_at: string | null;
+};
+
+export type CatalogSubscription = {
+  id: string;
+  plan_code: string;
+  plan_label: string;
+  status: string;
+  tickets_per_month: number;
+  amount_cents: number;
+  payment_method: string;
+  installments: number;
+  starts_at: string | null;
+  ends_at: string | null;
+  paid_at: string | null;
+  cycles?: CatalogCycle[];
+};
+
+export type CatalogSeasonPass = {
+  id: string;
+  status: string;
+  tickets_included: number;
+  tickets_granted: number;
+  tickets_redeemed: number;
+  amount_cents: number;
+  payment_method: string;
+  installments: number;
+  starts_at: string | null;
+  ends_at: string | null;
+  paid_at: string | null;
+};
+
+export type BillingCatalog = {
+  catalog_version: number;
+  plans: CatalogPlan[];
+  season_pass: CatalogSeasonPassProduct | null;
+  payment_methods: CatalogPaymentMethods;
+  refund_enabled: boolean;
+  current_subscription: CatalogSubscription | null;
+  current_season_pass: CatalogSeasonPass | null;
+};
+
+export type CatalogSubscriptionPurchase = {
+  subscription: CatalogSubscription;
+  payment: CatalogPayment;
+};
+
+export type CatalogSeasonPassPurchase = {
+  season_pass: CatalogSeasonPass;
+  payment: CatalogPayment;
+};
+
+/**
+ * Resposta de `GET /{id}` e `POST /{id}/sync`: o contrato fixa o produto; o
+ * pagamento pode vir junto ou ficar de fora. O app normaliza os dois formatos.
+ */
+export type CatalogSubscriptionDetail =
+  CatalogSubscription | { subscription: CatalogSubscription; payment?: CatalogPayment };
+
+export type CatalogSeasonPassDetail =
+  CatalogSeasonPass | { season_pass: CatalogSeasonPass; payment?: CatalogPayment };
+
+/** Reembolso calculado pelo serviço; o app nunca calcula o valor localmente. */
+export type CatalogRefund = {
+  status: string;
+  refunded_at: string | null;
+  gross_cents: number;
+  fee_cents: number;
+  deduction_cents: number;
+  net_cents: number;
+};
+
+/**
+ * Cotação sem side effects. `refund_enabled` e `eligible` são a autoridade
+ * para mostrar ou esconder o pedido; o app só formata os valores.
+ */
+export type CatalogRefundQuote = {
+  status: 'quoted' | 'processed' | 'pending' | 'failed';
+  eligible: boolean;
+  refund_enabled: boolean;
+  gross_cents: number;
+  fee_cents: number;
+  deduction_cents: number;
+  net_cents: number;
+  unavailable_reason: string | null;
+};
+
+/** Recibo interno; o contrato não fixa todos os campos, então só mostramos os presentes. */
+export type CatalogReceipt = {
+  receipt_id?: string | null;
+  status?: string | null;
+  product?: string | null;
+  product_label?: string | null;
+  plan_code?: string | null;
+  plan_label?: string | null;
+  payment_method?: string | null;
+  installments?: number | null;
+  amount_cents?: number | null;
+  paid_at?: string | null;
+  issued_at?: string | null;
+  starts_at?: string | null;
+  ends_at?: string | null;
+  tickets_per_month?: number | null;
+  tickets_included?: number | null;
+  tickets_granted?: number | null;
+  tickets_redeemed?: number | null;
+  gross_cents?: number | null;
+  fee_cents?: number | null;
+  net_cents?: number | null;
+  description?: string | null;
+};
+
 export type Band = {
   id: string;
   code: string;

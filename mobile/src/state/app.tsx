@@ -32,6 +32,7 @@ import {
 import type {
   Availability,
   Badge,
+  BillingCatalog,
   Booking,
   Clan,
   ClanMember,
@@ -151,6 +152,9 @@ type AppValue = {
   ratings: Record<string, MyRating>;
   pass: PassSubscription | null;
   passPlans: PassPlan[];
+  billingCatalog: BillingCatalog | null;
+  /** `/me/catalog` respondeu 404: a carteira mantém a UI legada. */
+  billingLegacy: boolean;
   venues: Venue[];
   friends: Friend[];
   friendRequestsIncoming: FriendRequest[];
@@ -195,6 +199,7 @@ type AppValue = {
   cancelQueue: () => Promise<QueueCancelOutcome>;
   clearQueueNotice: () => void;
   loadPass: () => Promise<void>;
+  loadBillingCatalog: () => Promise<BillingCatalog | null>;
   loadSocial: () => Promise<void>;
   loadClan: () => Promise<void>;
   loadClanMessages: (clanId: string) => Promise<ClanMessage[]>;
@@ -278,6 +283,9 @@ export function AppProvider({ children }: PropsWithChildren) {
   const [ratings, setRatings] = useState<Record<string, MyRating>>({});
   const [pass, setPass] = useState<PassSubscription | null>(null);
   const [passPlans, setPassPlans] = useState<PassPlan[]>([]);
+  /** Catálogo v2; `billingLegacy` só fica true quando a rota responde 404. */
+  const [billingCatalog, setBillingCatalog] = useState<BillingCatalog | null>(null);
+  const [billingLegacy, setBillingLegacy] = useState(false);
   const [venues, setVenues] = useState<Venue[]>([]);
   const [friends, setFriends] = useState<Friend[]>([]);
   const [friendRequestsIncoming, setFriendRequestsIncoming] = useState<FriendRequest[]>([]);
@@ -563,6 +571,8 @@ export function AppProvider({ children }: PropsWithChildren) {
     setRatings({});
     setPass(null);
     setPassPlans([]);
+    setBillingCatalog(null);
+    setBillingLegacy(false);
     setVenues([]);
     setFriends([]);
     setInvites([]);
@@ -770,6 +780,27 @@ export function AppProvider({ children }: PropsWithChildren) {
     const [plans, current] = await Promise.all([api.passes.plans(token), api.passes.get(token)]);
     setPassPlans(plans.plans);
     setPass(current.subscription);
+  }, [token]);
+
+  const loadBillingCatalog = useCallback(async () => {
+    if (!token) {
+      return null;
+    }
+    try {
+      const result = await api.billing.catalog(token);
+      setBillingCatalog(result);
+      setBillingLegacy(false);
+      return result;
+    } catch (error) {
+      // Só o 404 desliga o catálogo v2. Rede/5xx mantêm o erro visível para
+      // a tela oferecer nova tentativa em vez de trocar de contrato sozinha.
+      if (error instanceof ApiError && error.status === 404) {
+        setBillingCatalog(null);
+        setBillingLegacy(true);
+        return null;
+      }
+      throw error;
+    }
   }, [token]);
 
   const loadSocial = useCallback(async () => {
@@ -1475,6 +1506,8 @@ export function AppProvider({ children }: PropsWithChildren) {
       ratings,
       pass,
       passPlans,
+      billingCatalog,
+      billingLegacy,
       venues,
       friends,
       friendRequestsIncoming,
@@ -1517,6 +1550,7 @@ export function AppProvider({ children }: PropsWithChildren) {
       cancelQueue,
       clearQueueNotice,
       loadPass,
+      loadBillingCatalog,
       loadSocial,
       loadClan,
       loadClanMessages,
@@ -1565,6 +1599,8 @@ export function AppProvider({ children }: PropsWithChildren) {
       ratings,
       pass,
       passPlans,
+      billingCatalog,
+      billingLegacy,
       venues,
       friends,
       friendRequestsIncoming,
@@ -1603,6 +1639,7 @@ export function AppProvider({ children }: PropsWithChildren) {
       cancelQueue,
       clearQueueNotice,
       loadPass,
+      loadBillingCatalog,
       loadSocial,
       loadClan,
       loadClanMessages,

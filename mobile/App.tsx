@@ -36,6 +36,7 @@ import { emailScreens } from './src/screens/email';
 import { coreScreens } from './src/screens/core';
 import { venueScreens } from './src/screens/venues';
 import { walletScreens } from './src/screens/wallet';
+import { catalogScreens } from './src/screens/catalog';
 import { seasonScreens } from './src/screens/season';
 import { statsScreens } from './src/screens/stats';
 import { socialScreens } from './src/screens/social';
@@ -93,6 +94,7 @@ const ALL_SCREENS: ScreenDef[] = [
   ...coreScreens,
   ...venueScreens,
   ...walletScreens,
+  ...catalogScreens,
   ...seasonScreens,
   ...statsScreens,
   ...socialScreens,
