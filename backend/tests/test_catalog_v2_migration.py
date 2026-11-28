@@ -132,6 +132,7 @@ def test_upgrade_is_additive_and_downgrade_is_reversible(
         "catalog_v2_subscription_cycles",
         "catalog_v2_season_passes",
         "catalog_v2_season_pass_deliveries",
+        "catalog_v2_refunds",
     }
 
     products = connection.execute(

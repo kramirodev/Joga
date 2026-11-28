@@ -314,6 +314,12 @@ class Settings(BaseSettings):
     # separado, com preço por meio/parcelamento e reembolso proporcional.
     # Desligada por padrão: enquanto falsa, o piloto da ADR 0070 não muda.
     catalog_v2_enabled: bool = False
+    # Reembolso proporcional ao não usado (ADR 0079 §6) é decisão do dono e é
+    # reversível por configuração. Só alcançável com ``catalog_v2_enabled``.
+    catalog_v2_refund_enabled: bool = True
+    # URL de retorno do Checkout Pro do cartão. Vazio mantém o preference sem
+    # ``back_urls`` em ambiente local/teste.
+    catalog_v2_card_back_url: str | None = Field(default=None, max_length=500)
 
     # Organização da plataforma que possui as quadras públicas. Não aparece em
     # listagens de estabelecimentos e é operada por platform_admin sem vínculo.

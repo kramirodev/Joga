@@ -146,7 +146,7 @@ class PurchasePayment(Base):
     __tablename__ = "purchase_payments"
     __table_args__ = (
         CheckConstraint(
-            "kind IN ('ticket_pack', 'pass')",
+            "kind IN ('ticket_pack', 'pass', 'catalog_v2_subscription', 'catalog_v2_season_pass')",
             name="kind_valid",
         ),
         CheckConstraint("amount_cents > 0", name="amount_positive"),
@@ -168,7 +168,7 @@ class PurchasePayment(Base):
     user_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
-    kind: Mapped[str] = mapped_column(String(20), nullable=False)
+    kind: Mapped[str] = mapped_column(String(24), nullable=False)
     reference_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
     amount_cents: Mapped[int] = mapped_column(Integer, nullable=False)
     provider: Mapped[str | None] = mapped_column(String(20), nullable=True)
@@ -180,6 +180,9 @@ class PurchasePayment(Base):
     qr_code: Mapped[str | None] = mapped_column(String(2000), nullable=True)
     qr_code_base64: Mapped[str | None] = mapped_column(Text, nullable=True)
     ticket_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    # Checkout Pro (cartão): URL hospedada pelo PSP. O backend nunca recebe
+    # número de cartão, CVV ou qualquer dado cru do meio.
+    checkout_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

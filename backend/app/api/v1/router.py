@@ -10,6 +10,7 @@ from app.api.v1.auth import router as auth_router
 from app.api.v1.avatar import router as avatar_router
 from app.api.v1.bookings import router as bookings_router
 from app.api.v1.catalog import router as catalog_router
+from app.api.v1.catalog_v2 import router as catalog_v2_router
 from app.api.v1.chat import router as chat_router
 from app.api.v1.clans import router as clans_router
 from app.api.v1.discovery import router as discovery_router
@@ -67,6 +68,7 @@ api_router.include_router(bookings_router)
 api_router.include_router(substitutions_router)
 api_router.include_router(tickets_router)
 api_router.include_router(passes_router)
+api_router.include_router(catalog_v2_router)
 api_router.include_router(presence_router)
 api_router.include_router(payments_router)
 api_router.include_router(chat_router)

@@ -32,6 +32,7 @@ TERMS_ACCEPTANCE_CONTEXTS = (
     "credit_purchase",
     "pass_purchase",
     "booking_ceiling",
+    "catalog_v2_purchase",
 )
 
 
@@ -70,7 +71,8 @@ class TermsAcceptance(Base):
     __tablename__ = "terms_acceptances"
     __table_args__ = (
         CheckConstraint(
-            "context IN ('signup', 'credit_purchase', 'pass_purchase', 'booking_ceiling')",
+            "context IN ('signup', 'credit_purchase', 'pass_purchase', "
+            "'booking_ceiling', 'catalog_v2_purchase')",
             name="context_valid",
         ),
         UniqueConstraint(

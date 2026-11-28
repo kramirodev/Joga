@@ -81,12 +81,41 @@ class RefundResult:
     raw: dict[str, Any]
 
 
+@dataclass(frozen=True)
+class CheckoutPreferenceRequest:
+    """Dados mínimos do Checkout Pro. Nunca inclui dado cru de cartão."""
+
+    external_reference: str
+    amount_cents: int
+    description: str
+    payer_email: str | None
+    installments_max: int = 1
+    metadata: dict[str, Any] | None = None
+    back_urls: dict[str, str] | None = None
+
+
+@dataclass(frozen=True)
+class CheckoutPreferenceResult:
+    """Preference criada no PSP; o cartão é digitado apenas no domínio dele."""
+
+    provider: str
+    preference_id: str
+    init_point: str
+    sandbox_init_point: str | None
+    status: str
+    raw: dict[str, Any]
+
+
 class PspAdapter(Protocol):
-    """Contrato mínimo para cobrança Pix e consulta de status."""
+    """Contrato mínimo para cobrança Pix, cartão e consulta de status."""
 
     provider_name: str
 
     def create_pix_charge(self, request: PixChargeRequest) -> PixChargeResult: ...
+
+    def create_checkout_preference(
+        self, request: CheckoutPreferenceRequest
+    ) -> CheckoutPreferenceResult: ...
 
     def get_order(self, provider_order_id: str) -> ProviderStatus: ...
 
@@ -134,6 +163,26 @@ class SimulatorPspAdapter:
             amount_cents=None,
             external_reference=None,
             raw={"simulated": True},
+        )
+
+    def create_checkout_preference(
+        self, request: CheckoutPreferenceRequest
+    ) -> CheckoutPreferenceResult:
+        """Preference fake determinística; não existe checkout real no simulador."""
+
+        digest = hashlib.sha256(request.external_reference.encode("utf-8")).hexdigest()
+        preference_id = f"SIM-PREF-{digest[:12].upper()}"
+        return CheckoutPreferenceResult(
+            provider=self.provider_name,
+            preference_id=preference_id,
+            init_point=f"https://simulator.invalid/checkout/{preference_id}",
+            sandbox_init_point=f"https://sandbox.simulator.invalid/checkout/{preference_id}",
+            status="pending",
+            raw={
+                "simulated": True,
+                "external_reference": request.external_reference,
+                "installments": request.installments_max,
+            },
         )
 
     def get_payment(self, provider_payment_id: str) -> ProviderStatus:
@@ -232,6 +281,55 @@ class MercadoPagoAdapter:
             return _parse_order(response.json(), request)
         except (KeyError, TypeError, ValueError) as exc:
             raise PspInvalidResponse("resposta inválida do Mercado Pago") from exc
+
+    def create_checkout_preference(
+        self, request: CheckoutPreferenceRequest
+    ) -> CheckoutPreferenceResult:
+        """Cria uma preference do Checkout Pro; o cartão fica no domínio do MP."""
+
+        payload: dict[str, Any] = {
+            "items": [
+                {
+                    "id": request.external_reference,
+                    "title": request.description[:256],
+                    "quantity": 1,
+                    "currency_id": "BRL",
+                    "unit_price": _amount_string(request.amount_cents),
+                }
+            ],
+            "external_reference": request.external_reference,
+            "payment_methods": {"installments": request.installments_max},
+        }
+        if request.payer_email:
+            payload["payer"] = {"email": request.payer_email}
+        if self.notification_url:
+            payload["notification_url"] = self.notification_url
+        if request.back_urls:
+            payload["back_urls"] = request.back_urls
+            payload["auto_return"] = "approved"
+        if request.metadata:
+            payload["metadata"] = request.metadata
+        headers = {**self._headers, "X-Idempotency-Key": request.external_reference}
+        try:
+            response = self._client.post("/checkout/preferences", json=payload, headers=headers)
+            response.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise PspUnavailable("falha ao criar preference no Mercado Pago") from exc
+        try:
+            raw = response.json()
+            preference_id = str(raw["id"])
+            init_point = str(raw["init_point"])
+            sandbox = raw.get("sandbox_init_point")
+            return CheckoutPreferenceResult(
+                provider="mercadopago",
+                preference_id=preference_id,
+                init_point=init_point,
+                sandbox_init_point=str(sandbox) if sandbox else None,
+                status="pending",
+                raw=raw,
+            )
+        except (KeyError, TypeError, ValueError) as exc:
+            raise PspInvalidResponse("resposta de preference inválida do Mercado Pago") from exc
 
     def get_order(self, provider_order_id: str) -> ProviderStatus:
         try:
@@ -419,6 +517,8 @@ def build_psp_adapter(settings: Settings | None = None) -> PspAdapter:
 
 
 __all__ = [
+    "CheckoutPreferenceRequest",
+    "CheckoutPreferenceResult",
     "MercadoPagoAdapter",
     "PixChargeRequest",
     "PixChargeResult",
