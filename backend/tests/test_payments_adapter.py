@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 import httpx
 
 from app.modules.payments.adapter import (
+    CheckoutPreferenceRequest,
     MercadoPagoAdapter,
     PixChargeRequest,
     SimulatorPspAdapter,
@@ -251,3 +252,74 @@ def test_webhook_signature_round_trip() -> None:
         request_id=request_id,
         data_id=data_id,
     )
+
+
+def test_simulator_checkout_preference_is_deterministic() -> None:
+    request = CheckoutPreferenceRequest(
+        external_reference="catalog_v2_season_pass:abc",
+        amount_cents=4_699,
+        description="JOGA - Passe",
+        payer_email="test@example.com",
+        installments_max=3,
+    )
+    adapter = SimulatorPspAdapter()
+    first = adapter.create_checkout_preference(request)
+    second = adapter.create_checkout_preference(request)
+    assert first.preference_id == second.preference_id
+    assert first.init_point == second.init_point
+    assert first.status == "pending"
+
+
+def test_mercadopago_checkout_preference_has_no_card_data() -> None:
+    captured: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["path"] = request.url.path
+        captured["idempotency"] = request.headers.get("x-idempotency-key")
+        captured["payload"] = json.loads(request.content)
+        return httpx.Response(
+            201,
+            json={
+                "id": "PREF01",
+                "init_point": "https://mercadopago.test/checkout/PREF01",
+                "sandbox_init_point": "https://sandbox.test/checkout/PREF01",
+            },
+        )
+
+    client = httpx.Client(
+        base_url="https://api.mercadopago.test",
+        transport=httpx.MockTransport(handler),
+    )
+    adapter = MercadoPagoAdapter(
+        "TEST-TOKEN",
+        base_url="https://api.mercadopago.test",
+        notification_url="https://example.test/webhook",
+        timeout_seconds=5,
+        client=client,
+    )
+    back_url = "https://example.test/app/catalog"
+    result = adapter.create_checkout_preference(
+        CheckoutPreferenceRequest(
+            external_reference="catalog_v2_season_pass:abc",
+            amount_cents=4_699,
+            description="JOGA - Passe",
+            payer_email="test@example.com",
+            installments_max=3,
+            back_urls={"success": back_url, "failure": back_url, "pending": back_url},
+        )
+    )
+
+    assert captured["path"] == "/checkout/preferences"
+    assert captured["idempotency"] == "catalog_v2_season_pass:abc"
+    payload = captured["payload"]
+    assert isinstance(payload, dict)
+    assert payload["items"][0]["unit_price"] == "46.99"
+    assert payload["payment_methods"]["installments"] == 3
+    assert payload["notification_url"] == "https://example.test/webhook"
+    assert payload["back_urls"]["success"] == back_url
+    assert payload["auto_return"] == "approved"
+    rendered = json.dumps(payload).lower()
+    for forbidden in ("card_number", "cvv", "security_code", "cardholder"):
+        assert forbidden not in rendered
+    assert result.preference_id == "PREF01"
+    assert result.init_point.startswith("https://mercadopago.test/")

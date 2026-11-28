@@ -27,6 +27,7 @@ def record_audit(
     reason: str | None = None,
     details: dict[str, Any] | None = None,
     result: str | None = "success",
+    ip_hash: str | None = None,
 ) -> AuditLog:
     """Adiciona um evento de auditoria na transação corrente.
 
@@ -44,7 +45,7 @@ def record_audit(
         resource_id=str(resource_id) if resource_id is not None else None,
         reason=sanitize_message(reason),
         ip=request_context.current_ip(),
-        ip_hash=request_context.current_ip_hash(),
+        ip_hash=ip_hash or request_context.current_ip_hash(),
         request_id=request_context.current_request_id(),
         endpoint=request_context.current_endpoint(),
         user_agent=sanitize_user_agent(request_context.current_user_agent()),

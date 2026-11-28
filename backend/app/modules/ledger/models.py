@@ -77,7 +77,7 @@ class LedgerTransaction(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     kind: Mapped[str] = mapped_column(String(40), nullable=False)
-    ref_type: Mapped[str] = mapped_column(String(20), nullable=False)
+    ref_type: Mapped[str] = mapped_column(String(40), nullable=False)
     ref_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
     idempotency_key: Mapped[str] = mapped_column(String(120), nullable=False, unique=True)
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

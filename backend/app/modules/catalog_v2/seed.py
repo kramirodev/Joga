@@ -192,7 +192,11 @@ def list_active_products(session: Session) -> list[CatalogV2Product]:
         session.scalars(
             select(CatalogV2Product)
             .where(CatalogV2Product.active.is_(True))
-            .order_by(CatalogV2Product.kind.asc(), CatalogV2Product.months.asc())
+            .order_by(
+                CatalogV2Product.kind.asc(),
+                CatalogV2Product.months.asc(),
+                CatalogV2Product.code.asc(),
+            )
         ).all()
     )
 

@@ -29,6 +29,7 @@ from sqlalchemy import (
     Integer,
     SmallInteger,
     String,
+    Text,
     UniqueConstraint,
     Uuid,
     func,
@@ -393,6 +394,59 @@ class CatalogV2SeasonPass(Base):
         default=utcnow,
         onupdate=utcnow,
         server_default=func.now(),
+    )
+
+
+class CatalogV2Refund(Base):
+    """Pedido de reembolso proporcional, com valores congelados para auditoria.
+
+    A unicidade por ``(kind, reference_id)`` garante que a segunda chamada
+    devolva o mesmo resultado sem disparar um segundo estorno no PSP.
+    """
+
+    __tablename__ = "catalog_v2_refunds"
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('subscription', 'season_pass')",
+            name="kind_valid",
+        ),
+        CheckConstraint(
+            "status IN ('pending', 'processed', 'failed')",
+            name="status_valid",
+        ),
+        CheckConstraint("gross_cents >= 0", name="gross_non_negative"),
+        CheckConstraint("fee_cents >= 0", name="fee_non_negative"),
+        CheckConstraint("deduction_cents >= 0", name="deduction_non_negative"),
+        CheckConstraint("net_cents >= 0", name="net_non_negative"),
+        UniqueConstraint("kind", "reference_id", name="uq_catalog_v2_refunds_reference"),
+        Index("ix_catalog_v2_refunds_user_created", "user_id", "created_at"),
+        Index("ix_catalog_v2_refunds_status", "status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    reference_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    gross_cents: Mapped[int] = mapped_column(Integer, nullable=False)
+    fee_cents: Mapped[int] = mapped_column(Integer, nullable=False)
+    deduction_cents: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    net_cents: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="pending", server_default=text("'pending'")
+    )
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    provider_reference: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    consent_ip_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    requested_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, server_default=func.now()
+    )
+    processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, server_default=func.now()
     )
 
 

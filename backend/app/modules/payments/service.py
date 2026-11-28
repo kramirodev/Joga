@@ -276,6 +276,7 @@ class PaymentService:
                 self.session,
                 provider_order_id=status.provider_order_id,
                 provider_payment_id=status.provider_payment_id,
+                external_reference=status.external_reference,
             )
             if purchase_payment is not None:
                 apply_purchase_status(self.session, purchase_payment, status)
