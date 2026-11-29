@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ElementRef } from 'react';
-import { Platform, ScrollView, TextInput, View } from 'react-native';
+import { Platform, ScrollView, TextInput, View, Linking } from 'react-native';
 import * as Location from 'expo-location';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -924,6 +924,19 @@ function Login() {
   const nav = useNav();
   const { setAuth, setSession, loadProfile } = useApp();
   const [busy, setBusy] = useState(false);
+  const webUrl = process.env.EXPO_PUBLIC_WEB_URL?.trim() ?? '';
+
+  const openVenuePanel = async () => {
+    if (!webUrl) {
+      nav.toast('O painel das quadras estará disponível em breve.');
+      return;
+    }
+    try {
+      await Linking.openURL(webUrl);
+    } catch {
+      nav.toast('Não foi possível abrir o painel agora.');
+    }
+  };
 
   const enterWithPasskey = async () => {
     if (busy) {
@@ -983,6 +996,14 @@ function Login() {
           Entrar com telefone
         </Btn>
       ) : null}
+      <TextBtn
+        muted
+        onPress={() => void openVenuePanel()}
+        accessibilityRole="link"
+        accessibilityLabel="Abrir o painel das quadras no navegador"
+      >
+        Você é uma quadra? Entrar por aqui.
+      </TextBtn>
       <TextBtn go="forgot-password" muted>
         Esqueci minha senha
       </TextBtn>

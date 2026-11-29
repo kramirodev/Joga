@@ -589,15 +589,25 @@ export function TextBtn({
   children,
   muted,
   onPress,
+  accessibilityLabel,
+  accessibilityRole = 'button',
   ...action
-}: PropsWithChildren<ActionProps & { muted?: boolean; onPress?: () => void }>) {
+}: PropsWithChildren<
+  ActionProps & {
+    muted?: boolean;
+    onPress?: () => void;
+    accessibilityLabel?: string;
+    accessibilityRole?: 'button' | 'link';
+  }
+>) {
   const { palette, largeTargets } = useTheme();
   const run = useAction();
   return (
     <Pressable
       disabled={action.disabled}
       onPress={() => run(action, onPress)}
-      accessibilityRole="button"
+      accessibilityRole={accessibilityRole}
+      accessibilityLabel={accessibilityLabel}
       accessibilityState={{ disabled: !!action.disabled }}
       hitSlop={{ top: 4, bottom: 4, left: 8, right: 8 }}
       style={({ pressed }) => ({
