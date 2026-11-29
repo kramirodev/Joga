@@ -21,6 +21,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
+from app.modules.finance.events import record_event
 from app.modules.identity.clock import ensure_utc, utcnow
 from app.modules.identity.models import User
 from app.modules.ledger.accounts import player_credit_code
@@ -534,19 +535,35 @@ def apply_entry(
         )
         session.add(ledger)
         session.flush()
-        session.add(
-            TicketLot(
-                user_id=user_id,
-                source=source,
-                original_amount=amount,
-                remaining=amount,
-                unit_price_cents=(unit_price_cents if source in PAID_SOURCES else None),
-                period=period,
-                expires_at=expires_at,
-                ref_type=ref_type,
-                ref_id=ref_id,
-                ledger_entry_id=ledger.id,
-            )
+        lot = TicketLot(
+            user_id=user_id,
+            source=source,
+            original_amount=amount,
+            remaining=amount,
+            unit_price_cents=(unit_price_cents if source in PAID_SOURCES else None),
+            period=period,
+            expires_at=expires_at,
+            ref_type=ref_type,
+            ref_id=ref_id,
+            ledger_entry_id=ledger.id,
+        )
+        session.add(lot)
+        session.flush()
+        record_event(
+            session,
+            "ticket_lot.issued",
+            user_id=user_id,
+            ref_type="ticket_lot",
+            ref_id=lot.id,
+            metadata={
+                "source": source,
+                "period": period,
+                "qty": amount,
+                "unit_price_cents": (unit_price_cents if source in PAID_SOURCES else None),
+                "origin_ref_type": ref_type,
+                "origin_ref_id": str(ref_id) if ref_id is not None else None,
+            },
+            dedupe_key=f"ticket_lot.issued:{lot.id}",
         )
     else:
         need = -amount
@@ -584,6 +601,20 @@ def apply_entry(
                 break
         if remaining != 0:
             raise InsufficientTickets
+        record_event(
+            session,
+            "ticket.consumed",
+            user_id=user_id,
+            ref_type=ref_type or "consumption",
+            ref_id=ref_id or ledger.id,
+            metadata={
+                "qty": need,
+                "ledger_source": source,
+                "origin_ref_type": ref_type,
+                "origin_ref_id": str(ref_id) if ref_id is not None else None,
+            },
+            dedupe_key=f"ticket.consumed:{ledger.id}",
+        )
 
     try:
         session.flush()
@@ -722,17 +753,33 @@ def refund(
                 TicketLot.unit_price_cents.is_not(None),
             )
         )
-        session.add(
-            TicketLot(
-                user_id=user_id,
-                source="refund",
-                original_amount=restored,
-                remaining=restored,
-                unit_price_cents=int(price) if price is not None else None,
-                ref_type=ref_type,
-                ref_id=ref_id,
-                ledger_entry_id=ledger.id,
-            )
+        refunded_lot = TicketLot(
+            user_id=user_id,
+            source="refund",
+            original_amount=restored,
+            remaining=restored,
+            unit_price_cents=int(price) if price is not None else None,
+            ref_type=ref_type,
+            ref_id=ref_id,
+            ledger_entry_id=ledger.id,
+        )
+        session.add(refunded_lot)
+        session.flush()
+        record_event(
+            session,
+            "ticket_lot.issued",
+            user_id=user_id,
+            ref_type="ticket_lot",
+            ref_id=refunded_lot.id,
+            metadata={
+                "source": "refund",
+                "period": None,
+                "qty": restored,
+                "unit_price_cents": int(price) if price is not None else None,
+                "origin_ref_type": ref_type,
+                "origin_ref_id": str(ref_id),
+            },
+            dedupe_key=f"ticket_lot.issued:{refunded_lot.id}",
         )
     session.flush()
     return _tickets_balance(session, user_id)
@@ -834,6 +881,20 @@ def consume_paid_tickets(
         raise InsufficientTickets
 
     session.flush()
+    record_event(
+        session,
+        "ticket.consumed",
+        user_id=user_id,
+        ref_type=ref_type,
+        ref_id=ref_id,
+        metadata={
+            "qty": tickets,
+            "ledger_source": "consumption",
+            "origin_ref_type": ref_type,
+            "origin_ref_id": str(ref_id),
+        },
+        dedupe_key=f"ticket.consumed:{ledger.id}",
+    )
     return _tickets_balance(session, user_id)
 
 

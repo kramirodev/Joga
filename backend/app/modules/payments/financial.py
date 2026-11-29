@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session, aliased
 from app.core.config import get_settings
 from app.modules.bookings.models import Booking
 from app.modules.bookings.service import BookingNotFound
+from app.modules.finance.events import record_event
 from app.modules.identity.audit import record_audit
 from app.modules.identity.clock import utcnow
 from app.modules.payments.models import FinancialDispute, VenueRelease
@@ -593,6 +594,21 @@ class FinancialService:
         from app.modules.ledger.flow import post_release
 
         post_release(self.session, release, now=now)
+        record_event(
+            self.session,
+            "venue.released",
+            ref_type="venue_release",
+            ref_id=release.id,
+            amount_cents=release.amount_cents,
+            occurred_at=now,
+            metadata={
+                "booking_id": str(release.booking_id),
+                "organization_id": str(release.organization_id),
+                "reason": reason,
+            },
+            source="admin" if reason == "dispute_accepted" else "worker",
+            dedupe_key=f"venue.released:{release.id}",
+        )
         record_audit(
             self.session,
             actor_user_id=None,

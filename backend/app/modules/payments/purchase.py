@@ -12,6 +12,7 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.modules.finance.events import record_event
 from app.modules.identity.clock import utcnow
 from app.modules.identity.models import User
 from app.modules.passes.service import (
@@ -60,6 +61,12 @@ def payment_for(session: Session, kind: str, reference_id: uuid.UUID) -> Purchas
             PurchasePayment.reference_id == reference_id,
         )
     ).first()
+
+
+def _payment_method(payment: PurchasePayment) -> str:
+    """Método provável pelo canal que criou a cobrança (checkout = cartão)."""
+
+    return "credit_card" if payment.checkout_url else "pix"
 
 
 def find_by_provider(
@@ -163,6 +170,22 @@ def open_charge(
     payment.expires_at = result.expires_at
     payment.last_synced_at = utcnow()
     session.flush()
+    record_event(
+        session,
+        "payment.created",
+        user_id=user_id,
+        ref_type="purchase_payment",
+        ref_id=payment.id,
+        amount_cents=amount_cents,
+        metadata={
+            "sku": kind,
+            "method": "pix",
+            "installments": 1,
+            "provider": payment.provider,
+        },
+        source="api",
+        dedupe_key=f"payment.created:{payment.id}",
+    )
     return payment
 
 
@@ -227,6 +250,22 @@ def open_card_charge(
     payment.checkout_url = result.init_point
     payment.last_synced_at = utcnow()
     session.flush()
+    record_event(
+        session,
+        "payment.created",
+        user_id=user_id,
+        ref_type="purchase_payment",
+        ref_id=payment.id,
+        amount_cents=amount_cents,
+        metadata={
+            "sku": kind,
+            "method": "credit_card",
+            "installments": installments_max,
+            "provider": payment.provider,
+        },
+        source="api",
+        dedupe_key=f"payment.created:{payment.id}",
+    )
     return payment
 
 
@@ -245,6 +284,7 @@ def apply_status(
     status: ProviderStatus,
     *,
     now: datetime | None = None,
+    source: str = "api",
 ) -> str:
     """Aplica o status do PSP. Repetição não duplica ingresso nem assinatura."""
 
@@ -268,8 +308,62 @@ def apply_status(
     if internal == "PAID":
         payment.paid_at = payment.paid_at or moment
         _settle(session, payment, moment)
+        record_event(
+            session,
+            "payment.approved",
+            user_id=payment.user_id,
+            ref_type="purchase_payment",
+            ref_id=payment.id,
+            amount_cents=payment.amount_cents,
+            occurred_at=moment,
+            metadata={
+                "sku": payment.kind,
+                "method": _payment_method(payment),
+                "provider": payment.provider,
+                "provider_status": status.status,
+            },
+            source=source,
+            dedupe_key=f"payment.approved:{payment.id}",
+        )
     elif internal == "REFUNDED":
         _revoke(session, payment, moment)
+        record_event(
+            session,
+            "payment.refunded",
+            user_id=payment.user_id,
+            ref_type="purchase_payment",
+            ref_id=payment.id,
+            amount_cents=payment.amount_cents,
+            occurred_at=moment,
+            metadata={
+                "sku": payment.kind,
+                "method": _payment_method(payment),
+                "provider": payment.provider,
+                "reason": "psp_refund",
+            },
+            source=source,
+            dedupe_key=f"payment.refunded:{payment.id}",
+        )
+    elif internal in {"FAILED", "EXPIRED"}:
+        record_event(
+            session,
+            "payment.failed",
+            user_id=payment.user_id,
+            ref_type="purchase_payment",
+            ref_id=payment.id,
+            amount_cents=payment.amount_cents,
+            occurred_at=moment,
+            metadata={
+                "sku": payment.kind,
+                "method": _payment_method(payment),
+                "provider": payment.provider,
+                "provider_status": status.status,
+                "status_detail": status.status_detail,
+                "expired": internal == "EXPIRED",
+            },
+            source=source,
+            dedupe_key=f"payment.failed:{payment.id}",
+        )
     session.flush()
     return internal
 
