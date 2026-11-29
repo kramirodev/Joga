@@ -1,9 +1,10 @@
 # ADR 0081 — Fim da reserva avulsa e lobby fechado
 
 - **Status:** Aprovado em 2026-11-29 como decisão de produto. **Design a
-  implementar**; nada desta ADR está implementado em backend, app ou painel. A
-  reserva avulsa deixa de ser produto; o que existe hoje precisa ser removido ou
-  desativado (§4).
+  implementar**; do escopo desta ADR, só a **verificação de saldo mínimo na
+  criação de lobby de quadra privada** foi implementada no **backend da fase 1**.
+  O resto não está implementado em backend, app ou painel. A reserva avulsa deixa
+  de ser produto; o que existe hoje precisa ser removido ou desativado (§4).
 - **Data:** 2026-11-29
 - **Decisores:** responsável pelo produto (decisão) e equipe técnica.
 - **Numeração:** esta ADR ocupa o número **0081**. Conferência em `docs/ADR/` na
@@ -78,6 +79,10 @@ horário em vitrine e não paga reserva avulsa. Toda quadra privada é contratad
 - **Free tier pode entrar** em lobby fechado, mas **não pode criar**.
 - **Criar lobby não consome tickets.** O passe paga o direito de organizar; o
   consumo só ocorre na quadra (§2.6).
+- **Criar lobby de quadra privada exige o saldo mínimo de tickets da §2.4**, sem
+  consumir tickets: o criador também é jogador e precisa conseguir pagar a
+  partida mais barata do formato. Quadra pública não exige saldo. A verificação
+  na criação foi **implementada no backend da fase 1**.
 - Lobby fechado **pula o matchmaking**: não forma partida por fila, não entra na
   distribuição de MMR nem depende de preenchimento automático de vagas.
 
@@ -87,24 +92,33 @@ horário em vitrine e não paga reserva avulsa. Toda quadra privada é contratad
 alimenta ranking e não entra em fila ranqueada. A partida **conta para as
 missões diárias do passe**.
 
-### 2.4 Entrada: saldo mínimo de tickets, verificado e não consumido
+### 2.4 Entrada e criação: saldo mínimo de tickets, verificado e não consumido
 
-**[D]** Para entrar em lobby cuja quadra é **privada**, o jogador precisa de
-**saldo mínimo de tickets** igual ao custo da **partida mais barata possível no
-formato do lobby** — a menor faixa de preço aplicável ao formato. Exemplo citado
-na decisão: 5x5 econômica de dia = **5 tickets por vaga**.
+**[D]** Para entrar em lobby cuja quadra é **privada** — e também para **criar**
+esse lobby — o jogador precisa de **saldo mínimo de tickets** igual ao custo da
+**partida mais barata possível no formato do lobby**, ou seja, a **menor faixa da
+tabela 2D** aplicável ao formato. Exemplos citados na decisão:
 
-- A verificação é feita **na entrada**, pelo servidor, sobre o saldo autoritativo
-  de tickets; o cliente nunca envia “meu saldo” nem “posso pagar”.
-- O saldo é **apenas verificado, não consumido** na entrada. O consumo ocorre
-  quando a quadra/horário é confirmado (§2.6).
+| Formato | Menor faixa | Mínimo por vaga |
+|---|---|---:|
+| Futebol 5x5, econômica dia | menor faixa da tabela 2D para o formato | **5 tickets** |
+| 6x6 | menor faixa da tabela 2D para o formato | **4 tickets** |
+| 3x3 | menor faixa da tabela 2D para o formato | **8 tickets** |
+
+- A verificação é feita **na entrada e na criação**, pelo servidor, sobre o saldo
+  autoritativo de tickets; o cliente nunca envia “meu saldo” nem “posso pagar”.
+- O criador é jogador como qualquer outro: criar exige o mínimo, mas **não
+  consome** tickets.
+- O saldo é **apenas verificado, não consumido** na entrada nem na criação. O
+  consumo ocorre quando a quadra/horário é confirmado (§2.6).
 - O servidor **não deve alocar matchmaking nem quadra** para quem não tem a
   condição mínima. A recusa é do servidor, com motivo estável, não apenas um
   botão desabilitado no app.
 - A **mesma regra vale para qualquer partida em quadra particular**, inclusive
   quando a partida vem do matchmaking.
-- A definição exata de “menor quadra/partida possível” por formato fica **a
-  definir** (§6) — a regra de produto é a menor faixa vigente para o formato.
+- O piso por formato é a **menor faixa vigente da tabela 2D** para aquele
+  formato; os valores da tabela acima são os da tabela vigente e precisam ser
+  reconferidos a cada nova versão de preço (§6).
 
 ### 2.5 A quadra é decidida pela ADR 0056
 
@@ -287,7 +301,7 @@ como serviço central. Esta ADR **as substitui no que conflitar**:
 | 1 | **Momento exato da reserva/hold de tickets** entre a entrada no lobby e a confirmação da quadra: reservar na entrada, na abertura da enquete ou só na confirmação; por quanto tempo; o que acontece se o saldo cair nesse intervalo. | **P0** | Produto + backend (ADR 0056/0049) |
 | 2 | **Quem não paga a parte na confirmação:** o que acontece com a vaga, com a quadra já confirmada, com o rateio remanescente e com a partida; se há expulsão, redistribuição ou cancelamento. | **P0** | Produto + ADR 0039 |
 | 3 | **Feriados e janela:** como feriados, fechamentos da quadra e a janela de 10 minutos da enquete interagem com a confirmação e o cutoff de cancelamento. | P1 | Produto + operação |
-| 4 | **Definição de “menor quadra possível” por formato:** qual faixa/conjunto de faixas conta como piso em cada formato (4x4, 5x5, 6x6 etc.) e como o piso é versionado quando a tabela 2D muda. | **P0** | Produto + tabela 2D (ADR 0042/0049) |
+| 4 | **Piso de saldo por formato:** fixar os valores da menor faixa da tabela 2D por formato (hoje: 5x5 econômica dia = 5, 6x6 = 4, 3x3 = 8 tickets por vaga) e revisar o piso a cada nova versão de preço. | **P0** | Produto + tabela 2D (ADR 0042/0049) |
 | 5 | **Implementação do lobby no app e no painel:** telas de lista/busca, criação, entrada, enquete, pagamento e acompanhamento; leitura e auditoria no painel. | **P0** | App + painel + backend |
 | 6 | **Remoção efetiva da reserva avulsa:** desativar endpoints no servidor, remover telas e a aba “Explorar”, preservando leitura de reservas históricas e recibos. | **P0** | Backend + app + painel |
 | 7 | **Fórmula da evolução do rateio de 50%** (“prevalece o valor individual”) — registrar quando for implementada. | P1 | Produto |
@@ -300,7 +314,8 @@ como serviço central. Esta ADR **as substitui no que conflitar**:
 - Endpoints, schemas e migration de lobby fechado.
 - Entitlement `private_lobby` e sua concessão pelo passe.
 - Lista/busca de lobbies com filtros, distância e leitura de participantes.
-- Verificação de saldo mínimo na entrada e recusa do servidor.
+- Verificação de saldo mínimo na entrada e recusa do servidor (a verificação na
+  **criação** já foi implementada no backend da fase 1).
 - Enquete da ADR 0056 (abertura, voto, janela, apuração, execução).
 - Os três modos de pagamento da quadra e o consumo na confirmação.
 - A evolução “valor individual prevalece sobre a fração de 50%”.
@@ -335,7 +350,7 @@ Nada acima deve ser tratado como pronto por esta ADR.
 | A reserva avulsa continua? | **Não.** Removida por completo. |
 | Onde existe reserva de quadra? | **Somente em lobby fechado**, que pula o matchmaking. |
 | Quem cria lobby fechado? | Quem tem passe de temporada (entitlement `private_lobby`). Free entra, não cria. |
-| Criar consome tickets? | **Não.** |
+| Criar consome tickets? | **Não.** Mas criar lobby de **quadra privada exige o saldo mínimo** da menor faixa do formato (o criador é jogador); quadra pública não exige. |
 | Lobby fechado dá MMR? | **Não.** Sempre casual; conta para missões diárias do passe. |
 | O que se exige para entrar? | Saldo mínimo de tickets da partida mais barata do formato (quadra privada); verificado, não consumido. |
 | Quem escolhe a quadra? | A **ADR 0056**: enquete por categoria, 10 min, elegibilidade por tickets, sistema ou usuários. |
@@ -344,4 +359,4 @@ Nada acima deve ser tratado como pronto por esta ADR.
 | Como se descobre? | Lista/busca com esporte, tipo de quadra, nível, horário e distância; participantes e tipo de quadra visíveis antes de entrar. |
 | Free tier em quadra privada? | **Sim**, se tiver o saldo mínimo. Quadra pública não exige tickets. |
 | E a aba “Explorar”? | **Removida.** Ranking no Perfil, Ingressos no Jogar, Clãs no Social, lobbies no Social. |
-| Está implementado? | **Não.** Design a implementar. |
+| Está implementado? | **Parcialmente no backend da fase 1:** verificação de saldo mínimo na criação de lobby de quadra privada. O resto não. |
