@@ -59,17 +59,27 @@ export function PaymentPix({
   amountCents,
   onRefresh,
   refreshing,
+  copyPaste,
+  qrImageBase64,
+  qrImageUri,
+  expiresAt,
 }: {
   payment: PurchasePayment | BookingPayment | null;
   purchaseStatus?: string | null;
   amountCents?: number | null;
   onRefresh: () => void;
   refreshing?: boolean;
+  /** Catálogo v2: o código e a imagem podem chegar fora do formato legado. */
+  copyPaste?: string | null;
+  qrImageBase64?: string | null;
+  qrImageUri?: string | null;
+  expiresAt?: string | null;
 }) {
   const nav = useNav();
-  const countdown = usePaymentCountdown(payment?.expires_at ?? null);
+  const countdown = usePaymentCountdown(expiresAt ?? payment?.expires_at ?? null);
   const state = paymentState(purchaseStatus, payment?.provider_status);
-  const qrCode = payment?.qr_code ?? null;
+  const qrCode = copyPaste ?? payment?.qr_code ?? null;
+  const qrImage = qrImageBase64 ?? payment?.qr_code_base64 ?? null;
 
   const copy = async () => {
     if (!qrCode) {
@@ -82,9 +92,17 @@ export function PaymentPix({
 
   return (
     <Card style={{ alignItems: 'center' }}>
-      {payment?.qr_code_base64 && payment.qr_code_base64.length > 100 ? (
+      {qrImage && qrImage.length > 100 ? (
         <Image
-          source={{ uri: `data:image/png;base64,${payment.qr_code_base64}` }}
+          source={{
+            uri: `data:${qrImage.trim().startsWith('/9j/') ? 'image/jpeg' : 'image/png'};base64,${qrImage}`,
+          }}
+          style={{ width: 188, height: 188 }}
+          resizeMode="contain"
+        />
+      ) : qrImageUri ? (
+        <Image
+          source={{ uri: qrImageUri }}
           style={{ width: 188, height: 188 }}
           resizeMode="contain"
         />

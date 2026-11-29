@@ -25,7 +25,8 @@ import {
   TextBtn,
   Txt,
 } from '../ui/kit';
-import { number } from '../ui/datetime';
+import { cents, number } from '../ui/datetime';
+import { catalogStatusLabel } from '../ui/catalog';
 import { Text } from '../ui/text';
 import type { ScreenDef } from './types';
 
@@ -111,6 +112,12 @@ function Season() {
     retry,
   } = useSeasonData();
   const { palette } = useTheme();
+  const { billingCatalog, loadBillingCatalog } = useApp();
+  useEffect(() => {
+    if (!billingCatalog) {
+      loadBillingCatalog().catch(() => undefined);
+    }
+  }, [billingCatalog, loadBillingCatalog]);
   const seasonCode = progress?.season.code ?? '2026-Q4';
   if (!loaded) {
     return (
@@ -180,6 +187,24 @@ function Season() {
           <Txt variant="tiny">vitórias</Txt>
         </Card>
       </View>
+      {billingCatalog?.season_pass ? (
+        <Card tone="blue" onPress={() => nav.go('season-pass')}>
+          <Row between>
+            <Txt variant="h3">Passe de temporada</Txt>
+            <Badge tone="blue">
+              {billingCatalog.current_season_pass
+                ? catalogStatusLabel(billingCatalog.current_season_pass.status)
+                : 'OPCIONAL'}
+            </Badge>
+          </Row>
+          <Txt variant="tiny" style={{ marginTop: 4 }}>
+            Recompensas da temporada e benefícios do passe, em um pagamento só.
+          </Txt>
+          <Txt variant="tiny" style={{ marginTop: 3 }}>
+            Pix {cents(billingCatalog.season_pass.pix_cents)}
+          </Txt>
+        </Card>
+      ) : null}
       <Card onPress={() => nav.go('season-track')}>
         <Row between>
           <Txt variant="h3">Trilha</Txt>

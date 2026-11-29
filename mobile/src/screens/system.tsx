@@ -52,6 +52,12 @@ function Settings() {
       go: 'profile-edit',
     },
     {
+      icon: 'wallet' as const,
+      title: 'Monetização',
+      sub: 'Requisições e reembolsos',
+      go: 'monetization',
+    },
+    {
       icon: 'chat' as const,
       title: 'Notificações',
       sub: 'Prazos, partidas, pagamentos e social',

@@ -4,6 +4,14 @@ import type {
   BookableVenueDetail,
   BookableVenuePage,
   Booking,
+  BillingCatalog,
+  CatalogReceipt,
+  CatalogRefund,
+  CatalogRefundQuote,
+  CatalogSeasonPassDetail,
+  CatalogSeasonPassPurchase,
+  CatalogSubscriptionDetail,
+  CatalogSubscriptionPurchase,
   Challenge,
   ChatMessage,
   Clan,
@@ -793,6 +801,123 @@ export const api = {
       return call<PassSubscription>(
         `/me/pass/subscriptions/${encodeURIComponent(subscriptionId)}`,
         { method: 'DELETE', token },
+      );
+    },
+  },
+
+  /**
+   * Catálogo v2: assinatura mensal 20/40/70 e passe de temporada separado.
+   * Preço, parcelamento e reembolso vêm do serviço; o app só envia a escolha.
+   */
+  billing: {
+    catalog(token: string) {
+      return call<BillingCatalog>('/me/catalog', { token });
+    },
+    subscribe(
+      token: string,
+      input: {
+        product_code: string;
+        payment_method: 'pix' | 'card';
+        installments: number;
+        terms_version_id?: string;
+      },
+      idempotencyKey: string,
+    ) {
+      return call<CatalogSubscriptionPurchase>('/me/catalog/subscriptions', {
+        method: 'POST',
+        body: {
+          // A P1 do backend fixou `plan_code`; o contrato mobile usou
+          // `product_code`. Os dois campos mantêm o app compatível sem preço.
+          plan_code: input.product_code,
+          product_code: input.product_code,
+          payment_method: input.payment_method,
+          installments: input.installments,
+          ...(input.terms_version_id ? { terms_version_id: input.terms_version_id } : {}),
+        },
+        token,
+        headers: { 'Idempotency-Key': idempotencyKey },
+      });
+    },
+    subscription(token: string, subscriptionId: string) {
+      return call<CatalogSubscriptionDetail>(
+        `/me/catalog/subscriptions/${encodeURIComponent(subscriptionId)}`,
+        { token },
+      );
+    },
+    syncSubscription(token: string, subscriptionId: string) {
+      return call<CatalogSubscriptionDetail>(
+        `/me/catalog/subscriptions/${encodeURIComponent(subscriptionId)}/sync`,
+        { method: 'POST', token },
+      );
+    },
+    async subscriptionReceipt(token: string, subscriptionId: string) {
+      const result = await call<CatalogReceipt | { receipt: CatalogReceipt }>(
+        `/me/catalog/subscriptions/${encodeURIComponent(subscriptionId)}/receipt`,
+        { token },
+      );
+      return 'receipt' in result ? result.receipt : result;
+    },
+    refundSubscription(token: string, subscriptionId: string, reason: string) {
+      return call<CatalogRefund>(
+        `/me/catalog/subscriptions/${encodeURIComponent(subscriptionId)}/refund`,
+        { method: 'POST', body: { reason, confirm: true }, token },
+      );
+    },
+    subscriptionRefundQuote(token: string, subscriptionId: string) {
+      return call<CatalogRefundQuote>(
+        `/me/catalog/subscriptions/${encodeURIComponent(subscriptionId)}/refund/quote`,
+        { token },
+      );
+    },
+    buySeasonPass(
+      token: string,
+      input: {
+        payment_method: 'pix' | 'card';
+        installments: number;
+        terms_version_id?: string;
+      },
+      idempotencyKey: string,
+    ) {
+      return call<CatalogSeasonPassPurchase>('/me/catalog/season-passes', {
+        method: 'POST',
+        body: {
+          payment_method: input.payment_method,
+          installments: input.installments,
+          ...(input.terms_version_id ? { terms_version_id: input.terms_version_id } : {}),
+        },
+        token,
+        headers: { 'Idempotency-Key': idempotencyKey },
+      });
+    },
+    seasonPass(token: string, seasonPassId: string) {
+      return call<CatalogSeasonPassDetail>(
+        `/me/catalog/season-passes/${encodeURIComponent(seasonPassId)}`,
+        { token },
+      );
+    },
+    syncSeasonPass(token: string, seasonPassId: string) {
+      return call<CatalogSeasonPassDetail>(
+        `/me/catalog/season-passes/${encodeURIComponent(seasonPassId)}/sync`,
+        { method: 'POST', token },
+      );
+    },
+    async seasonPassReceipt(token: string, seasonPassId: string) {
+      const result = await call<CatalogReceipt | { receipt: CatalogReceipt }>(
+        `/me/catalog/season-passes/${encodeURIComponent(seasonPassId)}/receipt`,
+        { token },
+      );
+      return 'receipt' in result ? result.receipt : result;
+    },
+    refundSeasonPass(token: string, seasonPassId: string, reason: string) {
+      return call<CatalogRefund>(
+        `/me/catalog/season-passes/${encodeURIComponent(seasonPassId)}/refund`,
+        { method: 'POST', body: { reason, confirm: true }, token },
+      );
+    },
+    seasonPassRefundQuote(token: string, seasonPassId: string) {
+      return call<CatalogRefundQuote>(
+        `/me/catalog/season-passes/${encodeURIComponent(seasonPassId)}/refund/quote`,
+        { token },
       );
     },
   },

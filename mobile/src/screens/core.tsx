@@ -91,7 +91,7 @@ import {
 } from '../ui/datetime';
 import { Text } from '../ui/text';
 import { tierLabel } from '../ui/TierEmblem';
-import { CardShareSheet } from '../ui/CardShareSheet';
+import { CardShareSheet, StoryShareCard } from '../ui/CardShareSheet';
 import { ProfileCard, type ProfileCardData } from '../ui/ProfileCard';
 import type { ScreenDef } from './types';
 import { QueueScreen, QueueSearch } from './queue';
@@ -1342,6 +1342,7 @@ function ProfileMe() {
   } = useApp();
   const [shareOpen, setShareOpen] = useState(false);
   const captureTarget = useRef<ComponentRef<typeof View>>(null);
+  const storyTarget = useRef<ComponentRef<typeof View>>(null);
   const formatId = primaryFormatId;
   useEffect(() => {
     if (formatId) {
@@ -1429,23 +1430,35 @@ function ProfileMe() {
   return (
     <>
       {shareOpen ? (
-        <View
-          ref={captureTarget}
-          collapsable={false}
-          pointerEvents="none"
-          accessibilityElementsHidden
-          importantForAccessibility="no-hide-descendants"
-          style={{
-            position: 'absolute',
-            left: 0,
-            top: 0,
-            width: 360,
-            height: 480,
-            backgroundColor: palette.bg,
-          }}
-        >
-          <ProfileCard data={cardData} imageMode width={360} height={480} />
-        </View>
+        <>
+          <View
+            ref={captureTarget}
+            collapsable={false}
+            pointerEvents="none"
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+            style={{
+              position: 'absolute',
+              left: 0,
+              top: 0,
+              width: 360,
+              height: 480,
+              backgroundColor: palette.bg,
+            }}
+          >
+            <ProfileCard data={cardData} imageMode width={360} height={480} />
+          </View>
+          <View
+            ref={storyTarget}
+            collapsable={false}
+            pointerEvents="none"
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+            style={{ position: 'absolute', left: 0, top: 0 }}
+          >
+            <StoryShareCard data={cardData} />
+          </View>
+        </>
       ) : null}
       <Page
         title="Perfil"
@@ -1668,6 +1681,7 @@ function ProfileMe() {
         visible={shareOpen}
         data={cardData}
         captureTarget={captureTarget}
+        storyTarget={storyTarget}
         onClose={() => setShareOpen(false)}
       />
     </>
