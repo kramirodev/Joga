@@ -17,6 +17,8 @@ import uuid
 from datetime import datetime
 
 from sqlalchemy import (
+    JSON,
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -27,6 +29,7 @@ from sqlalchemy import (
     UniqueConstraint,
     Uuid,
     func,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -39,6 +42,14 @@ CLOSED_LOBBY_STATUSES = ("OPEN", "FULL", "COURT_PENDING", "CONFIRMED", "CANCELLE
 LEVELS = ("beginner", "intermediate", "advanced")
 
 MIN_CLOSED_LOBBY_PLAYERS = 2
+
+# Enquete de categoria (ADR 0056, Fase 2A). A categoria pública é a opção
+# gratuita e sempre entra na cédula; as privadas vêm da tabela 2D vigente.
+POLL_DURATION_MINUTES = 10
+PUBLIC_CATEGORY = "PUBLIC"
+POLL_STATUSES = ("OPEN", "EXECUTED")
+POLL_DECISIONS = ("DECIDED", "NO_QUORUM", "NO_MAJORITY")
+POLL_WHO_DECIDES = ("SYSTEM", "USERS")
 
 
 class ClosedLobby(Base):
@@ -132,4 +143,185 @@ class ClosedLobbyParticipant(Base):
     level: Mapped[str] = mapped_column(String(20), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow, server_default=func.now()
+    )
+
+
+class ClosedLobbyPoll(Base):
+    """Enquete de categoria de quadra de uma rodada (ADR 0056).
+
+    A janela é controlada pelo servidor: ``closes_at`` é fixado na abertura e
+    nunca é estendido. O estado, o quórum e o resultado são copiados para esta
+    linha na apuração, para que a auditoria não dependa de recálculo. A
+    garantia de uma enquete ativa por lobby é o índice único parcial em
+    ``lobby_id`` restrito a ``status = 'OPEN'``.
+    """
+
+    __tablename__ = "closed_lobby_polls"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('OPEN', 'EXECUTED')",
+            name="status_valid",
+        ),
+        CheckConstraint("closes_at > opened_at", name="window_order_valid"),
+        CheckConstraint("participant_count >= 0", name="participant_count_non_negative"),
+        CheckConstraint(
+            "category_eligible_count >= 0",
+            name="category_eligible_count_non_negative",
+        ),
+        CheckConstraint(
+            "category_eligible_count <= participant_count",
+            name="category_eligible_within_participants",
+        ),
+        CheckConstraint("category_quorum >= 1", name="category_quorum_positive"),
+        CheckConstraint("who_decides_quorum >= 1", name="who_decides_quorum_positive"),
+        CheckConstraint(
+            "decision IS NULL OR decision IN ('DECIDED', 'NO_QUORUM', 'NO_MAJORITY')",
+            name="decision_valid",
+        ),
+        CheckConstraint(
+            "winning_who_decides IS NULL OR winning_who_decides IN ('SYSTEM', 'USERS')",
+            name="winning_who_decides_valid",
+        ),
+        CheckConstraint(
+            "(status = 'OPEN' AND executed_at IS NULL) "
+            "OR (status = 'EXECUTED' AND executed_at IS NOT NULL)",
+            name="execution_consistent",
+        ),
+        Index(
+            "uq_closed_lobby_polls_active",
+            "lobby_id",
+            unique=True,
+            postgresql_where=text("status = 'OPEN'"),
+            sqlite_where=text("status = 'OPEN'"),
+        ),
+        Index("ix_closed_lobby_polls_lobby_opened", "lobby_id", "opened_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    lobby_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("closed_lobbies.id", ondelete="CASCADE"), nullable=False
+    )
+    opened_by: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    status: Mapped[str] = mapped_column(String(10), nullable=False, default="OPEN")
+    opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    closes_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    executed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    executed_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    participant_count: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    category_eligible_count: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    category_quorum: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    who_decides_quorum: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    category_votes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    who_decides_votes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    category_tally: Mapped[dict[str, int] | None] = mapped_column(JSON, nullable=True)
+    who_decides_tally: Mapped[dict[str, int] | None] = mapped_column(JSON, nullable=True)
+    decision: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    winning_category: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    winning_who_decides: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    reason: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utcnow,
+        onupdate=utcnow,
+        server_default=func.now(),
+    )
+
+
+class ClosedLobbyPollOption(Base):
+    """Cédula congelada da rodada: código, rótulo e tickets por vaga."""
+
+    __tablename__ = "closed_lobby_poll_options"
+    __table_args__ = (
+        UniqueConstraint(
+            "poll_id",
+            "code",
+            name="uq_closed_lobby_poll_options_code",
+        ),
+        CheckConstraint("tickets_per_seat >= 0", name="tickets_non_negative"),
+        CheckConstraint(
+            "(code = 'PUBLIC' AND tickets_per_seat = 0 AND pricing_band_id IS NULL) "
+            "OR (code <> 'PUBLIC' AND tickets_per_seat > 0 "
+            "AND pricing_band_id IS NOT NULL)",
+            name="public_or_ticketed",
+        ),
+        Index("ix_closed_lobby_poll_options_poll_position", "poll_id", "position"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    poll_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("closed_lobby_polls.id", ondelete="CASCADE"), nullable=False
+    )
+    code: Mapped[str] = mapped_column(String(40), nullable=False)
+    label: Mapped[str] = mapped_column(String(80), nullable=False)
+    tickets_per_seat: Mapped[int] = mapped_column(Integer, nullable=False)
+    pricing_band_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("pricing_bands.id", ondelete="RESTRICT"), nullable=True
+    )
+    position: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+
+
+class ClosedLobbyPollEligible(Base):
+    """Elegíveis congelados na abertura, com o denominador de cada pergunta.
+
+    A pergunta de categoria exclui quem não consegue pagar nenhuma categoria;
+    como a pública gratuita sempre está na cédula, neste formato todos os
+    participantes ativos são elegíveis para a categoria. A pergunta "quem
+    decide" usa todos os participantes. O congelamento impede que entrada ou
+    saída no meio da janela altere o quórum.
+    """
+
+    __tablename__ = "closed_lobby_poll_eligible"
+
+    poll_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("closed_lobby_polls.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    category_eligible: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    who_decides_eligible: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, server_default=func.now()
+    )
+
+
+class ClosedLobbyPollVote(Base):
+    """Voto declarado do participante; um por rodada, substituível na janela."""
+
+    __tablename__ = "closed_lobby_poll_votes"
+    __table_args__ = (
+        UniqueConstraint("poll_id", "user_id", name="uq_closed_lobby_poll_votes_user"),
+        CheckConstraint(
+            "who_decides IN ('SYSTEM', 'USERS')",
+            name="who_decides_valid",
+        ),
+        CheckConstraint("length(category_code) > 0", name="category_code_present"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    poll_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("closed_lobby_polls.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    category_code: Mapped[str] = mapped_column(String(40), nullable=False)
+    who_decides: Mapped[str] = mapped_column(String(10), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utcnow,
+        onupdate=utcnow,
+        server_default=func.now(),
     )
