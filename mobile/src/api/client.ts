@@ -815,12 +815,25 @@ export const api = {
     },
     subscribe(
       token: string,
-      input: { product_code: string; payment_method: 'pix' | 'card'; installments: number },
+      input: {
+        product_code: string;
+        payment_method: 'pix' | 'card';
+        installments: number;
+        terms_version_id?: string;
+      },
       idempotencyKey: string,
     ) {
       return call<CatalogSubscriptionPurchase>('/me/catalog/subscriptions', {
         method: 'POST',
-        body: input,
+        body: {
+          // A P1 do backend fixou `plan_code`; o contrato mobile usou
+          // `product_code`. Os dois campos mantêm o app compatível sem preço.
+          plan_code: input.product_code,
+          product_code: input.product_code,
+          payment_method: input.payment_method,
+          installments: input.installments,
+          ...(input.terms_version_id ? { terms_version_id: input.terms_version_id } : {}),
+        },
         token,
         headers: { 'Idempotency-Key': idempotencyKey },
       });
@@ -858,12 +871,20 @@ export const api = {
     },
     buySeasonPass(
       token: string,
-      input: { payment_method: 'pix' | 'card'; installments: number },
+      input: {
+        payment_method: 'pix' | 'card';
+        installments: number;
+        terms_version_id?: string;
+      },
       idempotencyKey: string,
     ) {
       return call<CatalogSeasonPassPurchase>('/me/catalog/season-passes', {
         method: 'POST',
-        body: input,
+        body: {
+          payment_method: input.payment_method,
+          installments: input.installments,
+          ...(input.terms_version_id ? { terms_version_id: input.terms_version_id } : {}),
+        },
         token,
         headers: { 'Idempotency-Key': idempotencyKey },
       });

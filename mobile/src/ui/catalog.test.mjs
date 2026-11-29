@@ -17,6 +17,7 @@ import {
   refundQuoteCanRequest,
   refundQuoteStatusLabel,
   refundUnavailableLabel,
+  refundWindowCopy,
   seasonPassInstallmentValues,
   seasonPassPrice,
 } from './catalog.ts';
@@ -185,9 +186,15 @@ test('cotação desligada e status real têm rótulo de produto', () => {
     'O prazo para pedir este reembolso terminou.',
   );
   assert.equal(
+    refundUnavailableLabel('refund_window_expired'),
+    'O prazo de 7 dias úteis terminou.',
+  );
+  assert.equal(
     refundUnavailableLabel('codigo_desconhecido'),
     'Este pagamento não pode ser reembolsado agora.',
   );
+  assert.match(refundWindowCopy(null), /7 dias úteis após o pagamento/);
+  assert.match(refundWindowCopy('2026-12-05T23:59:00Z'), /^Prazo: até /);
   assert.equal(refundQuoteStatusLabel('quoted'), 'VALOR CALCULADO');
   assert.equal(refundQuoteStatusLabel('processed'), 'REEMBOLSADO');
   assert.equal(refundQuoteStatusLabel('pending'), 'EM ANDAMENTO');

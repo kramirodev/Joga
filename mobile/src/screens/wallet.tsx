@@ -322,7 +322,7 @@ function CatalogSubscriptionCard({ catalog }: { catalog: BillingCatalog }) {
             </Badge>
           </Row>
           <Txt variant="tiny" style={{ marginTop: 4 }}>
-            {catalog.season_pass.tickets_included} ingressos grátis e os benefícios da temporada.
+            Recompensas da temporada e benefícios do passe.
           </Txt>
           <Txt variant="tiny" style={{ marginTop: 3 }}>
             Pix {cents(catalog.season_pass.pix_cents)} · cartão 1x{' '}
@@ -1524,7 +1524,7 @@ function CheckoutPass() {
         </Row>
         <Txt variant="tiny">
           {subscription.tickets_per_month * subscription.cycle_months} ingressos no total, entregues
-          mês a mês · {cents(subscription.unit_price_cents)} por ingresso
+          mês a mês
         </Txt>
       </Card>
       <PaymentPix
@@ -1614,8 +1614,7 @@ function PassManage() {
           {pass.plan_label}
         </Txt>
         <Txt variant="tiny" color="softOnInk">
-          {pass.tickets_per_month} ingressos/mês · {planDurationLabel(pass.cycle_months)} ·{' '}
-          {cents(pass.unit_price_cents)} por ingresso
+          {pass.tickets_per_month} ingressos/mês · {planDurationLabel(pass.cycle_months)}
         </Txt>
         <Txt variant="tiny" color="softOnInk" style={{ marginTop: 4 }}>
           {pass.starts_at ? `Início ${dateOnly(pass.starts_at)}` : 'Início a confirmar'}
@@ -1820,7 +1819,6 @@ function PassReceiptScreen() {
           value={`${planCycleName(receipt.cycle_months)} · ${planDurationLabel(receipt.cycle_months)}`}
         />
         <Kv label="Franquia mensal" value={`${receipt.tickets_per_month} ingressos`} />
-        <Kv label="Preço por ingresso" value={cents(receipt.unit_price_cents)} />
         <Kv label="Total do ciclo" value={cents(receipt.cycle_total_cents)} />
         <Kv label="Valor pago" value={cents(receipt.amount_cents)} />
         <Kv label="Data do pagamento" value={shortDateTime(receipt.paid_at)} />

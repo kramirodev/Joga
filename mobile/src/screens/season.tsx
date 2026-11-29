@@ -198,8 +198,7 @@ function Season() {
             </Badge>
           </Row>
           <Txt variant="tiny" style={{ marginTop: 4 }}>
-            {billingCatalog.season_pass.tickets_included} ingressos grátis e os benefícios da
-            temporada, em um pagamento só.
+            Recompensas da temporada e benefícios do passe, em um pagamento só.
           </Txt>
           <Txt variant="tiny" style={{ marginTop: 3 }}>
             Pix {cents(billingCatalog.season_pass.pix_cents)}

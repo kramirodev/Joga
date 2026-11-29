@@ -11,6 +11,7 @@ import type {
   CatalogRefundQuote,
   CatalogSeasonPass,
   CatalogSubscription,
+  TermsVersion,
 } from '../api/types';
 import { useApp } from '../state/app';
 import { useNav, useTheme } from '../state/context';
@@ -31,6 +32,7 @@ import {
   refundQuoteCanRequest,
   refundQuoteStatusLabel,
   refundUnavailableLabel,
+  refundWindowCopy,
   seasonPassInstallmentValues,
   seasonPassPrice,
   type CatalogPaymentMethod,
@@ -42,6 +44,7 @@ import {
   Badge,
   Btn,
   Card,
+  CardList,
   Check,
   Chip,
   ChipRow,
@@ -49,6 +52,8 @@ import {
   Field,
   Input,
   Kv,
+  ListIcon,
+  ListRow,
   LoadingState,
   Notice,
   Page,
@@ -145,6 +150,15 @@ function orderStatus(order: CheckoutOrder): string {
 
 function orderAmount(order: CheckoutOrder): number {
   return order.payment.amount_cents;
+}
+
+function placeholderPayment(status: string, amountCents: number): CatalogPayment {
+  return {
+    status,
+    amount_cents: amountCents,
+    pix: null,
+    checkout_url: null,
+  };
 }
 
 function orderMethod(order: CheckoutOrder): { method: string; installments: number } {
@@ -360,8 +374,7 @@ export function CatalogSubscriptionScreen() {
             <Badge tone="blue">SEPARADO</Badge>
           </Row>
           <Txt variant="tiny" style={{ marginTop: 4 }}>
-            Benefícios da temporada e {catalog.season_pass.tickets_included} ingressos grátis, em um
-            pagamento só.
+            Recompensas e benefícios da temporada, em um pagamento só.
           </Txt>
           <Txt variant="tiny" style={{ marginTop: 3 }}>
             Pix {cents(catalog.season_pass.pix_cents)} · cartão a partir de{' '}
@@ -496,7 +509,7 @@ export function SeasonPassScreen() {
           Sua temporada{'\n'}completa.
         </Txt>
         <Txt variant="tiny" color="softOnInk">
-          Um pagamento só. {product.tickets_included} ingressos grátis e os benefícios da temporada.
+          Um pagamento só. Recompensas da temporada e benefícios do passe.
         </Txt>
         <Txt variant="num" color="onInk" style={{ fontSize: 26, marginTop: 10 }}>
           {cents(product.pix_cents)}
@@ -514,7 +527,7 @@ export function SeasonPassScreen() {
             </Badge>
           </Row>
           <Txt variant="tiny" style={{ marginTop: 4 }}>
-            {current.tickets_redeemed} de {current.tickets_granted} ingressos usados
+            Ingressos usados: {current.tickets_redeemed}
           </Txt>
           {current.ends_at ? (
             <Txt variant="tiny" style={{ marginTop: 3 }}>
@@ -555,7 +568,7 @@ export function SeasonPassScreen() {
             </View>
           ))}
           {product.entitlements.length === 0 ? (
-            <Txt variant="tiny">Benefícios da temporada e ingressos grátis do passe.</Txt>
+            <Txt variant="tiny">Recompensas da temporada e benefícios do passe.</Txt>
           ) : null}
         </View>
       </Card>
@@ -598,8 +611,8 @@ export function SeasonPassScreen() {
             Quero o passe
           </Btn>
           <Notice tone="blue" icon="trophy">
-            Os ingressos grátis valem até o fim da temporada e não acumulam. O passe não substitui a
-            assinatura mensal.
+            As recompensas do passe são entregues na temporada. O passe não substitui a assinatura
+            mensal.
           </Notice>
         </>
       )}
@@ -640,9 +653,7 @@ function OrderSummary({ order }: { order: CheckoutOrder }) {
           {order.subscription.tickets_per_month} ingressos por mês, entregues mês a mês.
         </Txt>
       ) : (
-        <Txt variant="tiny">
-          {order.seasonPass.tickets_included} ingressos grátis e os benefícios da temporada.
-        </Txt>
+        <Txt variant="tiny">Recompensas da temporada e benefícios do passe.</Txt>
       )}
     </Card>
   );
@@ -668,6 +679,9 @@ export function CatalogCheckoutScreen() {
   const [buying, setBuying] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [terms, setTerms] = useState<TermsVersion | null>(null);
+  const [termsReady, setTermsReady] = useState(false);
+  const [termsAccepted, setTermsAccepted] = useState(false);
   const orderRef = useRef<CheckoutOrder | null>(null);
 
   useEffect(() => {
@@ -698,6 +712,30 @@ export function CatalogCheckoutScreen() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadCatalog();
   }, [billingCatalog, loadCatalog, session]);
+
+  useEffect(() => {
+    let active = true;
+    api.legal
+      .currentTerms()
+      .then((result) => {
+        if (active) {
+          setTerms(result.terms);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setTerms(null);
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setTermsReady(true);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!session) {
@@ -884,27 +922,40 @@ export function CatalogCheckoutScreen() {
       if (kind === 'subscription') {
         const result = await api.billing.subscribe(
           session.accessToken,
-          { product_code: code, payment_method: method, installments: 1 },
+          {
+            product_code: code,
+            payment_method: method,
+            installments: 1,
+            terms_version_id: terms?.id,
+          },
           key,
         );
         await SecureStore.setItemAsync(storedOrderKey, result.subscription.id);
         const next: CheckoutOrder = {
           kind: 'subscription',
           subscription: result.subscription,
-          payment: result.payment,
+          payment:
+            result.payment ??
+            placeholderPayment(result.subscription.status, result.subscription.amount_cents),
         };
         applyDetail(next);
       } else {
         const result = await api.billing.buySeasonPass(
           session.accessToken,
-          { payment_method: method, installments: safeInstallments },
+          {
+            payment_method: method,
+            installments: safeInstallments,
+            terms_version_id: terms?.id,
+          },
           key,
         );
         await SecureStore.setItemAsync(storedOrderKey, result.season_pass.id);
         const next: CheckoutOrder = {
           kind: 'season_pass',
           seasonPass: result.season_pass,
-          payment: result.payment,
+          payment:
+            result.payment ??
+            placeholderPayment(result.season_pass.status, result.season_pass.amount_cents),
         };
         applyDetail(next);
       }
@@ -917,6 +968,15 @@ export function CatalogCheckoutScreen() {
         await SecureStore.deleteItemAsync(
           idempotencyStoreKey(kind, code, method, safeInstallments),
         ).catch(() => undefined);
+      }
+      if (cause instanceof ApiError && cause.code === 'terms_not_accepted') {
+        const refreshed = await api.legal.currentTerms().catch(() => null);
+        if (refreshed) {
+          setTerms(refreshed.terms);
+        }
+        setTermsAccepted(false);
+        setError('Aceite a versão vigente dos Termos de uso para continuar.');
+        return;
       }
       setError(friendlyError(cause, 'Não foi possível abrir a cobrança agora. Tente novamente.'));
     } finally {
@@ -1045,7 +1105,7 @@ export function CatalogCheckoutScreen() {
             <Notice tone="green" icon="check">
               Pagamento confirmado.{' '}
               {kind === 'season_pass'
-                ? 'O passe e os ingressos grátis já estão na sua conta.'
+                ? 'O passe e as recompensas da temporada já estão na sua conta.'
                 : 'A assinatura está ativa e a franquia do mês já foi entregue.'}
             </Notice>
             <Btn
@@ -1093,7 +1153,7 @@ export function CatalogCheckoutScreen() {
   const productDescription =
     kind === 'subscription'
       ? 'Um mês de franquia, entregue de uma vez. Não acumula.'
-      : `${seasonProduct?.tickets_included ?? 0} ingressos grátis e os benefícios da temporada.`;
+      : 'Recompensas da temporada e benefícios do passe.';
 
   return (
     <Page title={catalogProductTitle(kind)}>
@@ -1157,12 +1217,30 @@ export function CatalogCheckoutScreen() {
           </Txt>
         )}
       </Card>
+      {terms ? (
+        <Card>
+          <Row between>
+            <Txt variant="h3">Termos de uso</Txt>
+            <Badge tone="blue">v{terms.version}</Badge>
+          </Row>
+          <Txt variant="tiny" style={{ marginTop: 6 }}>
+            {terms.content}
+          </Txt>
+          <Check checked={termsAccepted} onChange={setTermsAccepted}>
+            Li e aceito a versão vigente dos Termos de uso para esta compra.
+          </Check>
+        </Card>
+      ) : null}
       {error ? (
         <Notice tone="orange" icon="alert">
           {error}
         </Notice>
       ) : null}
-      <Btn tone="primary" onPress={() => void create()} disabled={buying}>
+      <Btn
+        tone="primary"
+        onPress={() => void create()}
+        disabled={buying || !termsReady || (!!terms && !termsAccepted)}
+      >
         {buying
           ? 'Abrindo cobrança…'
           : `Continuar com ${paymentMethodLabel(method, safeInstallments)}`}
@@ -1170,7 +1248,7 @@ export function CatalogCheckoutScreen() {
       <Notice tone="blue" icon="lock">
         {kind === 'subscription'
           ? 'A assinatura é de um mês por vez. A franquia não acumula entre meses.'
-          : 'O passe vale pela temporada inteira. Os ingressos grátis não acumulam.'}
+          : 'O passe vale pela temporada inteira. As recompensas são entregues na temporada.'}
       </Notice>
       <Btn tone="ghost" go={backTarget}>
         Voltar
@@ -1210,10 +1288,7 @@ function DetailRows({ order }: { order: CheckoutOrder }) {
   return (
     <>
       <Kv label="Passe" value="Temporada" />
-      <Kv
-        label="Ingressos grátis"
-        value={`${order.seasonPass.tickets_redeemed} usados de ${order.seasonPass.tickets_granted}`}
-      />
+      <Kv label="Ingressos usados" value={String(order.seasonPass.tickets_redeemed)} />
       <Kv
         label="Forma"
         value={paymentMethodLabel(order.seasonPass.payment_method, order.seasonPass.installments)}
@@ -1464,6 +1539,11 @@ function RefundPanel({
         O valor é calculado pelo JOGA de acordo com o que você já usou. O que foi usado continua
         cobrado.
       </Txt>
+      {quote.window_ends_at || canRequest ? (
+        <Txt variant="tiny" style={{ marginTop: 4 }}>
+          {refundWindowCopy(quote.window_ends_at)}
+        </Txt>
+      ) : null}
       <RefundValues
         gross={quote.gross_cents}
         fee={quote.fee_cents}
@@ -1517,7 +1597,6 @@ export function CatalogManageScreen() {
     nav.params.kind === 'season_pass' ? 'season_pass' : 'subscription';
   const id = typeof nav.params.id === 'string' ? nav.params.id : '';
   const [order, setOrder] = useState<CheckoutOrder | null>(null);
-  const [refund, setRefund] = useState<CatalogRefund | null>(null);
   const [loading, setLoading] = useState(Boolean(session && id));
   const [refreshing, setRefreshing] = useState(false);
   const [failure, setFailure] = useState<string | null>(
@@ -1715,23 +1794,10 @@ export function CatalogManageScreen() {
           Ver recibo
         </Btn>
       ) : null}
-      {refund ? <RefundResultCard refund={refund} /> : null}
-      {state !== 'pending' ? (
-        <RefundPanel
-          kind={kind}
-          id={orderId(order)}
-          hasResult={Boolean(refund)}
-          onRefunded={(result) => {
-            setRefund(result);
-            void load().catch(() => undefined);
-            void loadBillingCatalog().catch(() => undefined);
-          }}
-        />
-      ) : null}
       <Notice tone="blue" icon="info">
         {kind === 'subscription'
           ? 'A franquia é mensal e não acumula. O crédito antigo continua válido.'
-          : 'Os ingressos grátis do passe valem até o fim da temporada e não acumulam.'}
+          : 'As recompensas do passe são entregues na temporada.'}
       </Notice>
       <Btn tone="ghost" go={kind === 'season_pass' ? 'season-pass' : 'pass'}>
         Voltar
@@ -1844,11 +1910,11 @@ export function CatalogReceiptScreen() {
             value={paymentMethodLabel(receipt.payment_method, receipt.installments ?? 1)}
           />
         ) : null}
-        {receipt.tickets_per_month != null ? (
+        {kind === 'subscription' && receipt.tickets_per_month != null ? (
           <Kv label="Franquia" value={`${receipt.tickets_per_month} ingressos/mês`} />
         ) : null}
-        {receipt.tickets_included != null ? (
-          <Kv label="Ingressos grátis" value={String(receipt.tickets_included)} />
+        {kind === 'subscription' && receipt.tickets != null ? (
+          <Kv label="Ingressos" value={String(receipt.tickets)} />
         ) : null}
         {receipt.amount_cents != null ? (
           <Kv label="Valor pago" value={cents(receipt.amount_cents)} />
@@ -1872,9 +1938,179 @@ export function CatalogReceiptScreen() {
   );
 }
 
+export function MonetizationScreen() {
+  const nav = useNav();
+  const { palette } = useTheme();
+  return (
+    <Page title="Monetização">
+      <Row between>
+        <Txt variant="h3">Requisições</Txt>
+        <Badge>1</Badge>
+      </Row>
+      <CardList>
+        <ListRow last onPress={() => nav.go('refunds')}>
+          <ListIcon icon="wallet" />
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>Reembolso</Text>
+            <Text style={{ fontSize: 13, color: palette.muted }}>
+              Pedir devolução do que não foi usado
+            </Text>
+          </View>
+          <Text style={{ color: palette.muted }}>›</Text>
+        </ListRow>
+      </CardList>
+      <Notice tone="blue" icon="info">
+        O valor é calculado conforme o que já foi usado. Nada é estimado no app.
+      </Notice>
+    </Page>
+  );
+}
+
+function refundEligible(status: string, paidAt: string | null): boolean {
+  const value = status.toUpperCase();
+  return Boolean(paidAt) || value === 'ACTIVE' || value === 'PAID' || value === 'APPROVED';
+}
+
+export function RefundsScreen() {
+  const { billingCatalog, loadBillingCatalog } = useApp();
+  const [loading, setLoading] = useState(!billingCatalog);
+  const [failed, setFailed] = useState(false);
+  const [results, setResults] = useState<Record<string, CatalogRefund>>({});
+
+  useEffect(() => {
+    if (billingCatalog) {
+      return;
+    }
+    let active = true;
+    loadBillingCatalog()
+      .then(() => {
+        if (active) {
+          setFailed(false);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setFailed(true);
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setLoading(false);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [billingCatalog, loadBillingCatalog]);
+
+  if (loading && !billingCatalog) {
+    return (
+      <Page title="Reembolso">
+        <LoadingState label="Buscando suas compras." variant="cards" />
+      </Page>
+    );
+  }
+  if (failed || !billingCatalog) {
+    return (
+      <Page title="Reembolso">
+        <StateScreen
+          icon="wifi-off"
+          title="Compras indisponíveis"
+          text="Não foi possível carregar suas compras agora. Nada foi alterado."
+          actions={
+            <Btn
+              tone="primary"
+              onPress={() => {
+                setLoading(true);
+                setFailed(false);
+                loadBillingCatalog()
+                  .catch(() => setFailed(true))
+                  .finally(() => setLoading(false));
+              }}
+            >
+              Tentar novamente
+            </Btn>
+          }
+        />
+      </Page>
+    );
+  }
+
+  const entries: {
+    kind: CatalogProductKind;
+    id: string;
+    title: string;
+    sub: string;
+  }[] = [];
+  const subscription = billingCatalog.current_subscription;
+  if (subscription && refundEligible(subscription.status, subscription.paid_at)) {
+    entries.push({
+      kind: 'subscription',
+      id: subscription.id,
+      title: subscription.plan_label,
+      sub: 'Assinatura atual',
+    });
+  }
+  const seasonPass = billingCatalog.current_season_pass;
+  if (seasonPass && refundEligible(seasonPass.status, seasonPass.paid_at)) {
+    entries.push({
+      kind: 'season_pass',
+      id: seasonPass.id,
+      title: 'Passe de temporada',
+      sub: 'Passe atual',
+    });
+  }
+
+  if (!entries.length) {
+    return (
+      <Page title="Reembolso">
+        <EmptyState
+          title="Nenhuma compra para reembolso"
+          text="Quando houver uma compra paga, ela aparece aqui com o valor calculado pelo JOGA."
+        />
+      </Page>
+    );
+  }
+
+  return (
+    <Page title="Reembolso">
+      <Notice tone="blue" icon="info">
+        Você pode pedir reembolso em até 7 dias úteis após o pagamento. O valor aparece antes do
+        consentimento.
+      </Notice>
+      {entries.map((entry) => (
+        <View key={`${entry.kind}-${entry.id}`} style={{ gap: 10 }}>
+          <Card>
+            <Row between>
+              <Txt variant="h3">{entry.title}</Txt>
+              <Badge tone="green">PAGO</Badge>
+            </Row>
+            <Txt variant="tiny" style={{ marginTop: 4 }}>
+              {entry.sub}
+            </Txt>
+          </Card>
+          {results[entry.id] ? <RefundResultCard refund={results[entry.id]} /> : null}
+          <RefundPanel
+            kind={entry.kind}
+            id={entry.id}
+            hasResult={Boolean(results[entry.id])}
+            onRefunded={(result) => {
+              setResults((previous) => ({ ...previous, [entry.id]: result }));
+              void loadBillingCatalog().catch(() => undefined);
+            }}
+          />
+        </View>
+      ))}
+      <TextBtn go="monetization">Voltar</TextBtn>
+    </Page>
+  );
+}
+
 export const catalogScreens: ScreenDef[] = [
   { id: 'season-pass', tab: 'temporada', render: () => <SeasonPassScreen /> },
   { id: 'catalog-checkout', tab: 'perfil', render: () => <CatalogCheckoutScreen /> },
   { id: 'catalog-manage', tab: 'perfil', render: () => <CatalogManageScreen /> },
   { id: 'catalog-receipt', tab: 'perfil', render: () => <CatalogReceiptScreen /> },
+  { id: 'monetization', tab: 'perfil', render: () => <MonetizationScreen /> },
+  { id: 'refunds', tab: 'perfil', render: () => <RefundsScreen /> },
 ];

@@ -575,12 +575,12 @@ export type BillingCatalog = {
 
 export type CatalogSubscriptionPurchase = {
   subscription: CatalogSubscription;
-  payment: CatalogPayment;
+  payment: CatalogPayment | null;
 };
 
 export type CatalogSeasonPassPurchase = {
   season_pass: CatalogSeasonPass;
-  payment: CatalogPayment;
+  payment: CatalogPayment | null;
 };
 
 /**
@@ -616,6 +616,7 @@ export type CatalogRefundQuote = {
   deduction_cents: number;
   net_cents: number;
   unavailable_reason: string | null;
+  window_ends_at: string | null;
 };
 
 /** Recibo interno; o contrato não fixa todos os campos, então só mostramos os presentes. */
@@ -624,11 +625,15 @@ export type CatalogReceipt = {
   status?: string | null;
   product?: string | null;
   product_label?: string | null;
+  product_code?: string | null;
   plan_code?: string | null;
   plan_label?: string | null;
   payment_method?: string | null;
   installments?: number | null;
   amount_cents?: number | null;
+  unit_amount_cents?: number | null;
+  tickets?: number | null;
+  provider?: string | null;
   paid_at?: string | null;
   issued_at?: string | null;
   starts_at?: string | null;

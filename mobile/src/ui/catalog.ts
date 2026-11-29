@@ -10,7 +10,7 @@ import type {
   CatalogSubscription,
   CatalogSubscriptionDetail,
 } from '../api/types';
-import { cents } from './datetime.ts';
+import { cents, shortDateTime } from './datetime.ts';
 
 /** Regras de apresentação do catálogo v2 (ADR 0079). */
 
@@ -93,8 +93,8 @@ const ENTITLEMENT_LABELS: Record<string, string> = {
   lobby: 'Lobby privado',
   cep_search: 'Busca por CEP',
   cep: 'Busca por CEP',
-  tickets: 'Ingressos grátis da temporada',
-  free_tickets: 'Ingressos grátis da temporada',
+  tickets: 'Ingressos de recompensa do passe',
+  free_tickets: 'Ingressos de recompensa do passe',
 };
 
 export function entitlementLabel(code: string): string {
@@ -126,6 +126,7 @@ const REFUND_UNAVAILABLE: Record<string, string> = {
   refund_disabled: 'Pedidos de reembolso estão indisponíveis agora.',
   not_eligible: 'Este pagamento não pode ser reembolsado agora.',
   outside_window: 'O prazo para pedir este reembolso terminou.',
+  refund_window_expired: 'O prazo de 7 dias úteis terminou.',
   already_refunded: 'Este pagamento já foi reembolsado.',
   pending_payment: 'O reembolso fica disponível depois da confirmação do pagamento.',
   not_paid: 'Este pagamento ainda não foi concluído.',
@@ -147,6 +148,14 @@ export function refundQuoteStatusLabel(status: CatalogRefundQuote['status']): st
 
 export function refundNetLabel(status: CatalogRefundQuote['status']): string {
   return status === 'processed' ? 'Valor devolvido' : 'Valor a devolver';
+}
+
+/** O prazo vem do servidor; o app só formata a data no padrão local. */
+export function refundWindowCopy(windowEndsAt: string | null | undefined): string {
+  if (windowEndsAt) {
+    return `Prazo: até ${shortDateTime(windowEndsAt)}`;
+  }
+  return 'Você pode pedir reembolso em até 7 dias úteis após o pagamento.';
 }
 
 /**
