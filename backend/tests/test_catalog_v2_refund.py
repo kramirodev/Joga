@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+from datetime import UTC, date, datetime
+
 import pytest
 
 from app.core.config import Settings
 from app.modules.catalog_v2.errors import CatalogV2Disabled, CatalogV2InvalidPayment
 from app.modules.catalog_v2.refund import (
+    REFUND_WINDOW_ZONE,
+    refund_window_ends_at,
     season_pass_refund,
     subscription_no_use_refund,
     subscription_refund,
+    within_refund_window,
 )
 from app.modules.catalog_v2.service import (
     calculate_season_pass_refund,
@@ -176,3 +181,78 @@ def test_flag_ligada_libera_reembolso() -> None:
         ).net_cents
         == 3_366
     )
+
+
+# 2026-11-27 é sexta-feira; 2026-11-28 é sábado; 2026-11-23 é segunda-feira.
+FRIDAY_PAID = datetime(2026, 11, 27, 15, 0, tzinfo=UTC)
+MONDAY_PAID = datetime(2026, 11, 23, 9, 30, tzinfo=UTC)
+SATURDAY_PAID = datetime(2026, 11, 28, 10, 0, tzinfo=UTC)
+
+
+def test_janela_termina_no_fim_do_setimo_dia_util_em_brasilia() -> None:
+    # sexta 27/11: seg 30 = 1, ter 01/12 = 2 ... ter 08/12 = 7.
+    assert refund_window_ends_at(FRIDAY_PAID) == datetime(
+        2026, 12, 8, 23, 59, 59, 999999, tzinfo=REFUND_WINDOW_ZONE
+    )
+    # segunda 23/11: ter 24 = 1 ... qua 02/12 = 7.
+    assert refund_window_ends_at(MONDAY_PAID) == datetime(
+        2026, 12, 2, 23, 59, 59, 999999, tzinfo=REFUND_WINDOW_ZONE
+    )
+
+
+def test_pagamento_na_sexta_pedido_na_segunda_e_um_dia_util() -> None:
+    monday = datetime(2026, 11, 30, 8, 0, tzinfo=UTC)
+    assert within_refund_window(FRIDAY_PAID, monday) is True
+    assert within_refund_window(FRIDAY_PAID, FRIDAY_PAID) is True
+
+
+def test_exatamente_no_setimo_dia_util_aceito_e_oitavo_recusado() -> None:
+    window_end = refund_window_ends_at(MONDAY_PAID)
+    assert within_refund_window(MONDAY_PAID, window_end) is True
+    eighth_day = datetime(2026, 12, 3, 0, 0, tzinfo=REFUND_WINDOW_ZONE)
+    assert within_refund_window(MONDAY_PAID, eighth_day) is False
+
+
+def test_fim_de_semana_nao_conta() -> None:
+    # Sábado e domingo não avançam a contagem: o limite é terça, não domingo.
+    window_end = refund_window_ends_at(FRIDAY_PAID)
+    assert window_end.weekday() == 1
+    paid_date = FRIDAY_PAID.astimezone(REFUND_WINDOW_ZONE).date()
+    assert (window_end.date() - paid_date).days == 11
+    assert within_refund_window(FRIDAY_PAID, datetime(2026, 12, 6, 12, 0, tzinfo=UTC)) is True
+
+
+def test_pagamento_no_fim_de_semana_comeca_a_contar_na_segunda() -> None:
+    assert refund_window_ends_at(SATURDAY_PAID) == datetime(
+        2026, 12, 8, 23, 59, 59, 999999, tzinfo=REFUND_WINDOW_ZONE
+    )
+    assert (
+        within_refund_window(SATURDAY_PAID, datetime(2026, 12, 8, 23, 0, tzinfo=REFUND_WINDOW_ZONE))
+        is True
+    )
+    assert (
+        within_refund_window(SATURDAY_PAID, datetime(2026, 12, 9, 0, 0, tzinfo=REFUND_WINDOW_ZONE))
+        is False
+    )
+
+
+def test_pagamento_as_23h_de_brasilia_usa_o_dia_local_e_nao_o_utc() -> None:
+    # 23h de sexta em BRT já é sábado em UTC; a contagem precisa partir de sexta.
+    paid_at = datetime(2026, 11, 27, 23, 0, tzinfo=REFUND_WINDOW_ZONE)
+    assert paid_at.astimezone(UTC).date() == date(2026, 11, 28)
+    assert paid_at.astimezone(UTC).hour == 2
+    assert refund_window_ends_at(paid_at) == datetime(
+        2026, 12, 8, 23, 59, 59, 999999, tzinfo=REFUND_WINDOW_ZONE
+    )
+
+    # 23:30 BRT do 7º dia = 02:30 UTC do dia 9. A regra em UTC já teria expirado.
+    assert within_refund_window(paid_at, datetime(2026, 12, 9, 2, 30, tzinfo=UTC)) is True
+    assert (
+        within_refund_window(paid_at, datetime(2026, 12, 9, 0, 0, 1, tzinfo=REFUND_WINDOW_ZONE))
+        is False
+    )
+
+
+def test_data_sem_timezone_e_tratada_como_utc() -> None:
+    naive = FRIDAY_PAID.replace(tzinfo=None)
+    assert refund_window_ends_at(naive) == refund_window_ends_at(FRIDAY_PAID)

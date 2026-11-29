@@ -51,8 +51,10 @@ from app.modules.catalog_v2.pricing import (
 from app.modules.catalog_v2.refund import (
     PASS_MONTHS,
     RefundCalculation,
+    refund_window_ends_at,
     season_pass_refund,
     subscription_refund,
+    within_refund_window,
 )
 from app.modules.catalog_v2.seed import get_active_product
 from app.modules.catalog_v2.service import price_snapshot, quote_for_product
@@ -621,9 +623,14 @@ class RefundQuote:
     deduction_cents: int
     net_cents: int
     unavailable_reason: str | None
+    window_ends_at: datetime | None = None
 
 
-def _existing_quote(refund: CatalogV2Refund) -> RefundQuote:
+def _existing_quote(
+    refund: CatalogV2Refund,
+    *,
+    window_ends_at: datetime | None = None,
+) -> RefundQuote:
     if refund.status == "processed":
         status: Literal["quoted", "processed", "pending", "failed"] = "processed"
         reason = "already_refunded"
@@ -644,6 +651,7 @@ def _existing_quote(refund: CatalogV2Refund) -> RefundQuote:
         deduction_cents=refund.deduction_cents,
         net_cents=refund.net_cents,
         unavailable_reason=reason,
+        window_ends_at=window_ends_at,
     )
 
 
@@ -652,6 +660,7 @@ def _quoted(
     *,
     eligible: bool,
     reason: str | None,
+    window_ends_at: datetime | None = None,
 ) -> RefundQuote:
     return RefundQuote(
         status="quoted",
@@ -661,10 +670,11 @@ def _quoted(
         deduction_cents=calculation.tickets_deduction_cents,
         net_cents=calculation.net_cents,
         unavailable_reason=reason,
+        window_ends_at=window_ends_at,
     )
 
 
-def _zero_quote(reason: str) -> RefundQuote:
+def _zero_quote(reason: str, *, window_ends_at: datetime | None = None) -> RefundQuote:
     return RefundQuote(
         status="quoted",
         eligible=False,
@@ -673,6 +683,7 @@ def _zero_quote(reason: str) -> RefundQuote:
         deduction_cents=0,
         net_cents=0,
         unavailable_reason=reason,
+        window_ends_at=window_ends_at,
     )
 
 
@@ -687,23 +698,40 @@ def subscription_refund_quote(
     """Cotação da assinatura. Não cria ``catalog_v2_refunds``."""
 
     subscription = get_subscription(session, user_id, subscription_id)
+    moment = ensure_utc(now or utcnow())
     existing = _refund_for(session, "subscription", subscription.id)
     if existing is not None:
-        return _existing_quote(existing)
+        window_end = (
+            refund_window_ends_at(subscription.paid_at)
+            if subscription.paid_at is not None
+            else None
+        )
+        return _existing_quote(existing, window_ends_at=window_end)
+    window_end = (
+        refund_window_ends_at(subscription.paid_at) if subscription.paid_at is not None else None
+    )
     if not refund_enabled:
         if subscription.paid_at is None:
             return _zero_quote("refund_disabled")
         return _quoted(
-            subscription_refund_calculation(session, subscription, now=now),
+            subscription_refund_calculation(session, subscription, now=moment),
             eligible=False,
             reason="refund_disabled",
+            window_ends_at=window_end,
         )
     if subscription.paid_at is None:
         return _zero_quote("not_paid")
     if subscription.status in {"refunded", "cancelled", "expired"}:
-        return _zero_quote("not_refundable")
-    calculation = subscription_refund_calculation(session, subscription, now=now)
-    return _quoted(calculation, eligible=True, reason=None)
+        return _zero_quote("not_refundable", window_ends_at=window_end)
+    calculation = subscription_refund_calculation(session, subscription, now=moment)
+    if not within_refund_window(subscription.paid_at, moment):
+        return _quoted(
+            calculation,
+            eligible=False,
+            reason="refund_window_expired",
+            window_ends_at=window_end,
+        )
+    return _quoted(calculation, eligible=True, reason=None, window_ends_at=window_end)
 
 
 def season_pass_refund_quote(
@@ -717,23 +745,38 @@ def season_pass_refund_quote(
     """Cotação do passe. Não cria ``catalog_v2_refunds``."""
 
     season_pass = get_season_pass(session, user_id, season_pass_id)
+    moment = ensure_utc(now or utcnow())
     existing = _refund_for(session, "season_pass", season_pass.id)
     if existing is not None:
-        return _existing_quote(existing)
+        window_end = (
+            refund_window_ends_at(season_pass.paid_at) if season_pass.paid_at is not None else None
+        )
+        return _existing_quote(existing, window_ends_at=window_end)
+    window_end = (
+        refund_window_ends_at(season_pass.paid_at) if season_pass.paid_at is not None else None
+    )
     if not refund_enabled:
         if season_pass.paid_at is None:
             return _zero_quote("refund_disabled")
         return _quoted(
-            season_pass_refund_calculation(session, season_pass, now=now),
+            season_pass_refund_calculation(session, season_pass, now=moment),
             eligible=False,
             reason="refund_disabled",
+            window_ends_at=window_end,
         )
     if season_pass.paid_at is None:
         return _zero_quote("not_paid")
     if season_pass.status in {"refunded", "cancelled", "expired"}:
-        return _zero_quote("not_refundable")
-    calculation = season_pass_refund_calculation(session, season_pass, now=now)
-    return _quoted(calculation, eligible=True, reason=None)
+        return _zero_quote("not_refundable", window_ends_at=window_end)
+    calculation = season_pass_refund_calculation(session, season_pass, now=moment)
+    if not within_refund_window(season_pass.paid_at, moment):
+        return _quoted(
+            calculation,
+            eligible=False,
+            reason="refund_window_expired",
+            window_ends_at=window_end,
+        )
+    return _quoted(calculation, eligible=True, reason=None, window_ends_at=window_end)
 
 
 def _persist_refund(
@@ -991,6 +1034,9 @@ def refund_subscription(
     if subscription.paid_at is None:
         raise CatalogV2PaymentRequired("assinatura ainda não paga")
 
+    if not within_refund_window(subscription.paid_at, moment):
+        raise CatalogV2RefundNotAllowed("refund_window_expired")
+
     calculation = subscription_refund_calculation(session, subscription)
     refund = CatalogV2Refund(
         kind="subscription",
@@ -1148,6 +1194,9 @@ def refund_season_pass(
 
     if season_pass.paid_at is None:
         raise CatalogV2PaymentRequired("passe ainda não pago")
+
+    if not within_refund_window(season_pass.paid_at, moment):
+        raise CatalogV2RefundNotAllowed("refund_window_expired")
 
     calculation = season_pass_refund_calculation(session, season_pass)
     refund = CatalogV2Refund(

@@ -7,12 +7,20 @@ configuração e não expõe endpoint nesta fase. Nenhum resultado é negativo.
 - Passe: ``(meses_não_usados / 3) × R$ 42,50 - tickets_resgatados × R$ 2,50 -
   taxa do meio``, limitado a zero.
 - A provisão de 0,5% de chargeback não entra no ``s``; fica retida.
+
+Janela de pedido: 7 dias úteis (segunda a sexta) no fuso do jogador,
+``America/Sao_Paulo`` (BRT), contados a partir de ``paid_at``. Feriados NÃO são
+excluídos nesta fase; a decisão está registrada como limitação deliberada. O
+pedido vale até 23:59:59.999999 de Brasília do 7º dia útil. ``paid_at`` sem
+timezone é tratado como UTC antes da conversão para BRT.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime, time, timedelta
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 from app.modules.catalog_v2.pricing import (
     BPS_DENOMINATOR,
@@ -23,9 +31,36 @@ from app.modules.catalog_v2.pricing import (
     round_half_up_cents,
     validate_installments,
 )
+from app.modules.identity.clock import ensure_utc
 
 PASS_TICKET_DEDUCTION_CENTS = 250
 PASS_MONTHS = 3
+REFUND_WINDOW_BUSINESS_DAYS = 7
+REFUND_WINDOW_ZONE = ZoneInfo("America/Sao_Paulo")
+
+
+def refund_window_ends_at(paid_at: datetime) -> datetime:
+    """Fim do 7º dia útil após ``paid_at``, às 23:59:59.999999 de Brasília.
+
+    O dia do pagamento não conta. Sábados e domingos são pulados; feriados
+    nacionais/estaduais/municipais não são considerados nesta fase. ``paid_at``
+    sem timezone é tratado como UTC e então convertido para BRT.
+    """
+
+    moment = ensure_utc(paid_at).astimezone(REFUND_WINDOW_ZONE)
+    day = moment.date()
+    counted = 0
+    while counted < REFUND_WINDOW_BUSINESS_DAYS:
+        day += timedelta(days=1)
+        if day.weekday() < 5:
+            counted += 1
+    return datetime.combine(day, time.max, tzinfo=REFUND_WINDOW_ZONE)
+
+
+def within_refund_window(paid_at: datetime, now: datetime) -> bool:
+    """``True`` até o fim do 7º dia útil em BRT, inclusive, comparando instantes."""
+
+    return ensure_utc(now) <= ensure_utc(refund_window_ends_at(paid_at))
 
 
 @dataclass(frozen=True)
@@ -134,8 +169,12 @@ def season_pass_refund(
 __all__ = [
     "PASS_MONTHS",
     "PASS_TICKET_DEDUCTION_CENTS",
+    "REFUND_WINDOW_BUSINESS_DAYS",
+    "REFUND_WINDOW_ZONE",
     "RefundCalculation",
+    "refund_window_ends_at",
     "season_pass_refund",
     "subscription_no_use_refund",
     "subscription_refund",
+    "within_refund_window",
 ]

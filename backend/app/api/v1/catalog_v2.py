@@ -254,6 +254,7 @@ class RefundQuoteView(BaseModel):
     deduction_cents: int
     net_cents: int
     unavailable_reason: str | None
+    window_ends_at: datetime | None
 
 
 def _not_found() -> HTTPException:
@@ -1091,6 +1092,7 @@ def _quote_view(quote: RefundQuote, refund_enabled: bool) -> RefundQuoteView:
         deduction_cents=quote.deduction_cents,
         net_cents=quote.net_cents,
         unavailable_reason=quote.unavailable_reason,
+        window_ends_at=quote.window_ends_at,
     )
 
 

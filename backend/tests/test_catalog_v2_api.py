@@ -723,6 +723,150 @@ def test_refund_quote_respects_disabled_flag(client: TestClient, db_session: Ses
     assert db_session.scalar(select(func.count()).select_from(CatalogV2Refund)) == 0
 
 
+def _expire_window(*, rows: CatalogV2SeasonPass | CatalogV2Subscription) -> None:
+    rows.paid_at = datetime.now(UTC) - timedelta(days=30)
+
+
+def test_season_pass_outside_window_is_quoted_expired_and_post_is_refused(
+    client: TestClient, db_session: Session
+) -> None:
+    seed(db_session)
+    api = catalog_client(client, db_session)
+    user_id = make_user(db_session)
+    token = make_token(db_session, user_id)
+    adapter = CountingRefundAdapter()
+    api.app.dependency_overrides[get_psp_adapter] = lambda: adapter
+    pass_id = _paid_pass_with_usage(api, db_session, user_id, token, redeem=6)
+
+    season_pass = db_session.get(CatalogV2SeasonPass, pass_id)
+    assert season_pass is not None
+    _expire_window(rows=season_pass)
+    db_session.commit()
+
+    quote = api.get(
+        f"/api/v1/me/catalog/season-passes/{pass_id}/refund/quote",
+        headers=bearer(token),
+    )
+    assert quote.status_code == 200, quote.text
+    body = quote.json()
+    assert body["status"] == "quoted"
+    assert body["eligible"] is False
+    assert body["unavailable_reason"] == "refund_window_expired"
+    assert body["window_ends_at"] is not None
+    # Os valores continuam visíveis para transparência.
+    assert body["gross_cents"] == 2_833
+    assert body["fee_cents"] == 28
+    assert body["deduction_cents"] == 1_500
+    assert body["net_cents"] == 1_305
+
+    refused = api.post(
+        f"/api/v1/me/catalog/season-passes/{pass_id}/refund",
+        headers=bearer(token),
+        json={"reason": "pedido depois da janela de sete dias úteis", "confirm": True},
+    )
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"]["code"] == "refund_not_allowed"
+    assert adapter.refunds == []
+    assert db_session.scalar(select(func.count()).select_from(CatalogV2Refund)) == 0
+
+
+def test_subscription_outside_window_is_quoted_expired_and_post_is_refused(
+    client: TestClient, db_session: Session
+) -> None:
+    seed(db_session)
+    api = catalog_client(client, db_session)
+    user_id = make_user(db_session)
+    token = make_token(db_session, user_id)
+    adapter = CountingRefundAdapter()
+    api.app.dependency_overrides[get_psp_adapter] = lambda: adapter
+
+    created = api.post(
+        "/api/v1/me/catalog/subscriptions",
+        headers=bearer(token),
+        json={"plan_code": "assinatura_mensal_20", "payment_method": "pix"},
+    )
+    assert created.status_code == 201, created.text
+    subscription_id = uuid.UUID(created.json()["subscription"]["id"])
+    payment = payment_for(db_session, "catalog_v2_subscription", subscription_id)
+    assert payment is not None
+    apply_status(db_session, payment, paid_status(payment))
+    db_session.commit()
+
+    subscription = db_session.get(CatalogV2Subscription, subscription_id)
+    assert subscription is not None
+    _expire_window(rows=subscription)
+    db_session.commit()
+
+    quote = api.get(
+        f"/api/v1/me/catalog/subscriptions/{subscription_id}/refund/quote",
+        headers=bearer(token),
+    )
+    assert quote.status_code == 200, quote.text
+    body = quote.json()
+    assert body["eligible"] is False
+    assert body["unavailable_reason"] == "refund_window_expired"
+    assert body["window_ends_at"] is not None
+    assert body["net_cents"] == 6_733
+
+    refused = api.post(
+        f"/api/v1/me/catalog/subscriptions/{subscription_id}/refund",
+        headers=bearer(token),
+        json={"reason": "pedido depois da janela de sete dias úteis", "confirm": True},
+    )
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"]["code"] == "refund_not_allowed"
+    assert adapter.refunds == []
+    assert db_session.scalar(select(func.count()).select_from(CatalogV2Refund)) == 0
+
+
+def test_failed_refund_requested_inside_window_can_be_retried_after_it(
+    client: TestClient, db_session: Session
+) -> None:
+    seed(db_session)
+    api = catalog_client(client, db_session)
+    user_id = make_user(db_session)
+    token = make_token(db_session, user_id)
+    adapter = SequencedRefundAdapter(["failed", "processed"])
+    api.app.dependency_overrides[get_psp_adapter] = lambda: adapter
+    pass_id = _paid_pass_with_usage(api, db_session, user_id, token, redeem=6)
+
+    payload = {"reason": "tentar novamente o estorno", "confirm": True}
+    first = api.post(
+        f"/api/v1/me/catalog/season-passes/{pass_id}/refund",
+        headers=bearer(token),
+        json=payload,
+    )
+    assert first.status_code == 409, first.text
+    assert first.json()["detail"]["code"] == "refund_failed"
+
+    # O pedido original foi feito dentro da janela; o prazo expira depois.
+    season_pass = db_session.get(CatalogV2SeasonPass, pass_id)
+    assert season_pass is not None
+    _expire_window(rows=season_pass)
+    db_session.commit()
+
+    quote = api.get(
+        f"/api/v1/me/catalog/season-passes/{pass_id}/refund/quote",
+        headers=bearer(token),
+    )
+    assert quote.status_code == 200, quote.text
+    assert quote.json()["status"] == "failed"
+    assert quote.json()["eligible"] is True
+
+    second = api.post(
+        f"/api/v1/me/catalog/season-passes/{pass_id}/refund",
+        headers=bearer(token),
+        json=payload,
+    )
+    assert second.status_code == 200, second.text
+    assert second.json()["net_cents"] == 1_305
+    assert len(adapter.refunds) == 2
+    db_session.expire_all()
+    refunds = list(db_session.scalars(select(CatalogV2Refund)).all())
+    assert len(refunds) == 1
+    assert refunds[0].status == "processed"
+
+
 def test_failed_refund_is_retried_on_the_same_row(client: TestClient, db_session: Session) -> None:
     seed(db_session)
     api = catalog_client(client, db_session)
