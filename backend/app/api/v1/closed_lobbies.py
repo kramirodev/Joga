@@ -9,7 +9,7 @@ dado de contato, CPF, localização ou MMR é exposto.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Literal, cast
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -21,7 +21,12 @@ from sqlalchemy.orm import Session
 from app.api.v1.auth import get_current_session
 from app.infrastructure.database.dependency import get_session
 from app.modules.avatar.models import UserAvatar
-from app.modules.closed_lobbies.models import ClosedLobby, ClosedLobbyParticipant
+from app.modules.closed_lobbies.models import (
+    PUBLIC_CATEGORY,
+    ClosedLobby,
+    ClosedLobbyParticipant,
+    ClosedLobbyPoll,
+)
 from app.modules.closed_lobbies.service import (
     AlreadyJoined,
     CannotCancelConfirmed,
@@ -30,6 +35,7 @@ from app.modules.closed_lobbies.service import (
     EntitlementRequired,
     InsufficientTickets,
     InvalidFormat,
+    InvalidPollCategory,
     InvalidStartTime,
     LobbyCancelled,
     LobbyFull,
@@ -38,10 +44,18 @@ from app.modules.closed_lobbies.service import (
     NotMember,
     NotOwner,
     OwnerCannotLeave,
+    PollAlreadyActive,
+    PollNeedsParticipants,
+    PollNotEligible,
+    PollNotFound,
+    PollNotOpen,
+    PollWindowClosed,
+    PollWindowOpen,
     TicketRuleUnavailable,
     minimum_tickets_for_format,
     ticket_balance,
 )
+from app.modules.identity.clock import ensure_utc, utcnow
 from app.modules.identity.models import User
 from app.modules.identity.sessions import AuthenticatedSession
 from app.modules.profile.models import Sport, SportFormat, UserProfile
@@ -121,6 +135,76 @@ class ClosedLobbyListView(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+class PollVoteRequest(BaseModel):
+    category: str
+    who_decides: Literal["SYSTEM", "USERS"]
+
+
+class PollOptionView(BaseModel):
+    code: str
+    label: str
+    tickets_per_seat: int
+    is_public: bool
+    is_eligible: bool
+
+
+class PollVoteView(BaseModel):
+    user_id: UUID
+    display_name: str | None
+    tag: str
+    avatar_url: str | None
+    category: str
+    who_decides: Literal["SYSTEM", "USERS"]
+    voted_at: datetime
+
+
+class PollViewerView(BaseModel):
+    is_owner: bool
+    can_vote: bool
+    tickets_balance: int
+    eligible_categories: dict[str, bool]
+
+
+class PollQuorumView(BaseModel):
+    eligible_participants: int
+    category_eligible: int
+    category_quorum: int
+    who_decides_quorum: int
+    category_votes: int
+    who_decides_votes: int
+    quorum_met: bool
+
+
+class PollTallyView(BaseModel):
+    code: str
+    votes: int
+
+
+class PollResultView(BaseModel):
+    decision: Literal["DECIDED", "NO_QUORUM", "NO_MAJORITY"]
+    category: str | None
+    who_decides: Literal["SYSTEM", "USERS"] | None
+    reason: str | None
+    executed_at: datetime
+    category_tally: list[PollTallyView]
+    who_decides_tally: list[PollTallyView]
+
+
+class ClosedLobbyPollView(BaseModel):
+    id: UUID
+    lobby_id: UUID
+    status: Literal["OPEN", "CLOSED", "EXECUTED"]
+    opened_by: UUID
+    opened_at: datetime
+    closes_at: datetime
+    duration_minutes: int
+    options: list[PollOptionView]
+    votes: list[PollVoteView]
+    viewer: PollViewerView
+    quorum: PollQuorumView
+    result: PollResultView | None
 
 
 def _error(status_code: int, code: str, **extra: object) -> HTTPException:
@@ -281,6 +365,119 @@ def _detail(
     )
 
 
+def _poll_state(poll: ClosedLobbyPoll, now: datetime) -> Literal["OPEN", "CLOSED", "EXECUTED"]:
+    """Estado observável: a janela vencida aparece como ``CLOSED``."""
+
+    if poll.status == "EXECUTED":
+        return "EXECUTED"
+    if ensure_utc(now) < ensure_utc(poll.closes_at):
+        return "OPEN"
+    return "CLOSED"
+
+
+def _poll_view(
+    session: Session,
+    service: ClosedLobbyService,
+    poll: ClosedLobbyPoll,
+    *,
+    lobby: ClosedLobby,
+    viewer_id: UUID,
+) -> ClosedLobbyPollView:
+    """Estado da rodada sem expor saldo ou motivo individual de terceiros."""
+
+    now = utcnow()
+    state = _poll_state(poll, now)
+    balance = ticket_balance(session, viewer_id, now=now)
+    options = service.poll_options(poll.id)
+    ballots = service.poll_votes(poll.id)
+    people = _people(session, {ballot.user_id for ballot in ballots})
+
+    option_views = [
+        PollOptionView(
+            code=option.code,
+            label=option.label,
+            tickets_per_seat=option.tickets_per_seat,
+            is_public=option.code == PUBLIC_CATEGORY,
+            is_eligible=(option.code == PUBLIC_CATEGORY or balance >= option.tickets_per_seat),
+        )
+        for option in options
+    ]
+    vote_views = [
+        PollVoteView(
+            user_id=ballot.user_id,
+            display_name=people[ballot.user_id].display_name,
+            tag=people[ballot.user_id].tag,
+            avatar_url=people[ballot.user_id].avatar_url,
+            category=ballot.category_code,
+            who_decides=cast(Literal["SYSTEM", "USERS"], ballot.who_decides),
+            voted_at=ensure_utc(ballot.updated_at),
+        )
+        for ballot in ballots
+    ]
+
+    if poll.status == "EXECUTED":
+        category_votes = poll.category_votes or 0
+        who_votes = poll.who_decides_votes or 0
+        quorum_met = poll.decision != "NO_QUORUM"
+    else:
+        category_votes = len(ballots)
+        who_votes = len(ballots)
+        quorum_met = category_votes >= poll.category_quorum and who_votes >= poll.who_decides_quorum
+
+    result: PollResultView | None = None
+    if poll.status == "EXECUTED" and poll.decision is not None and poll.executed_at is not None:
+        category_tally = poll.category_tally or {}
+        who_tally = poll.who_decides_tally or {}
+        result = PollResultView(
+            decision=cast(Literal["DECIDED", "NO_QUORUM", "NO_MAJORITY"], poll.decision),
+            category=poll.winning_category,
+            who_decides=cast(Literal["SYSTEM", "USERS"] | None, poll.winning_who_decides),
+            reason=poll.reason,
+            executed_at=ensure_utc(poll.executed_at),
+            category_tally=[
+                PollTallyView(code=option.code, votes=int(category_tally.get(option.code, 0)))
+                for option in options
+            ],
+            who_decides_tally=[
+                PollTallyView(code=code, votes=int(who_tally.get(code, 0)))
+                for code in ("SYSTEM", "USERS")
+            ],
+        )
+
+    return ClosedLobbyPollView(
+        id=poll.id,
+        lobby_id=poll.lobby_id,
+        status=state,
+        opened_by=poll.opened_by,
+        opened_at=ensure_utc(poll.opened_at),
+        closes_at=ensure_utc(poll.closes_at),
+        duration_minutes=int(
+            (ensure_utc(poll.closes_at) - ensure_utc(poll.opened_at)).total_seconds() // 60
+        ),
+        options=option_views,
+        votes=vote_views,
+        viewer=PollViewerView(
+            is_owner=lobby.owner_id == viewer_id,
+            can_vote=state == "OPEN" and service.poll_eligible(poll.id, viewer_id),
+            tickets_balance=balance,
+            eligible_categories={
+                option.code: (option.code == PUBLIC_CATEGORY or balance >= option.tickets_per_seat)
+                for option in options
+            },
+        ),
+        quorum=PollQuorumView(
+            eligible_participants=poll.participant_count,
+            category_eligible=poll.category_eligible_count,
+            category_quorum=poll.category_quorum,
+            who_decides_quorum=poll.who_decides_quorum,
+            category_votes=category_votes,
+            who_decides_votes=who_votes,
+            quorum_met=quorum_met,
+        ),
+        result=result,
+    )
+
+
 def _raise_known(exc: ClosedLobbyError) -> HTTPException:
     """Mapeia os erros de domínio para o contrato HTTP."""
 
@@ -308,6 +505,22 @@ def _raise_known(exc: ClosedLobbyError) -> HTTPException:
         return _error(status.HTTP_403_FORBIDDEN, "not_lobby_owner")
     if isinstance(exc, CannotCancelConfirmed):
         return _error(status.HTTP_409_CONFLICT, "confirmed_lobby")
+    if isinstance(exc, PollNotFound):
+        return _error(status.HTTP_404_NOT_FOUND, "poll_not_found")
+    if isinstance(exc, PollAlreadyActive):
+        return _error(status.HTTP_409_CONFLICT, "poll_already_active")
+    if isinstance(exc, PollNeedsParticipants):
+        return _error(status.HTTP_409_CONFLICT, "poll_needs_participants")
+    if isinstance(exc, PollNotOpen):
+        return _error(status.HTTP_409_CONFLICT, "poll_not_open")
+    if isinstance(exc, PollWindowClosed):
+        return _error(status.HTTP_409_CONFLICT, "poll_window_closed")
+    if isinstance(exc, PollWindowOpen):
+        return _error(status.HTTP_409_CONFLICT, "poll_window_open")
+    if isinstance(exc, PollNotEligible):
+        return _error(status.HTTP_403_FORBIDDEN, "poll_not_eligible")
+    if isinstance(exc, InvalidPollCategory):
+        return _error(status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid_poll_category")
     if isinstance(exc, TicketRuleUnavailable):
         return _error(status.HTTP_409_CONFLICT, "tickets_rule_unavailable")
     if isinstance(exc, InsufficientTickets):
@@ -452,3 +665,90 @@ def cancel_closed_lobby(
         session.rollback()
         raise _raise_known(exc) from None
     return _detail(session, service, lobby, viewer_id=current.user_id)
+
+
+@router.post(
+    "/{lobby_id}/poll",
+    response_model=ClosedLobbyPollView,
+    status_code=status.HTTP_201_CREATED,
+)
+def open_closed_lobby_poll(
+    lobby_id: UUID,
+    current: Annotated[AuthenticatedSession, Depends(get_current_session)],
+    session: Annotated[Session, Depends(get_session)],
+    service: Annotated[ClosedLobbyService, Depends(_service)],
+) -> ClosedLobbyPollView:
+    """Abre a enquete por 10 min; dono, 2+ participantes e uma rodada por vez."""
+
+    try:
+        lobby = service.get(lobby_id)
+        poll = service.open_poll(lobby_id, current.user_id)
+        session.commit()
+    except ClosedLobbyError as exc:
+        session.rollback()
+        raise _raise_known(exc) from None
+    except IntegrityError:
+        session.rollback()
+        raise _error(status.HTTP_409_CONFLICT, "poll_already_active") from None
+    return _poll_view(session, service, poll, lobby=lobby, viewer_id=current.user_id)
+
+
+@router.get("/{lobby_id}/poll", response_model=ClosedLobbyPollView)
+def get_closed_lobby_poll(
+    lobby_id: UUID,
+    current: Annotated[AuthenticatedSession, Depends(get_current_session)],
+    session: Annotated[Session, Depends(get_session)],
+    service: Annotated[ClosedLobbyService, Depends(_service)],
+) -> ClosedLobbyPollView:
+    """Estado da rodada com cédula, votos declarados e elegibilidade do viewer."""
+
+    try:
+        lobby = service.get(lobby_id)
+        poll = service.poll_for_member(lobby_id, current.user_id)
+    except ClosedLobbyError as exc:
+        raise _raise_known(exc) from None
+    return _poll_view(session, service, poll, lobby=lobby, viewer_id=current.user_id)
+
+
+@router.post("/{lobby_id}/poll/vote", response_model=ClosedLobbyPollView)
+def vote_closed_lobby_poll(
+    lobby_id: UUID,
+    payload: PollVoteRequest,
+    current: Annotated[AuthenticatedSession, Depends(get_current_session)],
+    session: Annotated[Session, Depends(get_session)],
+    service: Annotated[ClosedLobbyService, Depends(_service)],
+) -> ClosedLobbyPollView:
+    """Vota ou substitui o próprio voto dentro da janela, sem consumir tickets."""
+
+    try:
+        lobby = service.get(lobby_id)
+        poll = service.vote(
+            lobby_id,
+            current.user_id,
+            category=payload.category,
+            who_decides=payload.who_decides,
+        )
+        session.commit()
+    except ClosedLobbyError as exc:
+        session.rollback()
+        raise _raise_known(exc) from None
+    return _poll_view(session, service, poll, lobby=lobby, viewer_id=current.user_id)
+
+
+@router.post("/{lobby_id}/poll/execute", response_model=ClosedLobbyPollView)
+def execute_closed_lobby_poll(
+    lobby_id: UUID,
+    current: Annotated[AuthenticatedSession, Depends(get_current_session)],
+    session: Annotated[Session, Depends(get_session)],
+    service: Annotated[ClosedLobbyService, Depends(_service)],
+) -> ClosedLobbyPollView:
+    """Apura depois da janela; qualquer participante ativo, sem criar reserva."""
+
+    try:
+        lobby = service.get(lobby_id)
+        poll = service.execute_poll(lobby_id, current.user_id)
+        session.commit()
+    except ClosedLobbyError as exc:
+        session.rollback()
+        raise _raise_known(exc) from None
+    return _poll_view(session, service, poll, lobby=lobby, viewer_id=current.user_id)
