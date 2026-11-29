@@ -6,7 +6,7 @@ import random
 import secrets
 import uuid
 from collections import defaultdict
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, cast
@@ -31,8 +31,6 @@ from app.modules.matchmaking.policy import (
     select_start,
 )
 from app.modules.profile.models import (
-    COURT_PREFERENCES,
-    LEVELS,
     Availability,
     SportFormat,
     UserRegion,
@@ -43,10 +41,6 @@ from app.modules.ratings.trust import TrustService
 
 MMR_ALGORITHM_VERSION = "mmr_v1"
 MAX_RANKED_TEAM_SPAN = 800.0
-# Nível usado apenas para criar o perfil de um formato que entra na fila
-# ranqueada sem perfil. Ranqueada pareia por MMR (ADR 0064).
-DEFAULT_RANKED_LEVEL = "intermediate"
-DEFAULT_COURT_PREFERENCE = "ANY"
 
 
 class QueueError(Exception):
@@ -61,8 +55,13 @@ class InvalidFormat(QueueError):
     """Formato inexistente ou inativo."""
 
 
-class SportProfileRequired(QueueError):
-    """Usuário não configurou nível para o formato."""
+class ProfileSportRequired(QueueError):
+    """Usuário não configurou nível e quadra para o formato.
+
+    A fila não escolhe mais nível nem quadra: ambos vêm do perfil esportivo.
+    Sem perfil para o formato não há default a inventar, então a entrada é
+    recusada com ``profile_sport_required``.
+    """
 
 
 class RegionRequired(QueueError):
@@ -73,25 +72,8 @@ class AlreadyQueued(QueueError):
     """Já existe entrada ativa para o mesmo usuário, formato e modo."""
 
 
-class InvalidLevelOverride(QueueError):
-    """Nível por entrada inválido ou para combinação fora da seleção."""
-
-
 class DuplicateSelection(QueueError):
     """Par ``(format_id, mode)`` repetido na seleção explícita."""
-
-
-class InvalidCourtPreference(QueueError):
-    """Preferência de quadra fora de ``PUBLIC_ONLY``/``PRIVATE_ONLY``/``ANY``."""
-
-
-class LevelNotApplicableForRanked(QueueError):
-    """Nível explícito enviado para partida ranqueada.
-
-    Ranqueada pareia por MMR (``ratings``) e divide times por
-    ``balance_teams_by_rating``; ``level`` não participa do pareamento. Aceitar
-    o campo criaria expectativa falsa, então ele é rejeitado para ``ranked``.
-    """
 
 
 class RankedRestricted(QueueError):
@@ -148,14 +130,11 @@ class MatchmakingService:
         user_id: uuid.UUID,
         format_id: uuid.UUID,
         *,
-        court_preference: str | None = None,
         mode: str = "casual",
         now: datetime | None = None,
     ) -> QueueEntry:
         if mode not in ("casual", "ranked"):
             raise InvalidMode("modo de partida inválido")
-        if court_preference is not None and court_preference not in COURT_PREFERENCES:
-            raise InvalidCourtPreference("preferência de quadra inválida")
 
         sport_format = self._session.get(SportFormat, format_id)
         if sport_format is None or not sport_format.active:
@@ -181,34 +160,18 @@ class MatchmakingService:
         if existing is not None:
             raise AlreadyQueued("já existe entrada ativa na fila")
 
-        # A escolha da fila vira a última preferência do perfil (ADR 0064). A
-        # criação só acontece depois de todas as validações de erro, para que
-        # uma requisição recusada não deixe perfil pendente na sessão. No
-        # ``POST`` casual não há nível no payload: sem perfil, continua
-        # exigindo que o app informe o nível (``SportProfileRequired``).
-        sport_profile = self._upsert_sport_profiles(
-            user_id,
-            [format_id],
-            levels={},
-            ranked_formats={format_id} if mode == "ranked" else frozenset(),
-            court_preferences=(
-                {format_id: court_preference} if court_preference is not None else {}
-            ),
-        )[format_id]
+        # Nível e quadra vêm exclusivamente do perfil do formato (regra do
+        # dono, 2026-11). Não há default: sem perfil, a entrada é recusada.
+        sport_profile = self._require_sport_profiles(user_id, [format_id])[format_id]
 
-        entry = QueueEntry(
-            user_id=user_id,
-            format_id=format_id,
-            mode=mode,
-            court_preference=court_preference or sport_profile.court_preference,
-            level=sport_profile.level,
-            status="waiting",
-            center_lat=region.center_lat,
-            center_lng=region.center_lng,
-            radius_km=region.radius_km,
-            expires_at=current + self._ttl,
+        entry = self._build_entry(
+            user_id,
+            format_id,
+            mode,
+            sport_profile,
+            region,
+            now=current,
         )
-        self._session.add(entry)
         self._session.flush()
         return entry
 
@@ -273,8 +236,6 @@ class MatchmakingService:
         format_ids: Sequence[uuid.UUID],
         modes: Sequence[str],
         *,
-        court_preference: str | None = None,
-        levels: Mapping[tuple[uuid.UUID, str], str] | None = None,
         now: datetime | None = None,
     ) -> list[QueueEntry]:
         """Aplica a seleção cartesiana ``formatos × modos`` (compatibilidade).
@@ -291,8 +252,6 @@ class MatchmakingService:
         return self.replace_targets(
             user_id,
             target,
-            court_preference=court_preference,
-            levels=levels,
             now=now,
         )
 
@@ -301,9 +260,6 @@ class MatchmakingService:
         user_id: uuid.UUID,
         targets: Sequence[tuple[uuid.UUID, str]],
         *,
-        court_preference: str | None = None,
-        court_preferences: Mapping[tuple[uuid.UUID, str], str] | None = None,
-        levels: Mapping[tuple[uuid.UUID, str], str] | None = None,
         now: datetime | None = None,
     ) -> list[QueueEntry]:
         """Aplica uma lista explícita de pares ``(format_id, mode)``, atomicamente.
@@ -312,26 +268,17 @@ class MatchmakingService:
         ``waiting`` existentes:
 
         - par que permanece: a **mesma linha** é preservada (mesmo ``id``,
-          ``created_at`` e ``matched_at``), atualizando apenas os campos
-          explícitos do payload;
+          ``created_at`` e ``matched_at``), atualizando nível e quadra a partir
+          do perfil esportivo;
         - par novo: é criado;
         - par que saiu: é cancelado.
 
-        ``levels`` mapeia ``(format_id, mode)`` para um nível explícito, apenas
-        em pares casuais. Só é aceito para pares da seleção; par ranqueado com
-        override é rejeitado (ranqueada pareia por MMR, não por nível). O nível
-        casual também passa a ser a última preferência do perfil esportivo
-        daquele formato (ADR 0064); par ranqueado sem perfil usa
-        ``intermediate`` como default e nunca sobrescreve nível já salvo.
-        Preservar ``created_at`` é o que sustenta o cronômetro de espera no
-        app. Lista vazia apenas cancela a seleção. Par repetido é rejeitado:
-        duas entradas para a mesma combinação seriam ambíguas.
-
-        ``court_preferences`` mapeia ``(format_id, mode)`` para a preferência
-        de quadra daquele par (ADR 0067); o item vence o ``court_preference``
-        global. A preferência efetiva também alimenta o perfil do formato. Se o
-        mesmo formato aparece em mais de um par com valores diferentes, o perfil
-        grava o último par na ordem da seleção; cada entrada guarda o seu.
+        Nível e preferência de quadra nunca vêm do corpo da requisição: são
+        sempre lidos de ``UserSportProfile`` por formato. Formato sem perfil é
+        recusado com ``ProfileSportRequired`` — a fila não inventa default.
+        Preservar ``created_at`` é o que sustenta o cronômetro de espera no app.
+        Lista vazia apenas cancela a seleção. Par repetido é rejeitado: duas
+        entradas para a mesma combinação seriam ambíguas.
         """
         target = list(dict.fromkeys(targets))
         if len(target) != len(targets):
@@ -339,24 +286,6 @@ class MatchmakingService:
         for _, mode in target:
             if mode not in ("casual", "ranked"):
                 raise InvalidMode("modo de partida inválido")
-        override_levels = dict(levels or {})
-        for override_level in override_levels.values():
-            if override_level not in LEVELS:
-                raise InvalidLevelOverride("nível de entrada inválido")
-        wanted = set(target)
-        item_preferences = dict(court_preferences or {})
-        if court_preference is not None and court_preference not in COURT_PREFERENCES:
-            raise InvalidCourtPreference("preferência de quadra inválida")
-        for key, preference in item_preferences.items():
-            if preference not in COURT_PREFERENCES:
-                raise InvalidCourtPreference("preferência de quadra inválida")
-            if key not in wanted:
-                raise InvalidCourtPreference("preferência de quadra fora da seleção")
-        # ``level`` só governa o pareamento casual (balance_teams por nível).
-        # Ranqueada usa MMR e divisão por rating; override de nível nela seria
-        # ignorado silenciosamente, então é rejeitado antes de qualquer escrita.
-        if any(key in wanted and key[1] == "ranked" for key in override_levels):
-            raise LevelNotApplicableForRanked("nível não se aplica a partida ranqueada")
 
         current = ensure_utc(now or utcnow())
         unique_formats = list(dict.fromkeys(format_id for format_id, _ in target))
@@ -373,9 +302,6 @@ class MatchmakingService:
             ).is_ranked_restricted(user_id, now=current):
                 raise RankedRestricted("restrição temporária para partidas ranqueadas")
 
-        if any(key not in wanted for key in override_levels):
-            raise InvalidLevelOverride("override de nível fora da seleção")
-
         if not target:
             self._cancel_waiting(user_id, current)
             return []
@@ -385,32 +311,7 @@ class MatchmakingService:
             # explícito para o type checker, sem depender de ``assert``.
             raise RegionRequired("defina uma região antes de entrar na fila")
 
-        # Preferência efetiva de cada par: item de ``selections[]`` vence o
-        # global legado (ADR 0067). Um formato pode ter pares em modos
-        # diferentes; cada entrada usa a sua, e o perfil grava a última na ordem.
-        effective_preferences: dict[tuple[uuid.UUID, str], str | None] = {
-            key: item_preferences.get(key, court_preference) for key in target
-        }
-        profile_preferences: dict[uuid.UUID, str] = {}
-        for key, pair_preference in effective_preferences.items():
-            if pair_preference is not None:
-                profile_preferences[key[0]] = pair_preference
-
-        # A escolha da fila vira a última preferência do perfil (ADR 0064),
-        # somente para os formatos que entram na fila. Feito depois de todas as
-        # validações de erro e dentro da mesma transação da fila: falha no
-        # ``PUT`` não persiste perfil.
-        profiles = self._upsert_sport_profiles(
-            user_id,
-            unique_formats,
-            levels={
-                format_id: level
-                for (format_id, mode), level in override_levels.items()
-                if mode == "casual"
-            },
-            ranked_formats={format_id for format_id, mode in target if mode == "ranked"},
-            court_preferences=profile_preferences,
-        )
+        profiles = self._require_sport_profiles(user_id, unique_formats)
 
         existing = list(
             self._session.scalars(
@@ -426,7 +327,7 @@ class MatchmakingService:
         removed: list[QueueEntry] = []
         for entry in existing:
             key = (entry.format_id, entry.mode)
-            if key in wanted and key not in kept:
+            if key in target and key not in kept:
                 kept[key] = entry
             else:
                 # Fora da nova seleção (ou duplicata histórica): cancelar.
@@ -435,18 +336,10 @@ class MatchmakingService:
 
         entries: list[QueueEntry] = []
         for format_id, mode in target:
-            # Sem override explícito, o nível é o do perfil já atualizado pela
-            # escolha casual desta requisição (ADR 0064), inclusive para a
-            # entrada preservada pelo diff.
-            level = override_levels.get((format_id, mode), profiles[format_id].level)
-            pair_preference = effective_preferences[(format_id, mode)]
+            profile = profiles[format_id]
             preserved = kept.get((format_id, mode))
             if preserved is not None:
-                self._refresh_entry(
-                    preserved,
-                    court_preference=pair_preference,
-                    level=level,
-                )
+                self._refresh_entry(preserved, profile)
                 entries.append(preserved)
                 continue
             entries.append(
@@ -454,45 +347,26 @@ class MatchmakingService:
                     user_id,
                     format_id,
                     mode,
-                    profiles[format_id],
+                    profile,
                     region,
-                    court_preference=pair_preference,
-                    level=level,
                     now=current,
                 )
             )
         self._session.flush()
         return entries
 
-    def _upsert_sport_profiles(
+    def _require_sport_profiles(
         self,
         user_id: uuid.UUID,
         format_ids: Sequence[uuid.UUID],
-        *,
-        levels: Mapping[uuid.UUID, str],
-        ranked_formats: Collection[uuid.UUID],
-        court_preferences: Mapping[uuid.UUID, str],
     ) -> dict[uuid.UUID, UserSportProfile]:
-        """Cria/atualiza o perfil esportivo a partir da escolha da fila (ADR 0064).
+        """Carrega o perfil esportivo de cada formato, exigindo que exista.
 
-        ``levels`` traz apenas níveis casuais explícitos. Regras:
-
-        - casual com nível explícito: grava o nível no perfil (última
-          preferência vence);
-        - ranqueada sem perfil: cria com ``intermediate`` e mantém o nível
-          existente quando já houver perfil (ranqueada pareia por MMR);
-        - ``court_preferences`` traz a preferência efetiva de cada formato
-          (item de ``selections[]`` ou global legado) e atualiza somente esses
-          formatos; formato sem preferência preserva a existente, e a criação
-          usa ``ANY``;
-        - formato selecionado apenas em casual, sem nível explícito e sem
-          perfil continua respondendo ``SportProfileRequired``.
-
-        Os formatos fora de ``format_ids`` não são tocados. A sessão é a mesma
-        da fila e o ``PUT``/``POST`` só faz commit depois; qualquer erro antes
-        do commit é desfeito pelo ``rollback`` da rota.
+        A fila não cria nem altera perfil: nível e quadra são responsabilidade
+        de ``PUT /me/sports``. Formato sem perfil é recusado antes de qualquer
+        escrita para que a requisição seja atômica.
         """
-        existing = {
+        profiles = {
             profile.format_id: profile
             for profile in self._session.scalars(
                 select(UserSportProfile).where(
@@ -502,52 +376,24 @@ class MatchmakingService:
             )
         }
         for format_id in format_ids:
-            if (
-                format_id not in existing
-                and format_id not in levels
-                and format_id not in ranked_formats
-            ):
-                raise SportProfileRequired("defina nível e preferência para o formato")
-
-        profiles: dict[uuid.UUID, UserSportProfile] = {}
-        for format_id in format_ids:
-            profile = existing.get(format_id)
-            preference = court_preferences.get(format_id)
-            if profile is None:
-                profile = UserSportProfile(
-                    user_id=user_id,
-                    format_id=format_id,
-                    level=levels.get(format_id, DEFAULT_RANKED_LEVEL),
-                    court_preference=preference or DEFAULT_COURT_PREFERENCE,
-                )
-                self._session.add(profile)
-            else:
-                level = levels.get(format_id)
-                if level is not None:
-                    profile.level = level
-                if preference is not None:
-                    profile.court_preference = preference
-            profiles[format_id] = profile
+            if format_id not in profiles:
+                raise ProfileSportRequired("cadastre nível e preferência de quadra para o formato")
         return profiles
 
     def _refresh_entry(
         self,
         entry: QueueEntry,
-        *,
-        court_preference: str | None,
-        level: str,
+        profile: UserSportProfile,
     ) -> None:
-        """Atualiza no lugar os campos derivados da requisição.
+        """Atualiza no lugar os campos derivados do perfil esportivo.
 
         ``center_lat``, ``center_lng`` e ``radius_km`` não fazem parte do
         contrato do ``PUT`` (§23.1): continuam vindo da região gravada no
-        servidor, nunca do corpo. ``level`` vem do override da combinação ou,
-        sem override, do perfil esportivo atual. A linha preservada mantém
-        ``created_at``, ``matched_at`` e ``expires_at`` originais.
+        servidor, nunca do corpo. A linha preservada mantém ``created_at``,
+        ``matched_at`` e ``expires_at`` originais.
         """
-        if court_preference is not None:
-            entry.court_preference = court_preference
-        entry.level = level
+        entry.court_preference = profile.court_preference
+        entry.level = profile.level
 
     def _build_entry(
         self,
@@ -557,16 +403,14 @@ class MatchmakingService:
         sport_profile: UserSportProfile,
         region: UserRegion,
         *,
-        court_preference: str | None,
-        level: str,
         now: datetime,
     ) -> QueueEntry:
         entry = QueueEntry(
             user_id=user_id,
             format_id=format_id,
             mode=mode,
-            court_preference=court_preference or sport_profile.court_preference,
-            level=level,
+            court_preference=sport_profile.court_preference,
+            level=sport_profile.level,
             status="waiting",
             center_lat=region.center_lat,
             center_lng=region.center_lng,
