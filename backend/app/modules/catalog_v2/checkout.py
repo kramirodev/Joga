@@ -58,6 +58,7 @@ from app.modules.catalog_v2.refund import (
 )
 from app.modules.catalog_v2.seed import get_active_product
 from app.modules.catalog_v2.service import price_snapshot, quote_for_product
+from app.modules.finance.events import record_event
 from app.modules.identity.audit import record_audit
 from app.modules.identity.clock import ensure_utc, utcnow
 from app.modules.ledger.flow import (
@@ -76,6 +77,52 @@ SEASON_PASS_REF = "catalog_v2_season_pass"
 CYCLE_REF = "catalog_v2_cycle"
 PASS_DELIVERY_REF = "catalog_v2_pass"
 REFUND_REF = "catalog_v2_refund"
+
+
+def _record_catalog_refund(
+    session: Session,
+    *,
+    user_id: uuid.UUID,
+    ref_type: str,
+    reference_id: uuid.UUID,
+    amount_cents: int,
+    reason: str,
+    payment_method: str,
+    plan_code: str,
+    cycle_months: int,
+    occurred_at: datetime,
+) -> None:
+    """Registra o fato de reembolso nos dois vocabulários do extrato."""
+
+    metadata = {
+        "sku": ref_type,
+        "plan_code": plan_code,
+        "cycle_months": cycle_months,
+        "payment_method": payment_method,
+        "reason": reason,
+    }
+    record_event(
+        session,
+        "payment.refunded",
+        user_id=user_id,
+        ref_type=ref_type,
+        ref_id=reference_id,
+        amount_cents=amount_cents,
+        occurred_at=occurred_at,
+        metadata=metadata,
+        dedupe_key=f"payment.refunded:{reference_id}",
+    )
+    record_event(
+        session,
+        "pass.refunded",
+        user_id=user_id,
+        ref_type=ref_type,
+        ref_id=reference_id,
+        amount_cents=amount_cents,
+        occurred_at=occurred_at,
+        metadata=metadata,
+        dedupe_key=f"pass.refunded:{reference_id}",
+    )
 
 
 @dataclass(frozen=True)
@@ -391,6 +438,24 @@ def activate_catalog_subscription(
         now=moment,
     )
     session.flush()
+    record_event(
+        session,
+        "pass.subscribed",
+        user_id=subscription.user_id,
+        ref_type=SUBSCRIPTION_REF,
+        ref_id=subscription.id,
+        amount_cents=subscription.amount_cents,
+        occurred_at=moment,
+        metadata={
+            "sku": SUBSCRIPTION_REF,
+            "plan_code": subscription.plan_code,
+            "cycle_months": 1,
+            "tickets_per_month": subscription.tickets_per_month,
+            "payment_method": subscription.payment_method,
+            "catalog_version": subscription.catalog_version,
+        },
+        dedupe_key=f"pass.subscribed:{subscription.id}",
+    )
     return subscription
 
 
@@ -466,6 +531,24 @@ def activate_catalog_season_pass(
         now=moment,
     )
     session.flush()
+    record_event(
+        session,
+        "pass.subscribed",
+        user_id=season_pass.user_id,
+        ref_type=SEASON_PASS_REF,
+        ref_id=season_pass.id,
+        amount_cents=season_pass.amount_cents,
+        occurred_at=moment,
+        metadata={
+            "sku": SEASON_PASS_REF,
+            "plan_code": product.code if product is not None else "passe_temporada",
+            "cycle_months": PASS_MONTHS,
+            "tickets_included": tickets_included,
+            "payment_method": season_pass.payment_method,
+            "catalog_version": season_pass.catalog_version,
+        },
+        dedupe_key=f"pass.subscribed:{season_pass.id}",
+    )
     return season_pass
 
 
@@ -497,6 +580,18 @@ def revoke_catalog_subscription(
         now=moment,
     )
     session.flush()
+    _record_catalog_refund(
+        session,
+        user_id=subscription.user_id,
+        ref_type=SUBSCRIPTION_REF,
+        reference_id=subscription.id,
+        amount_cents=amount_cents,
+        reason="psp_refund",
+        payment_method=subscription.payment_method,
+        plan_code=subscription.plan_code,
+        cycle_months=1,
+        occurred_at=moment,
+    )
     return subscription
 
 
@@ -527,6 +622,19 @@ def revoke_catalog_season_pass(
         now=moment,
     )
     session.flush()
+    product = session.get(CatalogV2Product, season_pass.product_id)
+    _record_catalog_refund(
+        session,
+        user_id=season_pass.user_id,
+        ref_type=SEASON_PASS_REF,
+        reference_id=season_pass.id,
+        amount_cents=amount_cents,
+        reason="psp_refund",
+        payment_method=season_pass.payment_method,
+        plan_code=product.code if product is not None else "passe_temporada",
+        cycle_months=PASS_MONTHS,
+        occurred_at=moment,
+    )
     return season_pass
 
 
@@ -893,6 +1001,18 @@ def _finalize_subscription_refund(
             amount_cents=refund.net_cents,
             now=moment,
         )
+    _record_catalog_refund(
+        session,
+        user_id=subscription.user_id,
+        ref_type=SUBSCRIPTION_REF,
+        reference_id=subscription.id,
+        amount_cents=refund.net_cents,
+        reason=refund.reason or "refund",
+        payment_method=subscription.payment_method,
+        plan_code=subscription.plan_code,
+        cycle_months=1,
+        occurred_at=moment,
+    )
 
 
 def _finalize_season_pass_refund(
@@ -915,6 +1035,19 @@ def _finalize_season_pass_refund(
             amount_cents=refund.net_cents,
             now=moment,
         )
+    product = session.get(CatalogV2Product, season_pass.product_id)
+    _record_catalog_refund(
+        session,
+        user_id=season_pass.user_id,
+        ref_type=SEASON_PASS_REF,
+        reference_id=season_pass.id,
+        amount_cents=refund.net_cents,
+        reason=refund.reason or "refund",
+        payment_method=season_pass.payment_method,
+        plan_code=product.code if product is not None else "passe_temporada",
+        cycle_months=PASS_MONTHS,
+        occurred_at=moment,
+    )
 
 
 def _raise_for_existing_status(
