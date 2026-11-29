@@ -1,10 +1,13 @@
 # ADR 0081 — Fim da reserva avulsa e lobby fechado
 
-- **Status:** Aprovado em 2026-11-29 como decisão de produto. **Design a
-  implementar**; do escopo desta ADR, só a **verificação de saldo mínimo na
-  criação de lobby de quadra privada** foi implementada no **backend da fase 1**.
-  O resto não está implementado em backend, app ou painel. A reserva avulsa deixa
-  de ser produto; o que existe hoje precisa ser removido ou desativado (§4).
+- **Status:** Aprovado em 2026-11-29 como decisão de produto. **Fase 1
+  implementada e mergeada no backend** (branch `feat/closed-lobby`, PR #126):
+  criar, entrar, buscar, sair e cancelar, gate do passe (`private_lobby`), saldo
+  mínimo verificado sem consumir e quadra privada exigindo saldo na criação
+  (§10). **Fase 2 não implementada**: enquete da ADR 0056, reserva/confirmação da
+  quadra e rateio/consumo de tickets. App e painel não consomem a fase 1. A
+  reserva avulsa deixa de ser produto; o que existe hoje precisa ser removido ou
+  desativado (§4).
 - **Data:** 2026-11-29
 - **Decisores:** responsável pelo produto (decisão) e equipe técnica.
 - **Numeração:** esta ADR ocupa o número **0081**. Conferência em `docs/ADR/` na
@@ -82,7 +85,7 @@ horário em vitrine e não paga reserva avulsa. Toda quadra privada é contratad
 - **Criar lobby de quadra privada exige o saldo mínimo de tickets da §2.4**, sem
   consumir tickets: o criador também é jogador e precisa conseguir pagar a
   partida mais barata do formato. Quadra pública não exige saldo. A verificação
-  na criação foi **implementada no backend da fase 1**.
+  na criação está **implementada no backend da fase 1** (§10).
 - Lobby fechado **pula o matchmaking**: não forma partida por fila, não entra na
   distribuição de MMR nem depende de preenchimento automático de vagas.
 
@@ -156,6 +159,13 @@ Regras:
 - **Evolução futura, não implementar agora:** se a fração de 50% resultar menor
   que o valor individual, **prevalece o valor individual**. A fórmula, o
   denominador e o momento do ajuste ficam **a definir** (§6).
+- **Participante sem tickets na confirmação:** o lobby **pede que ele compre
+  outro pacote** para cobrir a parte dele. Se ele decidir **não comprar**, é
+  **removido (kick)** do lobby e a **vaga é liberada** para outro jogador.
+- **A quadra não é confirmada com vaga descoberta sem regra:** o servidor não
+  pode confirmar a quadra enquanto houver vaga sem pagamento. Se o kick deixar
+  uma vaga aberta, o que o lobby faz — **esperar substituto ou cancelar a
+  quadra** — fica **a definir** (§6, pendência 2).
 
 ### 2.7 Tamanho e composição
 
@@ -291,6 +301,7 @@ como serviço central. Esta ADR **as substitui no que conflitar**:
 | 3 | **Lobby privado como benefício do passe × lobby fechado obrigatório para qualquer quadra.** Se toda quadra só existe em lobby e criar lobby exige passe, quem não tem passe não organiza partida. | ADR 0043 §8; ADR 0079 §4; §2.2 | **Aberto — consequência aceita, comunicação a definir:** free entra em lobby alheio e usa quadra pública; não organiza. |
 | 4 | **Verificação de saldo na entrada × consumo na confirmação.** O saldo pode mudar entre a entrada e a confirmação da quadra. | §2.4; §2.6 | **Aberto — momento do hold/reserva de tickets a definir** (§6). |
 | 5 | **Rateio de 50% × valor individual.** A regra de “prevalece o valor individual” não tem fórmula definida. | §2.6 | **Aberto — fórmula e denominador a definir**; não implementar agora. |
+| 6 | **Vaga descoberta após o kick × confirmação da quadra.** Remover quem não paga libera a vaga, mas a quadra não pode ser confirmada com vaga descoberta. | §2.6; §6 | **Parcialmente resolvido:** kick e liberação da vaga estão decididos; esperar substituto ou cancelar a quadra segue **a definir**. |
 
 ---
 
@@ -299,25 +310,27 @@ como serviço central. Esta ADR **as substitui no que conflitar**:
 | # | Pendência | Gravidade | Depende de |
 |---|---|---|---|
 | 1 | **Momento exato da reserva/hold de tickets** entre a entrada no lobby e a confirmação da quadra: reservar na entrada, na abertura da enquete ou só na confirmação; por quanto tempo; o que acontece se o saldo cair nesse intervalo. | **P0** | Produto + backend (ADR 0056/0049) |
-| 2 | **Quem não paga a parte na confirmação:** o que acontece com a vaga, com a quadra já confirmada, com o rateio remanescente e com a partida; se há expulsão, redistribuição ou cancelamento. | **P0** | Produto + ADR 0039 |
+| 2 | **Depois do kick por falta de tickets:** quem não tem saldo para a parte é convidado a comprar pacote e, se recusar, é removido e a vaga é liberada (decidido em §2.6). Falta definir o que o lobby faz com a vaga aberta na confirmação — **esperar substituto ou cancelar a quadra** —, com prazo, efeito no rateio remanescente e destino da partida. | **P0** | Produto + ADR 0039 |
 | 3 | **Feriados e janela:** como feriados, fechamentos da quadra e a janela de 10 minutos da enquete interagem com a confirmação e o cutoff de cancelamento. | P1 | Produto + operação |
 | 4 | **Piso de saldo por formato:** fixar os valores da menor faixa da tabela 2D por formato (hoje: 5x5 econômica dia = 5, 6x6 = 4, 3x3 = 8 tickets por vaga) e revisar o piso a cada nova versão de preço. | **P0** | Produto + tabela 2D (ADR 0042/0049) |
-| 5 | **Implementação do lobby no app e no painel:** telas de lista/busca, criação, entrada, enquete, pagamento e acompanhamento; leitura e auditoria no painel. | **P0** | App + painel + backend |
+| 5 | **Implementação no app e no painel (fase 1 e fase 2):** telas de lista/busca, criação, entrada, enquete, pagamento, acompanhamento, kick e compra de pacote; leitura e auditoria no painel. O backend da fase 1 já existe (§10). | **P0** | App + painel + backend |
 | 6 | **Remoção efetiva da reserva avulsa:** desativar endpoints no servidor, remover telas e a aba “Explorar”, preservando leitura de reservas históricas e recibos. | **P0** | Backend + app + painel |
 | 7 | **Fórmula da evolução do rateio de 50%** (“prevalece o valor individual”) — registrar quando for implementada. | P1 | Produto |
 | 8 | **Comunicação do passe como requisito para organizar** e do free tier que só entra. | P1 | Produto |
 
 ---
 
-## 7. O que não será implementado agora
+## 7. O que não está implementado agora
 
-- Endpoints, schemas e migration de lobby fechado.
-- Entitlement `private_lobby` e sua concessão pelo passe.
-- Lista/busca de lobbies com filtros, distância e leitura de participantes.
-- Verificação de saldo mínimo na entrada e recusa do servidor (a verificação na
-  **criação** já foi implementada no backend da fase 1).
+A **fase 1 do backend já está implementada e mergeada** (§10). O que segue não
+está:
+
 - Enquete da ADR 0056 (abertura, voto, janela, apuração, execução).
-- Os três modos de pagamento da quadra e o consumo na confirmação.
+- Reserva/confirmação da quadra, os três modos de pagamento e o consumo de
+  tickets na confirmação.
+- Fluxo de participante sem tickets na confirmação: convite para comprar
+  pacote, kick e liberação da vaga (regra decidida em §2.6; o comportamento com
+  a vaga aberta continua em aberto).
 - A evolução “valor individual prevalece sobre a fração de 50%”.
 - Remoção das telas e da aba “Explorar”, e desativação dos endpoints de reserva
   avulsa.
@@ -335,7 +348,8 @@ Nada acima deve ser tratado como pronto por esta ADR.
 - Mudança na regra de saldo mínimo de entrada ou no piso por formato.
 - Mudança na tabela 2D, nas faixas ou no preço dos tickets.
 - Implementação da quadra pública gratuita (ADR 0055) e revisão da enquete.
-- Implementação do hold de tickets ou de política de quem não paga a parte.
+- Implementação do hold de tickets ou da regra para a vaga aberta após o kick por
+  falta de tickets (esperar substituto ou cancelar a quadra).
 - Reclamação de que o lobby fechado “não vale a pena” por não dar MMR.
 - Necessidade de nova aba inferior ou de reintroduzir “Explorar”.
 - Incidente de cobrança dupla, quadra confirmada sem saldo ou vaga além do
@@ -359,4 +373,66 @@ Nada acima deve ser tratado como pronto por esta ADR.
 | Como se descobre? | Lista/busca com esporte, tipo de quadra, nível, horário e distância; participantes e tipo de quadra visíveis antes de entrar. |
 | Free tier em quadra privada? | **Sim**, se tiver o saldo mínimo. Quadra pública não exige tickets. |
 | E a aba “Explorar”? | **Removida.** Ranking no Perfil, Ingressos no Jogar, Clãs no Social, lobbies no Social. |
-| Está implementado? | **Parcialmente no backend da fase 1:** verificação de saldo mínimo na criação de lobby de quadra privada. O resto não. |
+| Está implementado? | **Fase 1 no backend, mergeada (PR #126):** criar/entrar/buscar/sair/cancelar, gate do passe, saldo mínimo verificado sem consumir e quadra privada exigindo saldo na criação. **Fase 2 não:** enquete da ADR 0056, reserva/confirmação e split. |
+
+---
+
+## 10. Anexo — estado da implementação e evidência (2026-11-29)
+
+### 10.1 Fase 1 — entregue e mergeada (backend)
+
+Base `origin/main` `6b93a6e`; merge `13d95f5` (PR #126, branch
+`feat/closed-lobby`) e commit `4ab2abe` (“lobby fechado fase 1 com passe,
+tickets e busca”). Código em `backend/app/api/v1/closed_lobbies.py`,
+`backend/app/modules/closed_lobbies/` (`models.py`, `service.py`) e migração
+`c7d8e9f0a1b2_closed_lobbies.py`; testes em
+`backend/tests/test_closed_lobbies_api.py`.
+
+| Entregue na fase 1 | Evidência |
+|---|---|
+| **Criar lobby** | `POST /api/v1/closed-lobbies`; dono entra automaticamente; formato define capacidade; início no passado e duração fora do limite recusados. |
+| **Entrar** | `POST /api/v1/closed-lobbies/{id}/join`; recusa cheio, cancelado, duplicado e não aberto; entra na vaga com lock, sem ultrapassar o formato. |
+| **Buscar/listar** | `GET /api/v1/closed-lobbies`, paginada, por esporte/formato, tipo de quadra, nível e janela de horário; exclui cancelados e já encerrados, sem vazar dados privados. **Sem filtro de distância nem busca textual**, que a §2.8 pede e ficam para a fase 2. |
+| **Sair** | `POST /api/v1/closed-lobbies/{id}/leave`; membro sai e libera a vaga; o dono não pode sair. |
+| **Cancelar** | `POST /api/v1/closed-lobbies/{id}/cancel`; só o dono; idempotente. |
+| **Gate do passe** | `private_lobby` via `has_entitlement` na criação; free tier entra, não cria; passe expirado não cria; assinatura ativa isolada não abre o benefício. |
+| **Saldo mínimo sem consumir** | `minimum_tickets_for_format` usa a menor faixa ativa da tabela 2D; verificação na criação (quadra privada) e na entrada; `409 insufficient_tickets` com `required`/`available`/`missing`; nenhum lote é debitado. |
+| **Sem matchmaking/MMR** | Lobby fechado nunca entra na fila nem gera rating. |
+
+**Divergência observada na fase 1:** `join` aplica o piso de tickets também a
+lobby de **quadra pública**, sem condicionar a `court_type`; a §2.4 e a §2.9
+isentam a quadra pública de tickets. Corrigir no backend ou emendar esta ADR —
+não foi alterado nesta rodada de documentação.
+
+Os estados `COURT_PENDING` e `CONFIRMED` existem no schema, mas não há transição
+que os alcance: eles pertencem à fase 2.
+
+### 10.2 Fase 2 — não implementada
+
+- **Enquete da ADR 0056:** não há endpoint, tabela ou janela de votação.
+- **Reserva/confirmação da quadra:** nenhuma rota cria `booking` a partir do
+  lobby nem confirma horário.
+- **Split e consumo:** `payment_split` é persistido na criação, mas não há
+  cálculo de rateio nem débito de tickets; os três modos da §2.6 são apenas
+  armazenados.
+- **Kick por falta de tickets:** só existe saída voluntária; não há remoção pelo
+  sistema nem convite para comprar pacote.
+- **App e painel:** nenhuma tela consome `/closed-lobbies`; o painel não lê
+  lobbies nem enquetes.
+
+### 10.3 Evidência do teste caótico S8 (catálogo v2/passe) — 29/11/2026
+
+| Item validado | Resultado | Limite |
+|---|---|---|
+| Reembolso de assinatura no estado expirado | **Validado** | — |
+| Reembolso do passe ponta a ponta | **Validado** | — |
+| Fonte a 130% (acessibilidade) | **Validada em home e perfil** | Demais telas não verificadas |
+| Comportamento offline | **Não conclusivo** | O app usa cache; falta testar sem cache/na primeira abertura |
+| Rotação de tela | **Não se aplica** | O app está travado em retrato |
+| Fallback legado do catálogo | **Validado por API:** 404 + 7 SKUs | Navegação pelo app **não concluída** |
+
+Esse teste valida o reembolso do passe/assinatura que sustenta o gate
+`private_lobby`, mas **não exercita nenhuma rota de lobby**. Continuam pendentes:
+offline sem cache, navegação completa do fallback legado, fonte a 130% nas
+demais telas, consumo de receita diferida/reembolso pelo painel e toda a fase 2
+deste anexo.
