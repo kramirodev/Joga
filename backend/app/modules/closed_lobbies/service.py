@@ -1,6 +1,6 @@
-"""Regras do lobby fechado (ADR 0081, Fase 1).
+"""Regras do lobby fechado (ADR 0081, Fase 1) e da enquete (Fase 2A).
 
-Invariantes desta fase:
+Invariantes da Fase 1:
 
 - criar exige o entitlement ``private_lobby`` vigente (passe de temporada);
 - o lobby é sempre casual e nunca entra na fila de matchmaking;
@@ -16,6 +16,22 @@ Invariantes desta fase:
   cobrança pertence à fase de reserva/pagamento da quadra;
 - ninguém além do dono cancela, e cancelar é idempotente;
 - não há rating, resultado nem MMR neste fluxo.
+
+Invariantes da Fase 2A (ADR 0056):
+
+- a enquete exige ao menos dois participantes ativos e abre por 10 minutos
+  controlados pelo servidor, sem extensão;
+- uma rodada ``OPEN`` por lobby, garantida também por índice único parcial;
+- qualquer participante ativo apura depois do fim da janela;
+- a cédula (pública gratuita + faixas da tabela 2D) e os elegíveis são
+  congelados na abertura;
+- só participante congelado vota; a elegibilidade de categoria é calculada
+  pelo saldo do servidor, nunca enviada pelo cliente;
+- votar não consome tickets e a apuração não cria reserva, não mexe em MMR e
+  não altera o estado do lobby nesta fase;
+- quórum de 50% dos elegíveis, maioria estrita na categoria, empate em "quem
+  decide" resolve para ``SYSTEM`` e ausência de maioria mantém o estado;
+- abrir, votar e apurar são idempotentes.
 
 Não existe hook de missão diária no backend atual. A mutação é isolada em
 ``join``/``create`` para que a fase de missões possa reagir sem remodelar o
@@ -33,8 +49,14 @@ from sqlalchemy.orm import Session
 from app.modules.catalog_v2.entitlements import PRIVATE_LOBBY_ENTITLEMENT, has_entitlement
 from app.modules.closed_lobbies.models import (
     MIN_CLOSED_LOBBY_PLAYERS,
+    POLL_DURATION_MINUTES,
+    PUBLIC_CATEGORY,
     ClosedLobby,
     ClosedLobbyParticipant,
+    ClosedLobbyPoll,
+    ClosedLobbyPollEligible,
+    ClosedLobbyPollOption,
+    ClosedLobbyPollVote,
 )
 from app.modules.identity.clock import ensure_utc, utcnow
 from app.modules.pricing.service import (
@@ -112,6 +134,38 @@ class InsufficientTickets(ClosedLobbyError):
         self.required = required
         self.available = available
         self.missing = max(0, required - available)
+
+
+class PollNotFound(ClosedLobbyError):
+    """O lobby ainda não tem enquete ou a rodada não existe."""
+
+
+class PollAlreadyActive(ClosedLobbyError):
+    """Já existe uma rodada aberta; cada lobby tem uma por vez."""
+
+
+class PollNeedsParticipants(ClosedLobbyError):
+    """A enquete exige pelo menos dois participantes ativos na abertura."""
+
+
+class PollNotOpen(ClosedLobbyError):
+    """A rodada existe, mas já foi apurada e não aceita voto."""
+
+
+class PollWindowClosed(ClosedLobbyError):
+    """A janela de votação terminou no relógio do servidor."""
+
+
+class PollWindowOpen(ClosedLobbyError):
+    """A apuração só pode ocorrer depois do fim da janela."""
+
+
+class PollNotEligible(ClosedLobbyError):
+    """O jogador não estava entre os participantes congelados na abertura."""
+
+
+class InvalidPollCategory(ClosedLobbyError):
+    """A categoria não está na cédula desta rodada."""
 
 
 def minimum_tickets_for_format(session: Session, team_size: int) -> int:
@@ -431,3 +485,333 @@ class ClosedLobbyService:
         lobby.cancelled_at = moment
         self.session.flush()
         return lobby
+
+    # ------------------------------------------------------------------
+    # Enquete de categoria (ADR 0056, Fase 2A)
+    # ------------------------------------------------------------------
+
+    def latest_poll(self, lobby_id: uuid.UUID) -> ClosedLobbyPoll | None:
+        """Rodada mais recente do lobby, aberta ou já apurada."""
+
+        return self.session.scalars(
+            select(ClosedLobbyPoll)
+            .where(ClosedLobbyPoll.lobby_id == lobby_id)
+            .order_by(ClosedLobbyPoll.opened_at.desc(), ClosedLobbyPoll.id.desc())
+        ).first()
+
+    def poll_options(self, poll_id: uuid.UUID) -> list[ClosedLobbyPollOption]:
+        return list(
+            self.session.scalars(
+                select(ClosedLobbyPollOption)
+                .where(ClosedLobbyPollOption.poll_id == poll_id)
+                .order_by(
+                    ClosedLobbyPollOption.position.asc(),
+                    ClosedLobbyPollOption.code.asc(),
+                )
+            ).all()
+        )
+
+    def poll_votes(self, poll_id: uuid.UUID) -> list[ClosedLobbyPollVote]:
+        return list(
+            self.session.scalars(
+                select(ClosedLobbyPollVote)
+                .where(ClosedLobbyPollVote.poll_id == poll_id)
+                .order_by(
+                    ClosedLobbyPollVote.updated_at.asc(),
+                    ClosedLobbyPollVote.user_id.asc(),
+                )
+            ).all()
+        )
+
+    def poll_eligible(self, poll_id: uuid.UUID, user_id: uuid.UUID) -> bool:
+        """O jogador estava entre os participantes congelados na abertura?"""
+
+        return (
+            self.session.scalars(
+                select(ClosedLobbyPollEligible.user_id).where(
+                    ClosedLobbyPollEligible.poll_id == poll_id,
+                    ClosedLobbyPollEligible.user_id == user_id,
+                )
+            ).first()
+            is not None
+        )
+
+    def poll_for_member(
+        self,
+        lobby_id: uuid.UUID,
+        user_id: uuid.UUID,
+    ) -> ClosedLobbyPoll:
+        """Rodada visível apenas a participantes; não revela existência a estranhos."""
+
+        self._require_member(lobby_id, user_id)
+        poll = self.latest_poll(lobby_id)
+        if poll is None:
+            raise PollNotFound
+        return poll
+
+    def _require_member(self, lobby_id: uuid.UUID, user_id: uuid.UUID) -> None:
+        self.get(lobby_id)
+        member = self.session.scalars(
+            select(ClosedLobbyParticipant.id).where(
+                ClosedLobbyParticipant.lobby_id == lobby_id,
+                ClosedLobbyParticipant.user_id == user_id,
+            )
+        ).first()
+        if member is None:
+            raise NotMember
+
+    def _build_poll_options(
+        self, lobby: ClosedLobby
+    ) -> list[tuple[str, str, int, uuid.UUID | None]]:
+        """Cédula congelada: pública gratuita primeiro, depois a tabela 2D."""
+
+        sport_format = self.session.get(SportFormat, lobby.format_id)
+        if sport_format is None:
+            raise InvalidFormat
+        options: list[tuple[str, str, int, uuid.UUID | None]] = [
+            (PUBLIC_CATEGORY, "Pública — grátis", 0, None)
+        ]
+        for band in list_active_bands(self.session):
+            try:
+                tickets = tickets_for(self.session, band.id, sport_format.team_size)
+            except BandTicketsNotConfigured:
+                continue
+            options.append((band.code, band.label, tickets, band.id))
+        return options
+
+    def open_poll(
+        self,
+        lobby_id: uuid.UUID,
+        user_id: uuid.UUID,
+        *,
+        now: datetime | None = None,
+    ) -> ClosedLobbyPoll:
+        """Abre a rodada por 10 minutos e congela cédula e elegíveis.
+
+        Só o dono abre; o lobby precisa estar ``OPEN`` ou ``FULL``, com pelo
+        menos dois participantes ativos (ADR 0056 §2.1); uma rodada por vez.
+        Não há nova abertura até a rodada anterior ser apurada, para que
+        nenhuma janela fique órfã de resultado.
+        """
+
+        moment = ensure_utc(now or utcnow())
+        lobby = self._lock(lobby_id)
+        if lobby.owner_id != user_id:
+            raise NotOwner
+        if lobby.status == "CANCELLED":
+            raise LobbyCancelled
+        if lobby.status not in {"OPEN", "FULL"}:
+            raise LobbyNotOpen
+        active = self.session.scalars(
+            select(ClosedLobbyPoll.id).where(
+                ClosedLobbyPoll.lobby_id == lobby_id,
+                ClosedLobbyPoll.status == "OPEN",
+            )
+        ).first()
+        if active is not None:
+            raise PollAlreadyActive
+
+        participants = self.participants(lobby_id)
+        count = len(participants)
+        if count < MIN_CLOSED_LOBBY_PLAYERS:
+            raise PollNeedsParticipants
+        options = self._build_poll_options(lobby)
+        quorum = max(1, (count + 1) // 2)
+        poll = ClosedLobbyPoll(
+            lobby_id=lobby_id,
+            opened_by=user_id,
+            status="OPEN",
+            opened_at=moment,
+            closes_at=moment + timedelta(minutes=POLL_DURATION_MINUTES),
+            participant_count=count,
+            category_eligible_count=count,
+            category_quorum=quorum,
+            who_decides_quorum=quorum,
+        )
+        self.session.add(poll)
+        self.session.flush()
+        for position, (code, label, tickets, band_id) in enumerate(options):
+            self.session.add(
+                ClosedLobbyPollOption(
+                    poll_id=poll.id,
+                    code=code,
+                    label=label,
+                    tickets_per_seat=tickets,
+                    pricing_band_id=band_id,
+                    position=position,
+                )
+            )
+        for participant in participants:
+            self.session.add(
+                ClosedLobbyPollEligible(
+                    poll_id=poll.id,
+                    user_id=participant.user_id,
+                    category_eligible=True,
+                    who_decides_eligible=True,
+                )
+            )
+        self.session.flush()
+        return poll
+
+    def vote(
+        self,
+        lobby_id: uuid.UUID,
+        user_id: uuid.UUID,
+        *,
+        category: str,
+        who_decides: str,
+        now: datetime | None = None,
+    ) -> ClosedLobbyPoll:
+        """Registra ou substitui o voto dentro da janela, validando o saldo.
+
+        Um voto por participante congelado na abertura. Repetir o mesmo voto é
+        idempotente; mudar categoria ou "quem decide" substitui o voto anterior
+        e atualiza ``updated_at``. A categoria pública é sempre elegível; nas
+        privadas o servidor compara o saldo com os tickets por vaga da cédula.
+        """
+
+        moment = ensure_utc(now or utcnow())
+        lobby = self._lock(lobby_id)
+        if lobby.status == "CANCELLED":
+            raise LobbyCancelled
+        self._require_member(lobby_id, user_id)
+        poll = self.session.scalars(
+            select(ClosedLobbyPoll)
+            .where(ClosedLobbyPoll.lobby_id == lobby_id)
+            .order_by(ClosedLobbyPoll.opened_at.desc(), ClosedLobbyPoll.id.desc())
+            .with_for_update()
+        ).first()
+        if poll is None:
+            raise PollNotFound
+        if poll.status != "OPEN":
+            raise PollNotOpen
+        if moment >= ensure_utc(poll.closes_at):
+            raise PollWindowClosed
+        if not self.poll_eligible(poll.id, user_id):
+            raise PollNotEligible
+
+        option = self.session.scalars(
+            select(ClosedLobbyPollOption).where(
+                ClosedLobbyPollOption.poll_id == poll.id,
+                ClosedLobbyPollOption.code == category,
+            )
+        ).first()
+        if option is None:
+            raise InvalidPollCategory
+        if option.code != PUBLIC_CATEGORY:
+            available = ticket_balance(self.session, user_id, now=moment)
+            if available < option.tickets_per_seat:
+                raise InsufficientTickets(
+                    required=option.tickets_per_seat,
+                    available=available,
+                )
+
+        existing = self.session.scalars(
+            select(ClosedLobbyPollVote)
+            .where(
+                ClosedLobbyPollVote.poll_id == poll.id,
+                ClosedLobbyPollVote.user_id == user_id,
+            )
+            .with_for_update()
+        ).first()
+        if existing is None:
+            self.session.add(
+                ClosedLobbyPollVote(
+                    poll_id=poll.id,
+                    user_id=user_id,
+                    category_code=option.code,
+                    who_decides=who_decides,
+                )
+            )
+        elif existing.category_code != option.code or existing.who_decides != who_decides:
+            existing.category_code = option.code
+            existing.who_decides = who_decides
+            existing.updated_at = moment
+        self.session.flush()
+        return poll
+
+    def execute_poll(
+        self,
+        lobby_id: uuid.UUID,
+        user_id: uuid.UUID,
+        *,
+        now: datetime | None = None,
+    ) -> ClosedLobbyPoll:
+        """Apura a rodada depois da janela e congela o resultado.
+
+        Qualquer participante ativo apura depois do fim da janela; antes do
+        fim a operação é recusada. Quórum mínimo de 50% dos elegíveis por
+        pergunta (arredondado para cima). Maioria estrita na categoria;
+        empate ou ausência de maioria não escolhe categoria. Empate em "quem
+        decide" resolve para ``SYSTEM``. Repetir a execução devolve o
+        resultado já gravado, sem recalcular.
+        """
+
+        moment = ensure_utc(now or utcnow())
+        self._lock(lobby_id)
+        self._require_member(lobby_id, user_id)
+        poll = self.session.scalars(
+            select(ClosedLobbyPoll)
+            .where(ClosedLobbyPoll.lobby_id == lobby_id)
+            .order_by(ClosedLobbyPoll.opened_at.desc(), ClosedLobbyPoll.id.desc())
+            .with_for_update()
+        ).first()
+        if poll is None:
+            raise PollNotFound
+        if poll.status == "EXECUTED":
+            return poll
+        if moment < ensure_utc(poll.closes_at):
+            raise PollWindowOpen
+
+        category_tally = {
+            str(code): int(count)
+            for code, count in self.session.execute(
+                select(ClosedLobbyPollVote.category_code, func.count())
+                .where(ClosedLobbyPollVote.poll_id == poll.id)
+                .group_by(ClosedLobbyPollVote.category_code)
+            ).all()
+        }
+        who_tally = {
+            str(choice): int(count)
+            for choice, count in self.session.execute(
+                select(ClosedLobbyPollVote.who_decides, func.count())
+                .where(ClosedLobbyPollVote.poll_id == poll.id)
+                .group_by(ClosedLobbyPollVote.who_decides)
+            ).all()
+        }
+        category_votes = sum(category_tally.values())
+        who_votes = sum(who_tally.values())
+
+        poll.category_votes = category_votes
+        poll.who_decides_votes = who_votes
+        poll.category_tally = category_tally
+        poll.who_decides_tally = who_tally
+        poll.executed_at = moment
+        poll.executed_by = user_id
+        poll.status = "EXECUTED"
+
+        if category_votes < poll.category_quorum or who_votes < poll.who_decides_quorum:
+            poll.decision = "NO_QUORUM"
+            poll.winning_category = None
+            poll.winning_who_decides = None
+            poll.reason = "no_quorum"
+        else:
+            system_votes = who_tally.get("SYSTEM", 0)
+            users_votes = who_tally.get("USERS", 0)
+            # Empate em "quem decide" resolve para o sistema (ADR 0056 §2.6).
+            poll.winning_who_decides = "USERS" if users_votes > system_votes else "SYSTEM"
+            winner = next(
+                (code for code, count in category_tally.items() if count * 2 > category_votes),
+                None,
+            )
+            if winner is None:
+                poll.decision = "NO_MAJORITY"
+                poll.winning_category = None
+                poll.reason = "no_category_majority"
+            else:
+                poll.decision = "DECIDED"
+                poll.winning_category = winner
+                poll.reason = None
+
+        self.session.flush()
+        return poll
