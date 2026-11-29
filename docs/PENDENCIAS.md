@@ -186,6 +186,17 @@ está marcado explicitamente.
 
 A implementação usa `eligible_at = starts_at + release_delay_hours` (padrão 2 h, ADR 0040) e permite contestação enquanto a liberação está `PENDING`, dentro do snapshot de 72 h. A matriz de cancelamento é: antes do cutoff, devolução integral e sem repasse; depois do cutoff/no-show, sem devolução, quadra integral e repasse; quadra que cancela devolve tudo e não recebe; contestação aberta congela o repasse.
 
+## Catálogo v2 P1 (ADR 0079/0080, 28/11/2026)
+
+- **Recorrência/card-on-file:** cartão do P1 é compra avulsa de 1 mês; decidir se liga recorrência e sob qual contrato do Mercado Pago.
+- **CDC × reembolso proporcional:** parecer jurídico pendente; a regra está no backend atrás de `catalog_v2_refund_enabled`.
+- **Refund `pending`:** responde 409 e exige conciliação manual; não há retry automático.
+- **Checkout Pro em 3x:** `installments_max=3` não trava a escolha; conciliar a parcela efetivamente paga.
+- **Receita diferida do passe:** P1 reconhece só 1/3 na ativação; faltam períodos 2 e 3 e a entrega dos ciclos seguintes.
+- **Fiscal:** NFS-e e base de cálculo do catálogo v2 pendentes.
+- **Consumo:** app entregue (PR #122, validação caótica no S8 em andamento); o painel ainda não consome receita diferida/reembolso.
+- **Rollout:** `catalog_v2_enabled` segue falsa por padrão; definir ambiente e critério para ligar.
+
 ## Dívidas técnicas conhecidas
 
 - `MercadoPagoAdapter` usa credenciais do ambiente; testes continuam em simulador. Validação com credenciais reais pendente (MP-03).
