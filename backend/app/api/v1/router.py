@@ -13,6 +13,7 @@ from app.api.v1.catalog import router as catalog_router
 from app.api.v1.catalog_v2 import router as catalog_v2_router
 from app.api.v1.chat import router as chat_router
 from app.api.v1.clans import router as clans_router
+from app.api.v1.closed_lobbies import router as closed_lobbies_router
 from app.api.v1.discovery import router as discovery_router
 from app.api.v1.email_auth import router as email_auth_router
 from app.api.v1.geo import router as geo_router
@@ -55,6 +56,7 @@ api_router.include_router(admin_router)
 api_router.include_router(admin_observability_router)
 api_router.include_router(admin_venues_router)
 api_router.include_router(matchmaking_router)
+api_router.include_router(closed_lobbies_router)
 api_router.include_router(matches_router)
 api_router.include_router(results_router)
 api_router.include_router(ratings_router)
