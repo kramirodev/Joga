@@ -250,6 +250,22 @@ Itens descobertos na auditoria integral e ainda não implementados. São bloquea
 | MFA/passkey obrigatória | 19B | Passkey é preferencial, não obrigatória no beta |
 
 
+## Lobby fechado e fim da reserva avulsa (ADR 0081)
+
+Decisão de produto de 29/11/2026: a reserva avulsa de quadra é removida e a quadra só existe em lobby fechado, que pula o matchmaking. Nada está implementado; a ADR 0081 registra o desenho.
+
+| Pendência | Gravidade | Próximo passo |
+|---|---|---|
+| Momento do hold/reserva de tickets entre a entrada e a confirmação da quadra, e o que ocorre se o saldo cair nesse intervalo | P0 | Produto + backend (ADR 0056/0049) |
+| Quem não paga a parte na confirmação: vaga, rateio remanescente e destino da partida | P0 | Produto + ADR 0039 |
+| Definição de “menor quadra possível” por formato (piso de faixa e versionamento com a tabela 2D) | P0 | Produto + tabela 2D |
+| Implementação do lobby fechado no app e no painel (lista/busca, criação, entrada, enquete, pagamento, auditoria) | P0 | App + painel + backend |
+| Remoção efetiva da reserva avulsa: desativar endpoints no servidor, remover telas e a aba “Explorar”, preservando reservas históricas e recibos | P0 | Backend + app + painel |
+| Feriados, fechamentos e a janela de 10 minutos da enquete na confirmação e no cutoff | P1 | Produto + operação |
+| Fórmula da evolução do rateio de 50% (“prevalece o valor individual”) | P1 | Produto |
+| Comunicação do passe como requisito para organizar lobby e do free tier que só entra | P1 | Produto |
+
+
 ## Regra de avanço
 
 - Não iniciar 14B, 15 ou 19 antes da 14E e dos pareceres da ADR 0049.
