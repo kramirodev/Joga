@@ -18,6 +18,7 @@ from datetime import datetime, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.modules.finance.events import record_event
 from app.modules.identity.clock import ensure_utc, utcnow
 from app.modules.passes.models import PassDelivery, PassSubscription
 from app.modules.passes.plans import get_active_plan
@@ -183,6 +184,22 @@ def activate_subscription(
     ensure_cycles(session, subscription)
     deliver_due(session, subscription, now=moment)
     session.flush()
+    record_event(
+        session,
+        "pass.subscribed",
+        user_id=subscription.user_id,
+        ref_type="pass_subscription",
+        ref_id=subscription.id,
+        amount_cents=subscription.amount_cents,
+        occurred_at=moment,
+        metadata={
+            "plan_code": subscription.plan_code,
+            "cycle_months": subscription.cycle_months,
+            "tickets_per_month": subscription.tickets_per_month,
+            "installments": subscription.installments,
+        },
+        dedupe_key=f"pass.subscribed:{subscription.id}",
+    )
     return subscription
 
 
@@ -201,6 +218,21 @@ def cancel_subscription(
             if cycle.status == "scheduled":
                 cycle.status = "cancelled"
         session.flush()
+        record_event(
+            session,
+            "pass.canceled",
+            user_id=subscription.user_id,
+            ref_type="pass_subscription",
+            ref_id=subscription.id,
+            amount_cents=subscription.amount_cents,
+            occurred_at=subscription.cancelled_at,
+            metadata={
+                "plan_code": subscription.plan_code,
+                "cycle_months": subscription.cycle_months,
+                "reason": "cancelled_by_player",
+            },
+            dedupe_key=f"pass.canceled:{subscription.id}",
+        )
     return subscription
 
 
@@ -228,6 +260,21 @@ def revoke_subscription(
 
     post_pass_refund(session, subscription, amount_cents=refundable, now=moment)
     session.flush()
+    record_event(
+        session,
+        "pass.canceled",
+        user_id=subscription.user_id,
+        ref_type="pass_subscription",
+        ref_id=subscription.id,
+        amount_cents=refundable,
+        occurred_at=moment,
+        metadata={
+            "plan_code": subscription.plan_code,
+            "cycle_months": subscription.cycle_months,
+            "reason": "refunded",
+        },
+        dedupe_key=f"pass.canceled:{subscription.id}",
+    )
     return subscription
 
 
