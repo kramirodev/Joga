@@ -676,7 +676,8 @@ def test_replace_preserves_common_entry_without_duplicate(
         assert rows[0].created_at == original_created_at
 
         # Nova seleção contendo a combinação existente preserva a linha e cria
-        # apenas a que faltava.
+        # apenas a que faltava. A fila lê nível e quadra do perfil, então a
+        # troca de nível acontece no perfil, não no corpo do PUT.
         sport = Sport(slug="volei", name="Volei")
         session.add(sport)
         session.flush()
@@ -685,20 +686,24 @@ def test_replace_preserves_common_entry_without_duplicate(
             UserSportProfile(
                 user_id=user.id,
                 format_id=volei.id,
-                level="intermediate",
+                level="beginner",
                 court_preference="ANY",
             )
         )
+        first_profile = session.scalar(
+            select(UserSportProfile).where(
+                UserSportProfile.user_id == user.id,
+                UserSportProfile.format_id == sport_format.id,
+            )
+        )
+        assert first_profile is not None
+        first_profile.level = "advanced"
         session.flush()
 
         service(session).replace(
             user.id,
             [sport_format.id, volei.id],
             ["casual"],
-            levels={
-                (sport_format.id, "casual"): "advanced",
-                (volei.id, "casual"): "beginner",
-            },
             now=NOW + timedelta(hours=1),
         )
         session.commit()

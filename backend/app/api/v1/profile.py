@@ -119,7 +119,9 @@ class ThemeView(BaseModel):
 class SportProfileRequest(BaseModel):
     format_id: UUID
     level: Level
-    court_preference: CourtPreference = "ANY"
+    # Obrigatória e sem default: a fila não escolhe mais quadra, então o
+    # perfil é a única fonte da preferência (regra do dono, 2026-11).
+    court_preference: CourtPreference
 
 
 class SportsReplaceRequest(BaseModel):

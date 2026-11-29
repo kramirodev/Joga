@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.modules.matches.service import MatchNotFound
 from app.modules.matchmaking.models import Lobby
+from app.modules.profile.models import UserSportProfile
 from app.modules.ratings.models import RatingAccount, RatingEvent, TrustAccount, TrustEvent
 from app.modules.ratings.service import RatingNotApplicable, RatingService
 from tests.helpers_results import END, build_match
@@ -24,8 +25,11 @@ def finalize_match(
     mode: str = "ranked",
     state: str = "FINALIZED",
     result: str = "TEAM_1",
+    team_size: int = 5,
 ):
-    match, users, participants, _ = build_match(session, checked_in=10, mode=mode)
+    match, users, participants, _ = build_match(
+        session, checked_in=team_size * 2, mode=mode, team_size=team_size
+    )
     match.state = state
     match.final_result = result if state == "FINALIZED" else None
     match.finalized_at = END if state == "FINALIZED" else None
@@ -136,3 +140,69 @@ def test_rating_account_is_per_format(db_session: Session) -> None:
     accounts = list(db_session.scalars(select(RatingAccount)))
     assert len(accounts) == 10
     assert all(account.format_id == lobby.format_id for account in accounts)
+
+
+@pytest.mark.parametrize(
+    ("level", "expected"),
+    [
+        ("beginner", 1200.0),
+        ("intermediate", 1500.0),
+        ("advanced", 1800.0),
+        (None, 1500.0),
+    ],
+)
+def test_first_rating_account_seeds_from_profile_level(
+    db_session: Session,
+    level: str | None,
+    expected: float,
+) -> None:
+    match, users, _ = finalize_match(db_session, team_size=1)
+    profiles = list(
+        db_session.scalars(select(UserSportProfile).where(UserSportProfile.user_id.in_(users)))
+    )
+    assert len(profiles) == 2
+    for profile in profiles:
+        if level is None:
+            db_session.delete(profile)
+        else:
+            profile.level = level
+    db_session.flush()
+
+    RatingService(db_session).apply_match(match.id, now=AT)
+
+    events = list(db_session.scalars(select(RatingEvent).where(RatingEvent.match_id == match.id)))
+    assert len(events) == 2
+    assert {event.rating_before for event in events} == {expected}
+    accounts = list(
+        db_session.scalars(select(RatingAccount).where(RatingAccount.user_id.in_(users)))
+    )
+    assert len(accounts) == 2
+
+
+def test_existing_rating_account_is_not_reseeded_from_profile(db_session: Session) -> None:
+    match, users, _ = finalize_match(db_session, team_size=1)
+    lobby = db_session.get(Lobby, match.lobby_id)
+    assert lobby is not None
+    for user_id in users:
+        db_session.add(
+            RatingAccount(
+                user_id=user_id,
+                format_id=lobby.format_id,
+                rating=2000.0,
+                rating_deviation=100.0,
+                volatility=0.06,
+                matches_played=7,
+            )
+        )
+    db_session.flush()
+
+    RatingService(db_session).apply_match(match.id, now=AT)
+
+    events = list(db_session.scalars(select(RatingEvent).where(RatingEvent.match_id == match.id)))
+    assert len(events) == 2
+    assert {event.rating_before for event in events} == {2000.0}
+    accounts = list(
+        db_session.scalars(select(RatingAccount).where(RatingAccount.user_id.in_(users)))
+    )
+    assert len(accounts) == 2
+    assert {account.matches_played for account in accounts} == {8}
