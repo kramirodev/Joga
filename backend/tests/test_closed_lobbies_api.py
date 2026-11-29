@@ -258,7 +258,7 @@ def test_create_owner_and_format_contract(api: TestClient, db_session: Session) 
     assert body["max_players"] == 10
     assert body["participant_count"] == 1
     assert body["spots_left"] == 9
-    assert body["tickets_required_min"] == 5
+    assert body["tickets_required_min"] is None
     assert body["viewer"] == {"is_owner": True, "is_member": True}
     assert body["participants"][0]["user_id"] == str(owner_id)
     assert body["participants"][0]["tag"].startswith("#")
@@ -349,10 +349,10 @@ def test_free_tier_joins_and_join_does_not_consume(api: TestClient, db_session: 
 
 
 def test_join_without_minimum_returns_missing(api: TestClient, db_session: Session) -> None:
-    _, owner_token, sport_format = context(db_session)
-    lobby = create_lobby(api, owner_token, sport_format)
+    owner_id, owner_token, sport_format = context(db_session)
+    give_tickets(db_session, owner_id, 5)
+    lobby = create_lobby(api, owner_token, sport_format, court_type="PRIVATE")
     member_id, member_token = make_user(db_session)
-    give_tickets(db_session, member_id, 3)
 
     response = api.post(
         f"/api/v1/closed-lobbies/{lobby['id']}/join",
@@ -363,8 +363,8 @@ def test_join_without_minimum_returns_missing(api: TestClient, db_session: Sessi
     assert response.json()["detail"] == {
         "code": "insufficient_tickets",
         "required": 5,
-        "available": 3,
-        "missing": 2,
+        "available": 0,
+        "missing": 5,
     }
     assert (
         db_session.scalar(
@@ -376,9 +376,72 @@ def test_join_without_minimum_returns_missing(api: TestClient, db_session: Sessi
     )
 
 
-def test_six_a_side_needs_four_tickets(api: TestClient, db_session: Session) -> None:
-    _, owner_token, sport_format = context(db_session, team_size=6)
+def test_public_lobby_join_needs_no_tickets(api: TestClient, db_session: Session) -> None:
+    _, owner_token, sport_format = context(db_session)
     lobby = create_lobby(api, owner_token, sport_format)
+    member_id, member_token = make_user(db_session)
+
+    response = api.post(
+        f"/api/v1/closed-lobbies/{lobby['id']}/join",
+        headers=bearer(member_token),
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["participant_count"] == 2
+    assert body["tickets_balance"] == 0
+    lots = db_session.scalars(select(TicketLot).where(TicketLot.user_id == member_id)).all()
+    assert list(lots) == []
+
+
+def test_private_join_with_balance_succeeds(api: TestClient, db_session: Session) -> None:
+    owner_id, owner_token, sport_format = context(db_session)
+    give_tickets(db_session, owner_id, 5)
+    lobby = create_lobby(api, owner_token, sport_format, court_type="PRIVATE")
+    member_id, member_token = make_user(db_session)
+    give_tickets(db_session, member_id, 5)
+
+    response = api.post(
+        f"/api/v1/closed-lobbies/{lobby['id']}/join",
+        headers=bearer(member_token),
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["participant_count"] == 2
+    assert body["tickets_required_min"] == 5
+    lots = db_session.scalars(select(TicketLot).where(TicketLot.user_id == member_id)).all()
+    assert sum(lot.remaining for lot in lots) == 5
+
+
+def test_tickets_required_min_is_exposed_only_for_private_court(
+    api: TestClient, db_session: Session
+) -> None:
+    owner_id, token, five = context(db_session)
+    _, six = make_format(db_session, sport_slug="volei", team_size=6)
+    give_tickets(db_session, owner_id, 5)
+    public = create_lobby(api, token, five)
+    private = create_lobby(
+        api,
+        token,
+        six,
+        court_type="PRIVATE",
+        scheduled_start_at=(NOW + timedelta(days=2)).isoformat(),
+    )
+
+    public_detail = api.get(f"/api/v1/closed-lobbies/{public['id']}", headers=bearer(token))
+    private_detail = api.get(f"/api/v1/closed-lobbies/{private['id']}", headers=bearer(token))
+
+    assert public_detail.status_code == 200
+    assert private_detail.status_code == 200
+    assert public_detail.json()["tickets_required_min"] is None
+    assert private_detail.json()["tickets_required_min"] == 4
+
+
+def test_six_a_side_needs_four_tickets(api: TestClient, db_session: Session) -> None:
+    owner_id, owner_token, sport_format = context(db_session, team_size=6)
+    give_tickets(db_session, owner_id, 4)
+    lobby = create_lobby(api, owner_token, sport_format, court_type="PRIVATE")
 
     poor_id, poor_token = make_user(db_session)
     give_tickets(db_session, poor_id, 3)

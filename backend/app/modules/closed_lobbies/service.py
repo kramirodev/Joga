@@ -10,6 +10,8 @@ Invariantes desta fase:
 - criar lobby de quadra **privada** exige do dono o saldo mínimo de tickets
   do formato, e o dono também entra nessa conferência; quadra pública não
   exige tickets;
+- entrar em lobby de quadra **privada** exige o mesmo saldo mínimo do formato;
+  entrar em lobby de quadra pública não exige tickets (ADR 0055);
 - criar e entrar não consomem tickets: o saldo só é verificado, porque a
   cobrança pertence à fase de reserva/pagamento da quadra;
 - ninguém além do dono cancela, e cancelar é idempotente;
@@ -349,10 +351,11 @@ class ClosedLobbyService:
         sport_format = self.session.get(SportFormat, lobby.format_id)
         if sport_format is None:
             raise InvalidFormat
-        required = minimum_tickets_for_format(self.session, sport_format.team_size)
-        available = ticket_balance(self.session, user_id, now=moment)
-        if available < required:
-            raise InsufficientTickets(required=required, available=available)
+        if lobby.court_type == "PRIVATE":
+            required = minimum_tickets_for_format(self.session, sport_format.team_size)
+            available = ticket_balance(self.session, user_id, now=moment)
+            if available < required:
+                raise InsufficientTickets(required=required, available=available)
 
         team_one = int(
             self.session.scalar(

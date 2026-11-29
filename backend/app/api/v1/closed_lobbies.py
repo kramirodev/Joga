@@ -198,15 +198,17 @@ def _summary(
     participant_count: int,
     ticket_cache: dict[int, int],
 ) -> ClosedLobbySummaryView:
-    if sport_format.team_size not in ticket_cache:
-        try:
-            ticket_cache[sport_format.team_size] = minimum_tickets_for_format(
-                session,
-                sport_format.team_size,
-            )
-        except TicketRuleUnavailable:
-            ticket_cache[sport_format.team_size] = 0
-    tickets_required = ticket_cache[sport_format.team_size] or None
+    tickets_required: int | None = None
+    if lobby.court_type == "PRIVATE":
+        if sport_format.team_size not in ticket_cache:
+            try:
+                ticket_cache[sport_format.team_size] = minimum_tickets_for_format(
+                    session,
+                    sport_format.team_size,
+                )
+            except TicketRuleUnavailable:
+                ticket_cache[sport_format.team_size] = 0
+        tickets_required = ticket_cache[sport_format.team_size] or None
     return ClosedLobbySummaryView(
         id=lobby.id,
         type="closed",
