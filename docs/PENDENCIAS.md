@@ -1,6 +1,6 @@
 # Pendências abertas do JOGA
 
-**Atualizado em:** 16 de novembro de 2026
+**Atualizado em:** 29 de novembro de 2026
 
 Backlog detalhado do Mercado Pago e dos contratos: `docs/BACKLOG_MERCADO_PAGO_E_CONTRATOS.md`.
 Pendências jurídicas, fiscais e regulatórias: `docs/JURIDICO_PENDENCIAS.md`.
@@ -194,7 +194,15 @@ A implementação usa `eligible_at = starts_at + release_delay_hours` (padrão 2
 - **Checkout Pro em 3x:** `installments_max=3` não trava a escolha; conciliar a parcela efetivamente paga.
 - **Receita diferida do passe:** P1 reconhece só 1/3 na ativação; faltam períodos 2 e 3 e a entrega dos ciclos seguintes.
 - **Fiscal:** NFS-e e base de cálculo do catálogo v2 pendentes.
-- **Consumo:** app entregue (PR #122, validação caótica no S8 em andamento); o painel ainda não consome receita diferida/reembolso.
+- **Consumo:** app entregue (PR #122); o painel ainda não consome receita diferida/reembolso.
+- **Validação caótica no S8 (29/11/2026):** reembolso de assinatura no estado
+  expirado e reembolso do passe ponta a ponta **validados**; fonte a 130%
+  **validada em home/perfil**; offline **não conclusivo** (o app usa cache);
+  rotação de tela **não se aplica** (app em retrato); fallback legado validado
+  por API (404 + 7 SKUs), com a navegação pelo app **não concluída**.
+- **Pendente do S8:** testar offline sem cache/na primeira abertura, concluir a
+  navegação do fallback legado, validar fonte a 130% nas demais telas e fazer o
+  painel consumir receita diferida/reembolso.
 - **Rollout:** `catalog_v2_enabled` segue falsa por padrão; definir ambiente e critério para ligar.
 
 ## Dívidas técnicas conhecidas
@@ -263,14 +271,16 @@ Itens descobertos na auditoria integral e ainda não implementados. São bloquea
 
 ## Lobby fechado e fim da reserva avulsa (ADR 0081)
 
-Decisão de produto de 29/11/2026: a reserva avulsa de quadra é removida e a quadra só existe em lobby fechado, que pula o matchmaking. Nada está implementado; a ADR 0081 registra o desenho.
+Decisão de produto de 29/11/2026: a reserva avulsa de quadra é removida e a quadra só existe em lobby fechado, que pula o matchmaking. **Fase 1 do backend implementada e mergeada** (PR #126): criar/entrar/buscar/sair/cancelar, gate do passe, saldo mínimo sem consumir e quadra privada exigindo saldo na criação (ADR 0081 §10). **Fase 2** (enquete da ADR 0056, reserva/confirmação e split), app e painel pendentes.
 
 | Pendência | Gravidade | Próximo passo |
 |---|---|---|
 | Momento do hold/reserva de tickets entre a entrada e a confirmação da quadra, e o que ocorre se o saldo cair nesse intervalo | P0 | Produto + backend (ADR 0056/0049) |
-| Quem não paga a parte na confirmação: vaga, rateio remanescente e destino da partida | P0 | Produto + ADR 0039 |
+| Quem não paga a parte na confirmação: o lobby pede que compre outro pacote e, se recusar, remove (kick) e libera a vaga (decidido). Falta definir se o lobby espera substituto ou cancela a quadra com a vaga aberta, e o efeito no rateio | P0 | Produto + ADR 0039 |
 | Definição de “menor quadra possível” por formato (piso de faixa e versionamento com a tabela 2D) | P0 | Produto + tabela 2D |
-| Implementação do lobby fechado no app e no painel (lista/busca, criação, entrada, enquete, pagamento, auditoria) | P0 | App + painel + backend |
+| Implementação do lobby fechado no app e no painel (consumo da fase 1 e da fase 2: lista/busca, criação, entrada, enquete, pagamento, kick/compra de pacote, auditoria) | P0 | App + painel + backend |
+| Filtro de distância e busca textual na descoberta de lobbies (a §2.8 pede distância; a fase 1 só filtra por esporte/formato, tipo de quadra, nível e horário) | P1 | App + backend |
+| Corrigir a fase 1 para não exigir piso de tickets ao entrar em lobby de quadra pública, como dizem a §2.4/§2.9, ou emendar a ADR | P1 | Backend |
 | Remoção efetiva da reserva avulsa: desativar endpoints no servidor, remover telas e a aba “Explorar”, preservando reservas históricas e recibos | P0 | Backend + app + painel |
 | Feriados, fechamentos e a janela de 10 minutos da enquete na confirmação e no cutoff | P1 | Produto + operação |
 | Fórmula da evolução do rateio de 50% (“prevalece o valor individual”) | P1 | Produto |
