@@ -90,15 +90,25 @@ class Booking(Base):
             name="tickets_per_seat_non_negative",
         ),
         CheckConstraint("payment_version > 0", name="payment_version_positive"),
+        CheckConstraint(
+            "(lobby_id IS NULL) <> (closed_lobby_id IS NULL)",
+            name="single_lobby_source",
+        ),
         UniqueConstraint("lobby_id", name="uq_bookings_lobby"),
+        UniqueConstraint("closed_lobby_id", name="uq_bookings_closed_lobby"),
         Index("ix_bookings_organization_status", "organization_id", "status"),
         Index("ix_bookings_band_id", "band_id"),
         Index("ix_bookings_space_start", "venue_space_id", "starts_at"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
-    lobby_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("lobbies.id", ondelete="CASCADE"), nullable=False
+    # Reserva de lobby de matchmaking (``lobby_id``) ou de lobby fechado
+    # (``closed_lobby_id``). Exatamente uma das duas origens é preenchida.
+    lobby_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("lobbies.id", ondelete="CASCADE"), nullable=True
+    )
+    closed_lobby_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("closed_lobbies.id", ondelete="CASCADE"), nullable=True
     )
     organization_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("organizations.id", ondelete="RESTRICT"), nullable=False

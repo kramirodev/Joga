@@ -42,10 +42,19 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime, timedelta
+from typing import NoReturn
 
 from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.orm import Session
 
+from app.modules.bookings.models import Booking
+from app.modules.bookings.service import (
+    BookingConflict,
+    BookingError,
+    BookingInvalid,
+    BookingService,
+    CourtCandidate,
+)
 from app.modules.catalog_v2.entitlements import PRIVATE_LOBBY_ENTITLEMENT, has_entitlement
 from app.modules.closed_lobbies.models import (
     MIN_CLOSED_LOBBY_PLAYERS,
@@ -59,13 +68,17 @@ from app.modules.closed_lobbies.models import (
     ClosedLobbyPollVote,
 )
 from app.modules.identity.clock import ensure_utc, utcnow
+from app.modules.organizations.models import Organization, OrganizationVenue
 from app.modules.pricing.service import (
     BandTicketsNotConfigured,
+    PricingBandError,
     list_active_bands,
+    resolve_band,
     tickets_for,
 )
 from app.modules.profile.models import SportFormat, UserSportProfile
 from app.modules.tickets.service import paid_tickets_available, usable_non_paid_tickets
+from app.modules.venues.models import VenueSpace
 
 MAX_DURATION_MINUTES = 240
 
@@ -166,6 +179,38 @@ class PollNotEligible(ClosedLobbyError):
 
 class InvalidPollCategory(ClosedLobbyError):
     """A categoria não está na cédula desta rodada."""
+
+
+class PollNotExecuted(ClosedLobbyError):
+    """A quadra só é escolhida depois da apuração da enquete."""
+
+
+class PollWithoutCategory(ClosedLobbyError):
+    """A apuração terminou sem categoria vencedora (quórum ou maioria)."""
+
+
+class CourtNotSelectable(ClosedLobbyError):
+    """O estado do lobby não aceita escolha de quadra."""
+
+
+class CourtAlreadySelected(ClosedLobbyError):
+    """A quadra do lobby já foi escolhida em outra confirmação."""
+
+
+class CourtNeedsParticipants(ClosedLobbyError):
+    """Escolher a quadra exige ao menos dois participantes ativos."""
+
+
+class CourtSpaceUnavailable(ClosedLobbyError):
+    """O espaço pedido não está disponível na janela do lobby."""
+
+
+class CourtSpaceOutOfCategory(ClosedLobbyError):
+    """O espaço pedido não pertence à categoria vencedora."""
+
+
+class InvalidCourtChoice(ClosedLobbyError):
+    """O cliente enviou (ou omitiu) ``space_id`` fora do modo vencedor."""
 
 
 def minimum_tickets_for_format(session: Session, team_size: int) -> int:
@@ -478,8 +523,17 @@ class ClosedLobbyService:
             raise NotOwner
         if lobby.status == "CANCELLED":
             return lobby
-        if lobby.status == "CONFIRMED":
+        if lobby.status == "CONFIRMED" and lobby.booking_id is not None:
             raise CannotCancelConfirmed
+        if lobby.booking_id is not None:
+            # A reserva ainda não confirmada não pode ficar órfã bloqueando a
+            # quadra; cancelar o lobby libera o espaço. Nenhum ticket foi
+            # consumido nesta fase.
+            BookingService(self.session).cancel_by_system(
+                lobby.booking_id,
+                reason="closed_lobby_cancelled",
+                now=moment,
+            )
 
         lobby.status = "CANCELLED"
         lobby.cancelled_at = moment
@@ -815,3 +869,214 @@ class ClosedLobbyService:
 
         self.session.flush()
         return poll
+
+    # ------------------------------------------------------------------
+    # Escolha e reserva da quadra (ADR 0056 §2.5, Fase 2B1)
+    # ------------------------------------------------------------------
+
+    def _applied_poll(self, lobby: ClosedLobby) -> ClosedLobbyPoll:
+        """Rodada apurada com categoria vencedora; nada mais é escolhível."""
+
+        poll = self.latest_poll(lobby.id)
+        if poll is None or poll.status != "EXECUTED":
+            raise PollNotExecuted
+        if poll.decision != "DECIDED" or not poll.winning_category or not poll.winning_who_decides:
+            raise PollWithoutCategory
+        return poll
+
+    def _court_seats(self, lobby_id: uuid.UUID) -> int:
+        return max(self.participant_count(lobby_id), 1)
+
+    def available_courts(
+        self,
+        lobby_id: uuid.UUID,
+        user_id: uuid.UUID,
+        *,
+        now: datetime | None = None,
+    ) -> tuple[ClosedLobby, ClosedLobbyPoll, list[CourtCandidate]]:
+        """Categoria vencedora e espaços disponíveis no horário do lobby."""
+
+        self._require_member(lobby_id, user_id)
+        lobby = self.get(lobby_id)
+        if lobby.status == "CANCELLED":
+            raise LobbyCancelled
+        poll = self._applied_poll(lobby)
+        sport_format = self.session.get(SportFormat, lobby.format_id)
+        if sport_format is None:
+            raise InvalidFormat
+        candidates = BookingService(self.session).court_candidates(
+            sport_id=sport_format.sport_id,
+            team_size=sport_format.team_size,
+            seats=self._court_seats(lobby.id),
+            starts_at=lobby.scheduled_start_at,
+            ends_at=lobby.scheduled_end_at,
+            band_code=poll.winning_category or "",
+            exclude_booking_id=lobby.booking_id,
+            now=now,
+        )
+        return lobby, poll, candidates
+
+    def _raise_space_not_candidate(
+        self,
+        lobby: ClosedLobby,
+        poll: ClosedLobbyPoll,
+        space_id: uuid.UUID,
+    ) -> NoReturn:
+        """Distingue espaço indisponível de espaço fora da categoria."""
+
+        space = self.session.get(VenueSpace, space_id)
+        if space is None or space.status != "active":
+            raise CourtSpaceUnavailable
+        venue = self.session.get(OrganizationVenue, space.organization_venue_id)
+        if venue is None or venue.status != "active":
+            raise CourtSpaceUnavailable
+        organization = self.session.get(Organization, venue.organization_id)
+        if organization is None or organization.status != "active":
+            raise CourtSpaceUnavailable
+        bookings = BookingService(self.session)
+        try:
+            price_cents = bookings._validate_space_window(
+                venue,
+                space,
+                ensure_utc(lobby.scheduled_start_at),
+                ensure_utc(lobby.scheduled_end_at),
+                check_hold=False,
+            )
+        except BookingError:  # qualquer falha de janela é indisponível
+            raise CourtSpaceUnavailable from None
+        is_public = bool(organization.is_platform and venue.is_public)
+        if poll.winning_category == PUBLIC_CATEGORY:
+            if not is_public or price_cents != 0:
+                raise CourtSpaceOutOfCategory
+            raise CourtSpaceUnavailable
+        if is_public:
+            raise CourtSpaceOutOfCategory
+        try:
+            band = resolve_band(self.session, price_cents)
+        except PricingBandError:
+            raise CourtSpaceOutOfCategory from None
+        if band.code != poll.winning_category:
+            raise CourtSpaceOutOfCategory
+        raise CourtSpaceUnavailable
+
+    def select_court(
+        self,
+        lobby_id: uuid.UUID,
+        user_id: uuid.UUID,
+        *,
+        space_id: uuid.UUID | None = None,
+        now: datetime | None = None,
+    ) -> ClosedLobby:
+        """Aplica o resultado da enquete e reserva a quadra concreta.
+
+        ``SYSTEM``: só o dono confirma e o servidor escolhe o primeiro espaço da
+        categoria (distância, depois preço). ``USERS``: qualquer participante
+        ativo escolhe um ``space_id`` da lista. Categoria pública gratuita
+        confirma sem reserva paga e sem ticket; categoria privada cria o booking
+        ``PAYMENT_PENDING`` com rateio igual e para no estado ``COURT_PENDING``.
+        """
+
+        moment = ensure_utc(now or utcnow())
+        lobby = self._lock(lobby_id)
+        if lobby.status == "CANCELLED":
+            raise LobbyCancelled
+        self._require_member(lobby_id, user_id)
+
+        if lobby.space_id is not None:
+            if space_id is None or space_id == lobby.space_id:
+                return lobby
+            raise CourtAlreadySelected
+        if lobby.status not in {"OPEN", "FULL"}:
+            raise CourtNotSelectable
+
+        poll = self._applied_poll(lobby)
+        category = poll.winning_category or ""
+        chooser = poll.winning_who_decides or ""
+        if chooser == "SYSTEM":
+            if lobby.owner_id != user_id:
+                raise NotOwner
+            if space_id is not None:
+                raise InvalidCourtChoice
+        else:
+            if space_id is None:
+                raise InvalidCourtChoice
+
+        participants = self.participants(lobby.id)
+        if len(participants) < MIN_CLOSED_LOBBY_PLAYERS:
+            raise CourtNeedsParticipants
+        sport_format = self.session.get(SportFormat, lobby.format_id)
+        if sport_format is None:
+            raise InvalidFormat
+
+        candidates = BookingService(self.session).court_candidates(
+            sport_id=sport_format.sport_id,
+            team_size=sport_format.team_size,
+            seats=len(participants),
+            starts_at=lobby.scheduled_start_at,
+            ends_at=lobby.scheduled_end_at,
+            band_code=category,
+        )
+        if space_id is None:
+            if not candidates:
+                raise CourtSpaceUnavailable
+            chosen: CourtCandidate | None = candidates[0]
+        else:
+            chosen = next(
+                (candidate for candidate in candidates if candidate.space.id == space_id),
+                None,
+            )
+            if chosen is None:
+                self._raise_space_not_candidate(lobby, poll, space_id)
+
+        assert chosen is not None
+        lobby.poll_id = poll.id
+        lobby.band_code = category
+        lobby.court_chooser = chooser
+        lobby.venue_id = chosen.venue.id
+        lobby.space_id = chosen.space.id
+        lobby.court_selected_at = moment
+
+        if category == PUBLIC_CATEGORY:
+            lobby.booking_id = None
+            lobby.status = "CONFIRMED"
+        else:
+            try:
+                bundle = BookingService(self.session).create_for_closed_lobby(
+                    user_id,
+                    closed_lobby_id=lobby.id,
+                    organization_venue_id=chosen.venue.id,
+                    venue_space_id=chosen.space.id,
+                    starts_at=lobby.scheduled_start_at,
+                    ends_at=lobby.scheduled_end_at,
+                    participant_user_ids=[item.user_id for item in participants],
+                    team_size=sport_format.team_size,
+                    band_code=category,
+                )
+            except BookingConflict as exc:
+                if exc.code == "space_out_of_category":
+                    raise CourtSpaceOutOfCategory from None
+                if exc.code == "tickets_not_configured":
+                    raise TicketRuleUnavailable from None
+                if exc.code == "insufficient_lead_time":
+                    raise InvalidStartTime from None
+                raise CourtSpaceUnavailable from None
+            except BookingInvalid:
+                raise CourtSpaceUnavailable from None
+            lobby.booking_id = bundle.booking.id
+            lobby.status = "COURT_PENDING"
+
+        self.session.flush()
+        return lobby
+
+    def court_state(
+        self,
+        lobby_id: uuid.UUID,
+        user_id: uuid.UUID,
+    ) -> tuple[ClosedLobby, ClosedLobbyPoll | None, Booking | None]:
+        """Estado da quadra visível a participantes, sem expor terceiros."""
+
+        self._require_member(lobby_id, user_id)
+        lobby = self.get(lobby_id)
+        poll = self.latest_poll(lobby.id)
+        booking = self.session.get(Booking, lobby.booking_id) if lobby.booking_id else None
+        return lobby, poll, booking
