@@ -51,6 +51,9 @@ POLL_STATUSES = ("OPEN", "EXECUTED")
 POLL_DECISIONS = ("DECIDED", "NO_QUORUM", "NO_MAJORITY")
 POLL_WHO_DECIDES = ("SYSTEM", "USERS")
 
+# Fase 2B1: resultado da enquete aplicado e quadra concreta escolhida.
+COURT_CHOOSERS = ("SYSTEM", "USERS")
+
 
 class ClosedLobby(Base):
     """Lobby fechado criado e cancelado pelo dono, sem rating e sem fila."""
@@ -79,10 +82,25 @@ class ClosedLobby(Base):
         CheckConstraint("max_players >= min_players", name="max_players_valid"),
         CheckConstraint("max_players <= 40", name="max_players_ceiling"),
         CheckConstraint("max_players % 2 = 0", name="max_players_even"),
+        CheckConstraint(
+            "court_chooser IS NULL OR court_chooser IN ('SYSTEM', 'USERS')",
+            name="court_chooser_valid",
+        ),
+        CheckConstraint(
+            "(venue_id IS NULL AND space_id IS NULL) "
+            "OR (venue_id IS NOT NULL AND space_id IS NOT NULL)",
+            name="court_pair_valid",
+        ),
+        CheckConstraint(
+            "booking_id IS NULL OR band_code <> 'PUBLIC'",
+            name="public_court_no_booking",
+        ),
+        UniqueConstraint("poll_id", name="uq_closed_lobbies_poll"),
         Index("ix_closed_lobbies_status_start", "status", "scheduled_start_at"),
         Index("ix_closed_lobbies_format_status", "format_id", "status"),
         Index("ix_closed_lobbies_owner", "owner_id"),
         Index("ix_closed_lobbies_court_level", "court_type", "level"),
+        Index("ix_closed_lobbies_booking", "booking_id"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
@@ -115,6 +133,23 @@ class ClosedLobby(Base):
         server_default=func.now(),
     )
     cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Resultado da enquete aplicado e quadra concreta (ADR 0056 §2.5, Fase 2B1).
+    # ``band_code`` aceita ``PUBLIC``; ``court_chooser`` diz quem escolheu a
+    # quadra. Para categoria pública não existe reserva paga, logo ``booking_id``
+    # fica nulo.
+    poll_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
+    band_code: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    court_chooser: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    venue_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("organization_venues.id", ondelete="RESTRICT"), nullable=True
+    )
+    space_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("venue_spaces.id", ondelete="RESTRICT"), nullable=True
+    )
+    booking_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
+    court_selected_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
 
 class ClosedLobbyParticipant(Base):

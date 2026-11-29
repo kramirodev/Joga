@@ -21,6 +21,8 @@ from sqlalchemy.orm import Session
 from app.api.v1.auth import get_current_session
 from app.infrastructure.database.dependency import get_session
 from app.modules.avatar.models import UserAvatar
+from app.modules.bookings.models import Booking
+from app.modules.bookings.service import CourtCandidate
 from app.modules.closed_lobbies.models import (
     PUBLIC_CATEGORY,
     ClosedLobby,
@@ -32,8 +34,14 @@ from app.modules.closed_lobbies.service import (
     CannotCancelConfirmed,
     ClosedLobbyError,
     ClosedLobbyService,
+    CourtAlreadySelected,
+    CourtNeedsParticipants,
+    CourtNotSelectable,
+    CourtSpaceOutOfCategory,
+    CourtSpaceUnavailable,
     EntitlementRequired,
     InsufficientTickets,
+    InvalidCourtChoice,
     InvalidFormat,
     InvalidPollCategory,
     InvalidStartTime,
@@ -47,10 +55,12 @@ from app.modules.closed_lobbies.service import (
     PollAlreadyActive,
     PollNeedsParticipants,
     PollNotEligible,
+    PollNotExecuted,
     PollNotFound,
     PollNotOpen,
     PollWindowClosed,
     PollWindowOpen,
+    PollWithoutCategory,
     TicketRuleUnavailable,
     minimum_tickets_for_format,
     ticket_balance,
@@ -58,7 +68,9 @@ from app.modules.closed_lobbies.service import (
 from app.modules.identity.clock import ensure_utc, utcnow
 from app.modules.identity.models import User
 from app.modules.identity.sessions import AuthenticatedSession
+from app.modules.organizations.models import Organization, OrganizationVenue
 from app.modules.profile.models import Sport, SportFormat, UserProfile
+from app.modules.venues.models import VenueSpace
 
 router = APIRouter(prefix="/closed-lobbies", tags=["closed-lobbies"])
 
@@ -205,6 +217,52 @@ class ClosedLobbyPollView(BaseModel):
     viewer: PollViewerView
     quorum: PollQuorumView
     result: PollResultView | None
+
+
+class SelectCourtRequest(BaseModel):
+    """``space_id`` é obrigatório quando a enquete decidiu por ``USERS``."""
+
+    space_id: UUID | None = None
+
+
+class CourtCandidateView(BaseModel):
+    venue_id: UUID
+    venue_name: str
+    city: str | None
+    space_id: UUID
+    space_name: str
+    is_public: bool
+    price_cents: int
+    price_per_seat_cents: int
+    tickets_per_seat: int | None
+    distance_km: float | None
+
+
+class CourtListView(BaseModel):
+    lobby_id: UUID
+    category: str
+    chooser: Literal["SYSTEM", "USERS"]
+    items: list[CourtCandidateView]
+    total: int
+
+
+class CourtBookingView(BaseModel):
+    id: UUID
+    status: str
+    seats: int
+    price_cents: int
+    tickets_per_seat: int | None
+
+
+class ClosedLobbyCourtView(BaseModel):
+    lobby_id: UUID
+    status: str
+    poll_id: UUID | None
+    category: str | None
+    chooser: Literal["SYSTEM", "USERS"] | None
+    selected_at: datetime | None
+    court: CourtCandidateView | None
+    booking: CourtBookingView | None
 
 
 def _error(status_code: int, code: str, **extra: object) -> HTTPException:
@@ -478,6 +536,102 @@ def _poll_view(
     )
 
 
+def _price_per_seat(price_cents: int, seats: int) -> int:
+    if seats <= 0:
+        return price_cents
+    return (price_cents + seats - 1) // seats
+
+
+def _candidate_view(candidate: CourtCandidate, *, seats: int) -> CourtCandidateView:
+    return CourtCandidateView(
+        venue_id=candidate.venue.id,
+        venue_name=candidate.venue.name,
+        city=candidate.venue.city,
+        space_id=candidate.space.id,
+        space_name=candidate.space.name,
+        is_public=candidate.is_public,
+        price_cents=candidate.price_cents,
+        price_per_seat_cents=_price_per_seat(candidate.price_cents, seats),
+        tickets_per_seat=candidate.tickets_per_seat,
+        distance_km=candidate.distance_km,
+    )
+
+
+def _court_view(
+    session: Session,
+    lobby: ClosedLobby,
+    poll: ClosedLobbyPoll | None,
+    booking: Booking | None,
+    *,
+    participant_count: int,
+) -> ClosedLobbyCourtView:
+    """Estado da quadra; preço e tickets são informativos e não debitam nada."""
+
+    category = lobby.band_code
+    chooser = lobby.court_chooser
+    if category is None and poll is not None and poll.status == "EXECUTED":
+        category = poll.winning_category
+    if chooser is None and poll is not None and poll.status == "EXECUTED":
+        chooser = poll.winning_who_decides
+
+    court: CourtCandidateView | None = None
+    price_cents = 0
+    tickets_per_seat: int | None = None
+    seats = participant_count
+    if booking is not None:
+        price_cents = booking.price_cents
+        tickets_per_seat = booking.tickets_per_seat
+        seats = booking.seats
+
+    if lobby.venue_id is not None and lobby.space_id is not None:
+        venue = session.get(OrganizationVenue, lobby.venue_id)
+        space = session.get(VenueSpace, lobby.space_id)
+        organization = (
+            session.get(Organization, venue.organization_id) if venue is not None else None
+        )
+        if venue is not None and space is not None:
+            is_public = bool(
+                organization is not None and organization.is_platform and venue.is_public
+            )
+            court = CourtCandidateView(
+                venue_id=venue.id,
+                venue_name=venue.name,
+                city=venue.city,
+                space_id=space.id,
+                space_name=space.name,
+                is_public=is_public,
+                price_cents=price_cents,
+                price_per_seat_cents=_price_per_seat(price_cents, seats),
+                tickets_per_seat=tickets_per_seat,
+                distance_km=None,
+            )
+
+    booking_view: CourtBookingView | None = None
+    if booking is not None:
+        booking_view = CourtBookingView(
+            id=booking.id,
+            status=booking.status,
+            seats=seats,
+            price_cents=price_cents,
+            tickets_per_seat=tickets_per_seat,
+        )
+
+    return ClosedLobbyCourtView(
+        lobby_id=lobby.id,
+        status=lobby.status,
+        poll_id=(
+            lobby.poll_id
+            if lobby.poll_id is not None
+            else (poll.id if poll is not None and poll.status == "EXECUTED" else None)
+        ),
+        category=category,
+        chooser=cast(Literal["SYSTEM", "USERS"] | None, chooser),
+        selected_at=ensure_utc(lobby.court_selected_at) if lobby.court_selected_at else None,
+        court=court,
+        booking=booking_view,
+    )
+
+
 def _raise_known(exc: ClosedLobbyError) -> HTTPException:
     """Mapeia os erros de domínio para o contrato HTTP."""
 
@@ -521,6 +675,22 @@ def _raise_known(exc: ClosedLobbyError) -> HTTPException:
         return _error(status.HTTP_403_FORBIDDEN, "poll_not_eligible")
     if isinstance(exc, InvalidPollCategory):
         return _error(status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid_poll_category")
+    if isinstance(exc, PollNotExecuted):
+        return _error(status.HTTP_409_CONFLICT, "poll_not_executed")
+    if isinstance(exc, PollWithoutCategory):
+        return _error(status.HTTP_409_CONFLICT, "poll_without_category")
+    if isinstance(exc, CourtNotSelectable):
+        return _error(status.HTTP_409_CONFLICT, "court_not_selectable")
+    if isinstance(exc, CourtAlreadySelected):
+        return _error(status.HTTP_409_CONFLICT, "court_already_selected")
+    if isinstance(exc, CourtNeedsParticipants):
+        return _error(status.HTTP_409_CONFLICT, "court_needs_participants")
+    if isinstance(exc, CourtSpaceUnavailable):
+        return _error(status.HTTP_409_CONFLICT, "court_space_unavailable")
+    if isinstance(exc, CourtSpaceOutOfCategory):
+        return _error(status.HTTP_422_UNPROCESSABLE_CONTENT, "court_space_out_of_category")
+    if isinstance(exc, InvalidCourtChoice):
+        return _error(status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid_court_choice")
     if isinstance(exc, TicketRuleUnavailable):
         return _error(status.HTTP_409_CONFLICT, "tickets_rule_unavailable")
     if isinstance(exc, InsufficientTickets):
@@ -752,3 +922,81 @@ def execute_closed_lobby_poll(
         session.rollback()
         raise _raise_known(exc) from None
     return _poll_view(session, service, poll, lobby=lobby, viewer_id=current.user_id)
+
+
+@router.get("/{lobby_id}/courts", response_model=CourtListView)
+def list_closed_lobby_courts(
+    lobby_id: UUID,
+    current: Annotated[AuthenticatedSession, Depends(get_current_session)],
+    session: Annotated[Session, Depends(get_session)],
+    service: Annotated[ClosedLobbyService, Depends(_service)],
+) -> CourtListView:
+    """Espaços disponíveis na categoria vencedora; somente participantes."""
+
+    try:
+        lobby, poll, candidates = service.available_courts(lobby_id, current.user_id)
+    except ClosedLobbyError as exc:
+        raise _raise_known(exc) from None
+    seats = max(service.participant_count(lobby.id), 1)
+    return CourtListView(
+        lobby_id=lobby.id,
+        category=poll.winning_category or "",
+        chooser=cast(Literal["SYSTEM", "USERS"], poll.winning_who_decides),
+        items=[_candidate_view(candidate, seats=seats) for candidate in candidates],
+        total=len(candidates),
+    )
+
+
+@router.post("/{lobby_id}/court", response_model=ClosedLobbyCourtView)
+def select_closed_lobby_court(
+    lobby_id: UUID,
+    payload: SelectCourtRequest,
+    current: Annotated[AuthenticatedSession, Depends(get_current_session)],
+    session: Annotated[Session, Depends(get_session)],
+    service: Annotated[ClosedLobbyService, Depends(_service)],
+) -> ClosedLobbyCourtView:
+    """Aplica o resultado da enquete e reserva a quadra, sem consumir tickets."""
+
+    try:
+        service.select_court(
+            lobby_id,
+            current.user_id,
+            space_id=payload.space_id,
+        )
+        session.commit()
+    except ClosedLobbyError as exc:
+        session.rollback()
+        raise _raise_known(exc) from None
+    except IntegrityError:
+        session.rollback()
+        raise _error(status.HTTP_409_CONFLICT, "court_already_selected") from None
+    lobby, poll, booking = service.court_state(lobby_id, current.user_id)
+    return _court_view(
+        session,
+        lobby,
+        poll,
+        booking,
+        participant_count=max(service.participant_count(lobby_id), 1),
+    )
+
+
+@router.get("/{lobby_id}/court", response_model=ClosedLobbyCourtView)
+def get_closed_lobby_court(
+    lobby_id: UUID,
+    current: Annotated[AuthenticatedSession, Depends(get_current_session)],
+    session: Annotated[Session, Depends(get_session)],
+    service: Annotated[ClosedLobbyService, Depends(_service)],
+) -> ClosedLobbyCourtView:
+    """Estado da quadra, do booking e do preço; leitura só para participantes."""
+
+    try:
+        lobby, poll, booking = service.court_state(lobby_id, current.user_id)
+    except ClosedLobbyError as exc:
+        raise _raise_known(exc) from None
+    return _court_view(
+        session,
+        lobby,
+        poll,
+        booking,
+        participant_count=max(service.participant_count(lobby_id), 1),
+    )
