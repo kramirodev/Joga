@@ -16,6 +16,10 @@ from app.modules.matches.models import Match, MatchParticipant
 from app.modules.matches.service import MatchNotFound
 from app.modules.matchmaking.models import Lobby
 from app.modules.profile.models import UserProfile, UserSportProfile
+from app.modules.ratings.casual import (
+    casual_initial_rating,
+    rate_casual_match,
+)
 from app.modules.ratings.engine import (
     DEFAULT_RATING,
     DEFAULT_RATING_DEVIATION,
@@ -26,6 +30,7 @@ from app.modules.ratings.engine import (
 )
 from app.modules.ratings.models import (
     ALGORITHM_VERSION,
+    CasualRatingAccount,
     RatingAccount,
     RatingEvent,
     SeasonPlacement,
@@ -51,6 +56,15 @@ class RatingNotApplicable(Exception):
 
 @dataclass(frozen=True)
 class RatingApplicationResult:
+    match_id: uuid.UUID
+    applied: int
+    already_applied: bool = False
+
+
+@dataclass(frozen=True)
+class CasualRatingApplicationResult:
+    """Resultado da aplicação do Elo casual, invisível fora do pareamento."""
+
     match_id: uuid.UUID
     applied: int
     already_applied: bool = False
@@ -213,6 +227,93 @@ class RatingService:
 
         self._session.flush()
         return RatingApplicationResult(match_id=match.id, applied=applied)
+
+    def apply_casual_match(
+        self,
+        match_id: uuid.UUID,
+        *,
+        now: datetime | None = None,
+    ) -> CasualRatingApplicationResult:
+        """Aplica o Elo casual; reexecução do mesmo resultado não duplica.
+
+        Só partidas casuais finalizadas, com as duas equipes presentes. A conta
+        casual é criada na primeira partida, semeada pelo nível do perfil, e
+        ``rating_accounts`` não é tocado.
+        """
+        moment = ensure_utc(now or utcnow())
+        match = self._session.get(
+            Match,
+            match_id,
+            with_for_update=True,
+            populate_existing=True,
+        )
+        if match is None:
+            raise MatchNotFound("partida não encontrada")
+        if match.state != "FINALIZED" or match.final_result not in (
+            "TEAM_1",
+            "TEAM_2",
+            "DRAW",
+        ):
+            raise RatingNotApplicable("partida não está finalizada")
+
+        lobby = self._session.get(Lobby, match.lobby_id)
+        if lobby is None or lobby.mode != "casual":
+            raise RatingNotApplicable("partida não é casual")
+
+        participants = list(
+            self._session.scalars(
+                select(MatchParticipant)
+                .where(
+                    MatchParticipant.match_id == match.id,
+                    MatchParticipant.status == "checked_in",
+                )
+                .order_by(MatchParticipant.team, MatchParticipant.id)
+            )
+        )
+        team_1 = [participant for participant in participants if participant.team == 1]
+        team_2 = [participant for participant in participants if participant.team == 2]
+        if not team_1 or not team_2:
+            raise RatingNotApplicable("partida sem equipes completas")
+
+        accounts = {
+            participant.user_id: self._casual_account_for(
+                participant.user_id,
+                lobby.format_id,
+                moment,
+            )
+            for participant in participants
+        }
+        # A conta guarda a última partida aplicada: reprocessar é no-op mesmo que
+        # o chamador ignore o estado da partida.
+        if any(account.last_match_id == match.id for account in accounts.values()):
+            return CasualRatingApplicationResult(
+                match_id=match.id,
+                applied=0,
+                already_applied=True,
+            )
+
+        updates = rate_casual_match(
+            [accounts[participant.user_id].rating for participant in team_1],
+            [accounts[participant.user_id].rating for participant in team_2],
+            result=match.final_result,
+        )
+        update_by_user = {
+            participant.user_id: update
+            for participant, update in zip(participants, updates, strict=True)
+        }
+
+        applied = 0
+        for participant in participants:
+            account = accounts[participant.user_id]
+            update = update_by_user[participant.user_id]
+            account.rating = update.rating_after
+            account.matches_played += 1
+            account.last_match_id = match.id
+            account.updated_at = moment
+            applied += 1
+
+        self._session.flush()
+        return CasualRatingApplicationResult(match_id=match.id, applied=applied)
 
     def record_trust_event(
         self,
@@ -422,6 +523,48 @@ class RatingService:
             )
         rows = self._session.execute(rows_statement)
         return [(account, display_name, matches) for account, display_name, matches in rows], total
+
+    def _casual_account_for(
+        self,
+        user_id: uuid.UUID,
+        format_id: uuid.UUID,
+        moment: datetime,
+    ) -> CasualRatingAccount:
+        account = self._session.get(
+            CasualRatingAccount,
+            (user_id, format_id),
+            with_for_update=True,
+        )
+        if account is not None:
+            return account
+
+        profile = self._session.scalar(
+            select(UserSportProfile).where(
+                UserSportProfile.user_id == user_id,
+                UserSportProfile.format_id == format_id,
+            )
+        )
+        account = CasualRatingAccount(
+            user_id=user_id,
+            format_id=format_id,
+            rating=casual_initial_rating(profile.level if profile is not None else None),
+            matches_played=0,
+            last_match_id=None,
+            updated_at=moment,
+        )
+        try:
+            with self._session.begin_nested():
+                self._session.add(account)
+                self._session.flush()
+        except IntegrityError:
+            account = self._session.get(
+                CasualRatingAccount,
+                (user_id, format_id),
+                with_for_update=True,
+            )
+            if account is None:
+                raise
+        return account
 
     def _account_for(
         self,
