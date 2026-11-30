@@ -142,44 +142,33 @@ def test_rating_account_is_per_format(db_session: Session) -> None:
     assert all(account.format_id == lobby.format_id for account in accounts)
 
 
-@pytest.mark.parametrize(
-    ("level", "expected"),
-    [
-        ("beginner", 1200.0),
-        ("intermediate", 1500.0),
-        ("advanced", 1800.0),
-        (None, 1500.0),
-    ],
-)
-def test_first_rating_account_seeds_from_profile_level(
+@pytest.mark.parametrize("level", ["beginner", "intermediate", "advanced"])
+def test_first_rating_account_starts_at_default_regardless_of_profile_level(
     db_session: Session,
-    level: str | None,
-    expected: float,
+    level: str,
 ) -> None:
+    """MMR ranqueado inicial é sempre ``DEFAULT_RATING`` (1500), sem seed por nível."""
     match, users, _ = finalize_match(db_session, team_size=1)
     profiles = list(
         db_session.scalars(select(UserSportProfile).where(UserSportProfile.user_id.in_(users)))
     )
     assert len(profiles) == 2
     for profile in profiles:
-        if level is None:
-            db_session.delete(profile)
-        else:
-            profile.level = level
+        profile.level = level
     db_session.flush()
 
     RatingService(db_session).apply_match(match.id, now=AT)
 
     events = list(db_session.scalars(select(RatingEvent).where(RatingEvent.match_id == match.id)))
     assert len(events) == 2
-    assert {event.rating_before for event in events} == {expected}
+    assert {event.rating_before for event in events} == {1500.0}
     accounts = list(
         db_session.scalars(select(RatingAccount).where(RatingAccount.user_id.in_(users)))
     )
     assert len(accounts) == 2
 
 
-def test_existing_rating_account_is_not_reseeded_from_profile(db_session: Session) -> None:
+def test_existing_rating_account_is_not_reseeded(db_session: Session) -> None:
     match, users, _ = finalize_match(db_session, team_size=1)
     lobby = db_session.get(Lobby, match.lobby_id)
     assert lobby is not None

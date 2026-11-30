@@ -300,7 +300,7 @@ class ProfileService:
             if sport_format is None or not sport_format.active:
                 raise InvalidSportFormat("formato inexistente ou inativo")
             level = item["level"]
-            court = item["court_preference"]
+            court = item.get("court_preference", "ANY")
             if level not in LEVELS:
                 raise InvalidProfile("nível inválido")
             if court not in COURT_PREFERENCES:

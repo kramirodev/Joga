@@ -305,7 +305,7 @@ def test_enqueue_rejects_duplicate(api: TestClient, db_session: Session) -> None
     assert second.json() == {"detail": {"code": "already_queued"}}
 
 
-def test_enqueue_ignores_court_preference_and_uses_profile(
+def test_enqueue_overrides_court_preference_and_updates_profile(
     api: TestClient, db_session: Session
 ) -> None:
     user_id, token = make_user_with_tokens(db_session)
@@ -319,17 +319,38 @@ def test_enqueue_ignores_court_preference_and_uses_profile(
         json={
             "format_id": str(sport_format.id),
             "court_preference": "PRIVATE_ONLY",
+            # ``level`` no corpo continua ignorado: vale o do perfil.
             "level": "advanced",
         },
     )
 
     assert created.status_code == 201
-    assert created.json()["court_preference"] == "ANY"
+    assert created.json()["court_preference"] == "PRIVATE_ONLY"
     assert created.json()["level"] == "intermediate"
     db_session.expire_all()
     profile = get_sport_profile(db_session, user_id, sport_format.id)
     assert profile is not None
-    assert profile.court_preference == "ANY"
+    assert profile.court_preference == "PRIVATE_ONLY"
+
+
+def test_enqueue_invalid_court_preference_is_rejected(api: TestClient, db_session: Session) -> None:
+    user_id, token = make_user_with_tokens(db_session)
+    sport_format = seed_format(db_session)
+    give_region(db_session, user_id)
+    give_sport_profile(db_session, user_id, sport_format.id, court="ANY")
+
+    response = api.post(
+        "/api/v1/matchmaking/queue",
+        headers=bearer(token),
+        json={"format_id": str(sport_format.id), "court_preference": "SOMETIMES"},
+    )
+
+    assert response.status_code == 422
+    assert response.json() == {"detail": {"code": "invalid_court_preference"}}
+    db_session.expire_all()
+    profile = get_sport_profile(db_session, user_id, sport_format.id)
+    assert profile is not None and profile.court_preference == "ANY"
+    assert db_session.scalar(select(QueueEntry).where(QueueEntry.user_id == user_id)) is None
 
 
 def test_enqueue_accepts_without_availability(api: TestClient, db_session: Session) -> None:
@@ -672,9 +693,7 @@ def test_put_does_not_touch_matched_entry(api: TestClient, db_session: Session) 
     assert entry.matched_at == before.matched_at
 
 
-def test_put_ignores_court_preference_and_keeps_profile(
-    api: TestClient, db_session: Session
-) -> None:
+def test_put_updates_court_preference_in_place(api: TestClient, db_session: Session) -> None:
     user_id, token = make_user_with_tokens(db_session)
     sport_format = seed_format(db_session)
     give_region(db_session, user_id)
@@ -704,14 +723,14 @@ def test_put_ignores_court_preference_and_keeps_profile(
 
     assert entry["id"] == original["id"]
     assert entry["created_at"] == before["created_at"]
-    assert entry["court_preference"] == "ANY"
+    assert entry["court_preference"] == "PUBLIC_ONLY"
     db_session.expire_all()
     row = db_session.get(QueueEntry, UUID(original["id"]))
     assert row is not None
-    assert row.court_preference == "ANY"
+    assert row.court_preference == "PUBLIC_ONLY"
     assert row.status == "waiting"
     profile = get_sport_profile(db_session, user_id, sport_format.id)
-    assert profile is not None and profile.court_preference == "ANY"
+    assert profile is not None and profile.court_preference == "PUBLIC_ONLY"
 
 
 def test_put_without_levels_uses_sport_profile_level(api: TestClient, db_session: Session) -> None:
@@ -1865,9 +1884,7 @@ def test_put_requires_profile_for_each_selected_format(
     assert db_session.scalar(select(QueueEntry).where(QueueEntry.user_id == user_id)) is None
 
 
-def test_put_ignores_court_preference_and_preserves_profiles(
-    api: TestClient, db_session: Session
-) -> None:
+def test_put_global_court_preference_beats_profile(api: TestClient, db_session: Session) -> None:
     user_id, token = make_user_with_tokens(db_session)
     futebol, volei = _seed_two_formats(db_session)
     basquete = seed_format(
@@ -1896,14 +1913,15 @@ def test_put_ignores_court_preference_and_preserves_profiles(
 
     assert response.status_code == 200
     by_pair = {(item["format_id"], item["mode"]): item for item in response.json()["entries"]}
-    assert by_pair[(str(futebol.id), "casual")]["court_preference"] == "ANY"
-    assert by_pair[(str(volei.id), "ranked")]["court_preference"] == "PUBLIC_ONLY"
+    assert by_pair[(str(futebol.id), "casual")]["court_preference"] == "PRIVATE_ONLY"
+    assert by_pair[(str(volei.id), "ranked")]["court_preference"] == "PRIVATE_ONLY"
     db_session.expire_all()
     futebol_profile = get_sport_profile(db_session, user_id, futebol.id)
     volei_profile = get_sport_profile(db_session, user_id, volei.id)
     basquete_profile = get_sport_profile(db_session, user_id, basquete.id)
-    assert futebol_profile is not None and futebol_profile.court_preference == "ANY"
-    assert volei_profile is not None and volei_profile.court_preference == "PUBLIC_ONLY"
+    assert futebol_profile is not None and futebol_profile.court_preference == "PRIVATE_ONLY"
+    assert volei_profile is not None and volei_profile.court_preference == "PRIVATE_ONLY"
+    # Formato fora da seleção não é tocado.
     assert basquete_profile is not None and basquete_profile.court_preference == "ANY"
     assert futebol_profile.level == "advanced"
     assert volei_profile.level == "beginner"
@@ -2023,7 +2041,7 @@ def test_put_failure_keeps_profile_and_creates_no_entry(
     assert db_session.scalar(select(QueueEntry).where(QueueEntry.user_id == user_id)) is None
 
 
-def test_put_selections_ignores_court_preferences_per_pair(
+def test_put_selections_court_preference_per_pair_and_profile(
     api: TestClient, db_session: Session
 ) -> None:
     user_id, token = make_user_with_tokens(db_session)
@@ -2053,14 +2071,14 @@ def test_put_selections_ignores_court_preferences_per_pair(
 
     assert response.status_code == 200, response.text
     by_pair = {(item["format_id"], item["mode"]): item for item in response.json()["entries"]}
-    assert by_pair[(str(futebol.id), "casual")]["court_preference"] == "ANY"
-    assert by_pair[(str(volei.id), "ranked")]["court_preference"] == "PUBLIC_ONLY"
+    assert by_pair[(str(futebol.id), "casual")]["court_preference"] == "PRIVATE_ONLY"
+    assert by_pair[(str(volei.id), "ranked")]["court_preference"] == "PRIVATE_ONLY"
 
     db_session.expire_all()
     futebol_profile = get_sport_profile(db_session, user_id, futebol.id)
     volei_profile = get_sport_profile(db_session, user_id, volei.id)
-    assert futebol_profile is not None and futebol_profile.court_preference == "ANY"
-    assert volei_profile is not None and volei_profile.court_preference == "PUBLIC_ONLY"
+    assert futebol_profile is not None and futebol_profile.court_preference == "PRIVATE_ONLY"
+    assert volei_profile is not None and volei_profile.court_preference == "PRIVATE_ONLY"
 
     state = api.get("/api/v1/matchmaking/queue", headers=bearer(token))
     assert state.status_code == 200
@@ -2069,12 +2087,49 @@ def test_put_selections_ignores_court_preferences_per_pair(
         for item in state.json()["entries"]
     }
     assert effective == {
-        (str(futebol.id), "casual"): "ANY",
-        (str(volei.id), "ranked"): "PUBLIC_ONLY",
+        (str(futebol.id), "casual"): "PRIVATE_ONLY",
+        (str(volei.id), "ranked"): "PRIVATE_ONLY",
     }
 
 
-def test_put_selections_global_court_preference_is_ignored(
+def test_put_selections_item_court_preference_beats_global(
+    api: TestClient, db_session: Session
+) -> None:
+    user_id, token = make_user_with_tokens(db_session)
+    futebol, volei = _seed_two_formats(db_session)
+    give_region(db_session, user_id)
+    give_sport_profile(db_session, user_id, futebol.id, court="ANY")
+    give_sport_profile(db_session, user_id, volei.id, court="ANY")
+
+    response = api.put(
+        "/api/v1/matchmaking/queue",
+        headers=bearer(token),
+        json={
+            "selections": [
+                {
+                    "format_id": str(futebol.id),
+                    "mode": "casual",
+                    "court_preference": "PRIVATE_ONLY",
+                },
+                {"format_id": str(volei.id), "mode": "casual"},
+            ],
+            "court_preference": "PUBLIC_ONLY",
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    by_pair = {(item["format_id"], item["mode"]): item for item in response.json()["entries"]}
+    assert by_pair[(str(futebol.id), "casual")]["court_preference"] == "PRIVATE_ONLY"
+    # Sem item, vale o global.
+    assert by_pair[(str(volei.id), "casual")]["court_preference"] == "PUBLIC_ONLY"
+    db_session.expire_all()
+    futebol_profile = get_sport_profile(db_session, user_id, futebol.id)
+    volei_profile = get_sport_profile(db_session, user_id, volei.id)
+    assert futebol_profile is not None and futebol_profile.court_preference == "PRIVATE_ONLY"
+    assert volei_profile is not None and volei_profile.court_preference == "PUBLIC_ONLY"
+
+
+def test_put_selections_global_court_preference_applies_to_every_pair(
     api: TestClient, db_session: Session
 ) -> None:
     user_id, token = make_user_with_tokens(db_session)
@@ -2097,21 +2152,22 @@ def test_put_selections_global_court_preference_is_ignored(
 
     assert response.status_code == 200, response.text
     by_pair = {(item["format_id"], item["mode"]): item for item in response.json()["entries"]}
-    assert by_pair[(str(futebol.id), "casual")]["court_preference"] == "ANY"
-    assert by_pair[(str(volei.id), "ranked")]["court_preference"] == "PRIVATE_ONLY"
+    assert by_pair[(str(futebol.id), "casual")]["court_preference"] == "PUBLIC_ONLY"
+    assert by_pair[(str(volei.id), "ranked")]["court_preference"] == "PUBLIC_ONLY"
     db_session.expire_all()
-    for format_id, expected in ((futebol.id, "ANY"), (volei.id, "PRIVATE_ONLY")):
+    for format_id in (futebol.id, volei.id):
         profile = get_sport_profile(db_session, user_id, format_id)
-        assert profile is not None and profile.court_preference == expected
+        assert profile is not None and profile.court_preference == "PUBLIC_ONLY"
 
 
-def test_put_invalid_legacy_item_court_preference_is_ignored(
+def test_put_invalid_item_court_preference_is_422_without_writes(
     api: TestClient, db_session: Session
 ) -> None:
     user_id, token = make_user_with_tokens(db_session)
     sport_format = seed_format(db_session)
     give_region(db_session, user_id)
     give_sport_profile(db_session, user_id, sport_format.id, court="ANY")
+    db_session.commit()
 
     response = api.put(
         "/api/v1/matchmaking/queue",
@@ -2127,20 +2183,20 @@ def test_put_invalid_legacy_item_court_preference_is_ignored(
         },
     )
 
-    assert response.status_code == 200
-    assert [item["court_preference"] for item in response.json()["entries"]] == ["ANY"]
+    assert response.status_code == 422
+    assert response.json() == {"detail": {"code": "invalid_court_preference"}}
     db_session.expire_all()
+    assert db_session.scalar(select(QueueEntry).where(QueueEntry.user_id == user_id)) is None
     profile = get_sport_profile(db_session, user_id, sport_format.id)
     assert profile is not None and profile.court_preference == "ANY"
 
 
-def test_put_invalid_global_court_preference_is_ignored(
-    api: TestClient, db_session: Session
-) -> None:
+def test_put_invalid_global_court_preference_is_422(api: TestClient, db_session: Session) -> None:
     user_id, token = make_user_with_tokens(db_session)
     sport_format = seed_format(db_session)
     give_region(db_session, user_id)
     give_sport_profile(db_session, user_id, sport_format.id, court="ANY")
+    db_session.commit()
 
     response = api.put(
         "/api/v1/matchmaking/queue",
@@ -2152,8 +2208,9 @@ def test_put_invalid_global_court_preference_is_ignored(
         },
     )
 
-    assert response.status_code == 200
-    assert [item["court_preference"] for item in response.json()["entries"]] == ["ANY"]
+    assert response.status_code == 422
+    assert response.json() == {"detail": {"code": "invalid_court_preference"}}
     db_session.expire_all()
+    assert db_session.scalar(select(QueueEntry).where(QueueEntry.user_id == user_id)) is None
     profile = get_sport_profile(db_session, user_id, sport_format.id)
     assert profile is not None and profile.court_preference == "ANY"

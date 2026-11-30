@@ -40,15 +40,6 @@ from app.modules.ratings.models import (
 from app.modules.season.models import Season
 from app.modules.season.service import SeasonNotFound, active_season
 
-# MMR inicial da primeira conta ranqueada, conforme o nível do perfil no
-# formato. Sem perfil, usa o default histórico (``DEFAULT_RATING`` = 1500).
-# Só se aplica na criação da conta; conta existente nunca é re-semeada.
-INITIAL_RATING_BY_LEVEL = {
-    "beginner": 1200.0,
-    "intermediate": 1500.0,
-    "advanced": 1800.0,
-}
-
 
 class RatingNotApplicable(Exception):
     """Partida ou lobby não gera rating."""
@@ -583,22 +574,10 @@ class RatingService:
         if account is not None:
             return account
 
-        profile = self._session.scalar(
-            select(UserSportProfile).where(
-                UserSportProfile.user_id == user_id,
-                UserSportProfile.format_id == format_id,
-            )
-        )
-        initial_rating = (
-            INITIAL_RATING_BY_LEVEL.get(profile.level, DEFAULT_RATING)
-            if profile is not None
-            else DEFAULT_RATING
-        )
-
         account = RatingAccount(
             user_id=user_id,
             format_id=format_id,
-            rating=initial_rating,
+            rating=DEFAULT_RATING,
             rating_deviation=DEFAULT_RATING_DEVIATION,
             volatility=DEFAULT_VOLATILITY,
             matches_played=0,

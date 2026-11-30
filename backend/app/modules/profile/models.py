@@ -203,7 +203,7 @@ class UserSportProfile(Base):
         ForeignKey("sport_formats.id", ondelete="CASCADE"), nullable=False, index=True
     )
     level: Mapped[str] = mapped_column(String(20), nullable=False)
-    court_preference: Mapped[str] = mapped_column(String(20), nullable=False)
+    court_preference: Mapped[str] = mapped_column(String(20), nullable=False, default="ANY")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow, server_default=func.now()
     )

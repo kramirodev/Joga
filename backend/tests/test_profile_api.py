@@ -150,7 +150,6 @@ def test_update_profile_and_sports(api: TestClient, db_session: Session) -> None
                 {
                     "format_id": str(futebol.id),
                     "level": "intermediate",
-                    "court_preference": "PUBLIC_ONLY",
                 }
             ]
         },
@@ -158,6 +157,8 @@ def test_update_profile_and_sports(api: TestClient, db_session: Session) -> None
     assert sports.status_code == 200
     assert sports.json()["sports"][0]["sport_slug"] == "futebol"
     assert sports.json()["sports"][0]["level"] == "intermediate"
+    # ``court_preference`` é opcional e ausente grava o padrão ``ANY``.
+    assert sports.json()["sports"][0]["court_preference"] == "ANY"
 
     invalid = api.put(
         "/api/v1/me/sports",
@@ -167,7 +168,6 @@ def test_update_profile_and_sports(api: TestClient, db_session: Session) -> None
                 {
                     "format_id": "00000000-0000-0000-0000-000000000000",
                     "level": "beginner",
-                    "court_preference": "ANY",
                 }
             ]
         },
@@ -176,16 +176,17 @@ def test_update_profile_and_sports(api: TestClient, db_session: Session) -> None
     assert invalid.json() == {"detail": {"code": "invalid_sport_format"}}
 
 
-def test_sport_profile_requires_court_preference(api: TestClient, db_session: Session) -> None:
+def test_sport_profile_court_preference_is_optional(api: TestClient, db_session: Session) -> None:
     futebol, _ = seed_catalog(db_session)
     access = make_user_with_tokens(db_session)
 
-    missing = api.put(
+    defaulted = api.put(
         "/api/v1/me/sports",
         headers=bearer(access),
         json={"sports": [{"format_id": str(futebol.id), "level": "intermediate"}]},
     )
-    assert missing.status_code == 422
+    assert defaulted.status_code == 200
+    assert defaulted.json()["sports"][0]["court_preference"] == "ANY"
 
     invalid = api.put(
         "/api/v1/me/sports",

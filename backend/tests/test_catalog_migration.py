@@ -485,5 +485,3 @@ def test_sport_category_migration_backfills_by_slug_and_reverts(
     )
     command.check(config)
     connection.commit()
-
-
