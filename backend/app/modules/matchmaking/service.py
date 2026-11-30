@@ -26,6 +26,7 @@ from app.modules.matchmaking.policy import (
     RegionPoint,
     balance_teams,
     balance_teams_by_rating,
+    casual_rating_span,
     court_intersection,
     meeting_region,
     select_start,
@@ -36,7 +37,8 @@ from app.modules.profile.models import (
     UserRegion,
     UserSportProfile,
 )
-from app.modules.ratings.models import RatingAccount
+from app.modules.ratings.casual import casual_initial_rating
+from app.modules.ratings.models import CasualRatingAccount, RatingAccount
 from app.modules.ratings.trust import TrustService
 
 MMR_ALGORITHM_VERSION = "mmr_v1"
@@ -521,7 +523,7 @@ class MatchmakingService:
             sport_format = self._session.get(SportFormat, format_id)
             if sport_format is None or not sport_format.active:
                 continue
-            ratings = self._ratings_for_format(format_id) if mode == "ranked" else None
+            ratings = self._ratings_for_mode(format_id, mode)
             formed += self._form_group(
                 sport_format,
                 mode,
@@ -575,6 +577,30 @@ class MatchmakingService:
         )
         return {user_id: rating for user_id, rating in rows}
 
+    def _ratings_for_mode(self, format_id: uuid.UUID, mode: str) -> dict[uuid.UUID, float] | None:
+        """Ratings do modo: MMR ranqueado ou Elo casual; nunca misturados."""
+        if mode == "ranked":
+            return self._ratings_for_format(format_id)
+        if mode == "casual":
+            return self._casual_ratings_for_format(format_id)
+        return None
+
+    def _casual_ratings_for_format(self, format_id: uuid.UUID) -> dict[uuid.UUID, float]:
+        rows = self._session.execute(
+            select(CasualRatingAccount.user_id, CasualRatingAccount.rating).where(
+                CasualRatingAccount.format_id == format_id
+            )
+        )
+        return {user_id: rating for user_id, rating in rows}
+
+    @staticmethod
+    def _casual_rating(entry: QueueEntry, ratings: dict[uuid.UUID, float]) -> float:
+        """Rating casual do jogador; sem conta, cai no nível do perfil."""
+        rating = ratings.get(entry.user_id)
+        if rating is not None:
+            return rating
+        return casual_initial_rating(entry.level)
+
     def _lock_waiting(self, now: datetime) -> list[QueueEntry]:
         statement = (
             select(QueueEntry)
@@ -616,6 +642,25 @@ class MatchmakingService:
                     candidates,
                     key=lambda entry: (
                         abs(ratings.get(entry.user_id, 1500.0) - anchor_rating),
+                        entry.created_at,
+                        str(entry.id),
+                    ),
+                )
+            elif mode == "casual" and ratings is not None:
+                # Faixa larga que alarga com a espera da entrada mais antiga do
+                # grupo; sem limite após 15 minutos (fila enche rápido).
+                anchor_rating = self._casual_rating(base, ratings)
+                span = casual_rating_span(now - ensure_utc(base.created_at))
+                near = [
+                    entry
+                    for entry in candidates
+                    if span is None
+                    or abs(self._casual_rating(entry, ratings) - anchor_rating) <= span
+                ]
+                candidates = sorted(
+                    near,
+                    key=lambda entry: (
+                        abs(self._casual_rating(entry, ratings) - anchor_rating),
                         entry.created_at,
                         str(entry.id),
                     ),

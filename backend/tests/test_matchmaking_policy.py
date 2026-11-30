@@ -1,7 +1,7 @@
 """Testes das políticas puras de matchmaking."""
 
 import uuid
-from datetime import UTC, datetime, time
+from datetime import UTC, datetime, time, timedelta
 
 import pytest
 
@@ -10,6 +10,7 @@ from app.modules.matchmaking.policy import (
     Candidate,
     RegionPoint,
     balance_teams,
+    casual_rating_span,
     court_intersection,
     haversine_km,
     level_value,
@@ -293,3 +294,34 @@ def test_balance_teams_by_rating_respects_max_span() -> None:
 
     with pytest.raises(RatingBalanceError):
         balance_teams_by_rating(ratings, team_size=5, max_span=500)
+
+
+@pytest.mark.parametrize(
+    ("waiting", "span"),
+    [
+        (timedelta(0), 700.0),
+        (timedelta(minutes=4, seconds=59), 700.0),
+        (timedelta(minutes=5), 900.0),
+        (timedelta(minutes=10), 1100.0),
+        (timedelta(minutes=14, seconds=59), 1100.0),
+        (timedelta(minutes=15), None),
+        (timedelta(hours=2), None),
+    ],
+)
+def test_casual_rating_span_widens_with_waiting(waiting: timedelta, span: float | None) -> None:
+    assert casual_rating_span(waiting) == span
+
+
+def test_casual_rating_span_never_shrinks() -> None:
+    spans = [casual_rating_span(timedelta(minutes=minutes)) for minutes in range(0, 20)]
+    numeric = [span for span in spans if span is not None]
+
+    assert numeric == sorted(numeric)
+    assert all(
+        previous is None or current is None or current >= previous
+        for previous, current in zip(spans[:-1], spans[1:], strict=True)
+    )
+
+
+def test_casual_rating_span_negative_wait_clamps_to_base() -> None:
+    assert casual_rating_span(timedelta(minutes=-5)) == 700.0

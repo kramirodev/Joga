@@ -17,6 +17,7 @@ from app.modules.matches.models import Match, MatchParticipant
 from app.modules.matches.service import MatchNotFound, MatchService, transition
 from app.modules.matchmaking.models import Lobby
 from app.modules.profile.models import Sport, SportFormat, UserProfile
+from app.modules.ratings.service import RatingService
 from app.modules.results.models import (
     DECISIONS,
     MAX_EVIDENCE_CHARS,
@@ -323,7 +324,21 @@ class ResultsService:
         match.finalized_at = now
         match.result_version = (match.result_version or 0) + 1
         transition(self._session, match, "FINALIZED", reason=reason)
+        # Rating e temporada compartilham a transação: qualquer falha desfaz a
+        # finalização inteira em vez de deixar MMR/XP pendentes.
+        self._apply_rating(match, now)
         self._award_season_result(match, now)
+
+    def _apply_rating(self, match: Match, moment: datetime) -> None:
+        """Aplica o MMR do modo do lobby na mesma transação da finalização."""
+        lobby = self._session.get(Lobby, match.lobby_id)
+        if lobby is None:
+            return
+        service = RatingService(self._session)
+        if lobby.mode == "ranked":
+            service.apply_match(match.id, now=moment)
+        elif lobby.mode == "casual":
+            service.apply_casual_match(match.id, now=moment)
 
     def _award_season_result(self, match: Match, moment: datetime) -> None:
         """XP de vitória e streak no resultado confirmado (ADR 0043 §3 e §4).
@@ -829,6 +844,7 @@ class ResultsService:
             match.finalized_at = current
             match.result_version = (match.result_version or 0) + 1
             transition(self._session, match, "FINALIZED", reason="human_finalize")
+            self._apply_rating(match, current)
             self._award_season_result(match, current)
         elif decision == "VOID":
             review.status = "RESOLVED"
