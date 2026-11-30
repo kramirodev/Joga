@@ -633,6 +633,8 @@ class BookingService:
         if not (is_local(environment) or is_demo(environment)):
             raise BookingForbidden
         booking = self._lock_booking(booking_id)
+        if booking.closed_lobby_id is not None:
+            raise BookingConflict("closed_lobby_managed_by_lobby")
         # O simulador é ação do próprio jogador: a autorização vem antes de
         # qualquer leitura de estado, para não revelar reserva e status a quem
         # não é participante ativo (mesmo 404 do GET).
@@ -691,6 +693,8 @@ class BookingService:
         if status not in {"PAID", "REFUNDED", "FAILED", "EXPIRED", "PENDING"}:
             raise BookingInvalid
         booking = self._lock_booking(booking_id)
+        if booking.closed_lobby_id is not None:
+            raise BookingConflict("closed_lobby_managed_by_lobby")
         payment = self.session.get(BookingPayment, payment_id)
         if payment is None or payment.booking_id != booking.id:
             raise BookingInvalid
@@ -732,6 +736,8 @@ class BookingService:
         """
 
         booking = self._lock_booking(booking_id)
+        if booking.closed_lobby_id is not None:
+            raise BookingConflict("closed_lobby_managed_by_lobby")
         # A quitação com ingressos é ação do jogador da própria vaga: a
         # autorização vem antes de qualquer leitura de estado, para não revelar
         # reserva e status a quem não é participante ativo (mesmo 404 do GET).
@@ -799,6 +805,146 @@ class BookingService:
         self._confirm_if_all_paid(booking, actor_user_id, now)
         self.session.flush()
         return self._bundle(booking)
+
+    def settle_closed_lobby_share(
+        self,
+        actor_user_id: uuid.UUID,
+        booking_id: uuid.UUID,
+        *,
+        tickets: int,
+        settlement_id: uuid.UUID,
+    ) -> BookingBundle:
+        """Quita a parte do rateio do lobby fechado com tickets.
+
+        O consumo usa ``consume`` para aproveitar passe/grátis/admin antes dos
+        lotes comprados e é idempotente pela reserva/jogador. Como o lobby
+        fechado pode ter menos vagas que a capacidade do formato, a cota em
+        reais da vaga é limitada ao valor dos tickets efetivamente debitados:
+        o lançamento financeiro existe, mas nunca fica negativo.
+        """
+
+        booking = self._lock_booking(booking_id)
+        participant = self._active_participant(booking.id, actor_user_id)
+        if participant is None:
+            raise BookingNotFound
+        if participant.payment_status == "PAID":
+            # Pago por outro caminho: o rateio está inconsistente e não pode
+            # marcar a parte como quitada sem debitar os tickets corretos.
+            raise BookingConflict("participant_already_paid")
+        if booking.status not in {"PAYMENT_PENDING", "SUBSTITUTING"}:
+            raise BookingTransitionError
+        if tickets <= 0:
+            raise BookingInvalid
+
+        non_paid_tickets, non_paid_source = non_paid_tickets_available(self.session, actor_user_id)
+        funding_source = (
+            non_paid_source
+            if non_paid_source is not None and non_paid_tickets >= tickets
+            else "credit"
+        )
+        ticket_value = tickets * TICKET_CALIBRATION_CENTS
+        if (
+            funding_source == "credit"
+            and player_credit_cents(self.session, actor_user_id) < ticket_value
+        ):
+            raise BookingConflict("insufficient_credit")
+        try:
+            consume(
+                self.session,
+                actor_user_id,
+                tickets,
+                # A referência é a reserva para que o cancelamento consiga
+                # devolver os tickets ao lote original (ADR 0039).
+                ref_type="booking",
+                ref_id=booking.id,
+            )
+        except InsufficientTickets as exc:
+            raise BookingConflict("insufficient_tickets") from exc
+
+        now = utcnow()
+        participant.tickets_consumed = tickets
+        participant.settled_with = "tickets"
+        participant.payment_status = "PAID"
+        participant.funding_source = funding_source
+        if funding_source == "credit":
+            participant.contribution_cents = ticket_value
+            participant.space_charge_cents = min(participant.space_charge_cents, ticket_value)
+            participant.fee_charge_cents = ticket_value - participant.space_charge_cents
+        self._cancel_pending_payments(booking, participant)
+        self._event(
+            booking,
+            actor_user_id,
+            "participant.settled_with_tickets",
+            booking.status,
+            booking.status,
+            details={"settlement_id": str(settlement_id), "tickets": tickets},
+        )
+        self._confirm_if_all_paid(booking, actor_user_id, now)
+        self.session.flush()
+        return self._bundle(booking)
+
+    def waive_closed_lobby_share(
+        self,
+        booking_id: uuid.UUID,
+        user_id: uuid.UUID,
+    ) -> None:
+        """Marca a vaga coberta por outro participante como quitada.
+
+        Usado no rateio ``OWNER_100``: quem deve zero não tem consumo nem
+        lançamento financeiro, mas conta como vaga paga para a confirmação da
+        reserva. Nunca rebaixa uma vaga já paga.
+        """
+
+        booking = self._lock_booking(booking_id)
+        participant = self._active_participant(booking.id, user_id)
+        if participant is None or participant.payment_status == "PAID":
+            return
+        participant.payment_status = "PAID"
+        participant.tickets_consumed = 0
+        participant.funding_source = None
+        participant.settled_with = None
+        participant.contribution_cents = 0
+        participant.space_charge_cents = 0
+        participant.fee_charge_cents = 0
+        self._event(booking, None, "participant.waived", booking.status, booking.status)
+        self.session.flush()
+
+    def unseat_closed_lobby_participant(
+        self,
+        booking_id: uuid.UUID,
+        user_id: uuid.UUID,
+        *,
+        now: datetime | None = None,
+    ) -> None:
+        """Remove a vaga ativa do participante expulso, preservando histórico.
+
+        A vaga é desativada (``active = False``), não apagada: eventos,
+        presença e auditoria continuam rastreáveis. A reserva mantém ``seats``
+        porque o preço da quadra não muda com a saída de um jogador.
+        """
+
+        booking = self._lock_booking(booking_id)
+        participant = self._active_participant(booking.id, user_id)
+        if participant is None:
+            return
+        participant.active = False
+        participant.left_at = ensure_utc(now or utcnow())
+        self._event(booking, None, "participant.removed", booking.status, booking.status)
+        self.session.flush()
+
+    def confirm_if_all_paid(
+        self,
+        booking_id: uuid.UUID,
+        *,
+        actor_user_id: uuid.UUID | None = None,
+        now: datetime | None = None,
+    ) -> Booking:
+        """Expõe a transição idempotente que confirma a reserva paga."""
+
+        booking = self._lock_booking(booking_id)
+        self._confirm_if_all_paid(booking, actor_user_id, ensure_utc(now or utcnow()))
+        self.session.flush()
+        return booking
 
     def _award_season_progress(
         self,
@@ -1119,6 +1265,9 @@ class BookingService:
         by_venue: bool = False,
     ) -> BookingBundle:
         booking = self._lock_booking(booking_id)
+        if booking.closed_lobby_id is not None and not by_venue:
+            # O jogador cancela pelo lobby, que também libera a quadra e o rateio.
+            raise BookingConflict("closed_lobby_managed_by_lobby")
         if by_venue:
             self.organizations.require_capability(
                 actor_user_id, booking.organization_id, Capability.BOOKINGS_MANAGE

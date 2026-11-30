@@ -28,10 +28,12 @@ from app.modules.closed_lobbies.models import (
     ClosedLobby,
     ClosedLobbyParticipant,
     ClosedLobbyPoll,
+    ClosedLobbySettlement,
 )
 from app.modules.closed_lobbies.service import (
     AlreadyJoined,
     CannotCancelConfirmed,
+    CannotKickOwner,
     ClosedLobbyError,
     ClosedLobbyService,
     CourtAlreadySelected,
@@ -45,6 +47,7 @@ from app.modules.closed_lobbies.service import (
     InvalidFormat,
     InvalidPollCategory,
     InvalidStartTime,
+    KickTargetNotFound,
     LobbyCancelled,
     LobbyFull,
     LobbyNotFound,
@@ -61,6 +64,10 @@ from app.modules.closed_lobbies.service import (
     PollWindowClosed,
     PollWindowOpen,
     PollWithoutCategory,
+    SettlementBookingConflict,
+    SettlementNotAvailable,
+    SettlementNotFound,
+    SettlementNotPending,
     TicketRuleUnavailable,
     minimum_tickets_for_format,
     ticket_balance,
@@ -263,6 +270,31 @@ class ClosedLobbyCourtView(BaseModel):
     selected_at: datetime | None
     court: CourtCandidateView | None
     booking: CourtBookingView | None
+
+
+class SettlementItemView(BaseModel):
+    """Parte individual do rateio; só campos públicos do jogador."""
+
+    user_id: UUID
+    person: PersonView
+    required_tickets: int
+    paid_tickets: int
+    status: str
+    paid_at: datetime | None
+
+
+class ClosedLobbySettlementView(BaseModel):
+    lobby_id: UUID
+    status: str
+    payment_split: str
+    payment_deadline: datetime | None
+    total_tickets: int
+    paid_tickets: int
+    all_paid: bool
+    booking_status: str | None
+    confirmed: bool
+    viewer: SettlementItemView
+    items: list[SettlementItemView]
 
 
 def _error(status_code: int, code: str, **extra: object) -> HTTPException:
@@ -632,6 +664,58 @@ def _court_view(
     )
 
 
+def _settlement_view(
+    session: Session,
+    lobby: ClosedLobby,
+    rows: list[ClosedLobbySettlement],
+    *,
+    viewer_id: UUID,
+) -> ClosedLobbySettlementView:
+    """Rateio do lobby: o dono vê todos; o participante vê o próprio."""
+
+    people = _people(session, {row.user_id for row in rows})
+    items: list[SettlementItemView] = [
+        SettlementItemView(
+            user_id=row.user_id,
+            person=people[row.user_id],
+            required_tickets=row.required_tickets,
+            paid_tickets=row.paid_tickets,
+            status=row.status,
+            paid_at=ensure_utc(row.paid_at) if row.paid_at else None,
+        )
+        for row in rows
+    ]
+    viewer_item = next(
+        (item for item in items if item.user_id == viewer_id),
+        None,
+    )
+    if viewer_item is None:
+        raise _error(status.HTTP_404_NOT_FOUND, "settlement_not_found")
+    active_rows = [item for item in items if item.status != "KICKED"]
+    booking = session.get(Booking, lobby.booking_id) if lobby.booking_id else None
+    frozen_total = (
+        booking.tickets_per_seat * booking.seats
+        if booking is not None and booking.tickets_per_seat is not None
+        else sum(item.required_tickets for item in active_rows)
+    )
+    paid_tickets = sum(item.paid_tickets for item in active_rows)
+    return ClosedLobbySettlementView(
+        lobby_id=lobby.id,
+        status=lobby.status,
+        payment_split=lobby.payment_split,
+        payment_deadline=(ensure_utc(lobby.payment_deadline) if lobby.payment_deadline else None),
+        total_tickets=frozen_total,
+        paid_tickets=paid_tickets,
+        all_paid=bool(active_rows)
+        and paid_tickets >= frozen_total
+        and all(item.status in {"PAID", "WAIVED"} for item in active_rows),
+        booking_status=booking.status if booking is not None else None,
+        confirmed=lobby.status == "CONFIRMED",
+        viewer=viewer_item,
+        items=items if lobby.owner_id == viewer_id else [viewer_item],
+    )
+
+
 def _raise_known(exc: ClosedLobbyError) -> HTTPException:
     """Mapeia os erros de domínio para o contrato HTTP."""
 
@@ -691,6 +775,22 @@ def _raise_known(exc: ClosedLobbyError) -> HTTPException:
         return _error(status.HTTP_422_UNPROCESSABLE_CONTENT, "court_space_out_of_category")
     if isinstance(exc, InvalidCourtChoice):
         return _error(status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid_court_choice")
+    if isinstance(exc, SettlementNotFound):
+        return _error(status.HTTP_404_NOT_FOUND, "settlement_not_found")
+    if isinstance(exc, SettlementNotPending):
+        return _error(status.HTTP_409_CONFLICT, "settlement_not_pending")
+    if isinstance(exc, SettlementNotAvailable):
+        return _error(status.HTTP_409_CONFLICT, "settlement_not_available")
+    if isinstance(exc, CannotKickOwner):
+        return _error(status.HTTP_409_CONFLICT, "cannot_kick_owner")
+    if isinstance(exc, KickTargetNotFound):
+        return _error(status.HTTP_404_NOT_FOUND, "participant_not_found")
+    if isinstance(exc, SettlementBookingConflict):
+        return _error(
+            status.HTTP_409_CONFLICT,
+            "settlement_booking_conflict",
+            reason=exc.code,
+        )
     if isinstance(exc, TicketRuleUnavailable):
         return _error(status.HTTP_409_CONFLICT, "tickets_rule_unavailable")
     if isinstance(exc, InsufficientTickets):
@@ -1000,3 +1100,61 @@ def get_closed_lobby_court(
         booking,
         participant_count=max(service.participant_count(lobby_id), 1),
     )
+
+
+@router.get("/{lobby_id}/settlement", response_model=ClosedLobbySettlementView)
+def get_closed_lobby_settlement(
+    lobby_id: UUID,
+    current: Annotated[AuthenticatedSession, Depends(get_current_session)],
+    session: Annotated[Session, Depends(get_session)],
+    service: Annotated[ClosedLobbyService, Depends(_service)],
+) -> ClosedLobbySettlementView:
+    """Rateio da quadra: o dono vê todos; o participante vê apenas o próprio."""
+
+    try:
+        lobby, rows = service.settlement_state(lobby_id, current.user_id)
+    except ClosedLobbyError as exc:
+        raise _raise_known(exc) from None
+    return _settlement_view(session, lobby, rows, viewer_id=current.user_id)
+
+
+@router.post("/{lobby_id}/settle", response_model=ClosedLobbySettlementView)
+def settle_closed_lobby_share(
+    lobby_id: UUID,
+    current: Annotated[AuthenticatedSession, Depends(get_current_session)],
+    session: Annotated[Session, Depends(get_session)],
+    service: Annotated[ClosedLobbyService, Depends(_service)],
+) -> ClosedLobbySettlementView:
+    """Participante quita a própria parte em tickets; idempotente se já paga."""
+
+    try:
+        service.settle(lobby_id, current.user_id)
+        session.commit()
+    except ClosedLobbyError as exc:
+        session.rollback()
+        raise _raise_known(exc) from None
+    lobby, rows = service.settlement_state(lobby_id, current.user_id)
+    return _settlement_view(session, lobby, rows, viewer_id=current.user_id)
+
+
+@router.post(
+    "/{lobby_id}/participants/{user_id}/kick",
+    response_model=ClosedLobbySettlementView,
+)
+def kick_closed_lobby_participant(
+    lobby_id: UUID,
+    user_id: UUID,
+    current: Annotated[AuthenticatedSession, Depends(get_current_session)],
+    session: Annotated[Session, Depends(get_session)],
+    service: Annotated[ClosedLobbyService, Depends(_service)],
+) -> ClosedLobbySettlementView:
+    """Dono remove quem não pagou, redistribui o total e libera a vaga."""
+
+    try:
+        service.kick_participant(lobby_id, current.user_id, user_id)
+        session.commit()
+    except ClosedLobbyError as exc:
+        session.rollback()
+        raise _raise_known(exc) from None
+    lobby, rows = service.settlement_state(lobby_id, current.user_id)
+    return _settlement_view(session, lobby, rows, viewer_id=current.user_id)

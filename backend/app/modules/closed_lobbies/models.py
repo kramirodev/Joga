@@ -54,6 +54,11 @@ POLL_WHO_DECIDES = ("SYSTEM", "USERS")
 # Fase 2B1: resultado da enquete aplicado e quadra concreta escolhida.
 COURT_CHOOSERS = ("SYSTEM", "USERS")
 
+# Fase 2B2: rateio em tickets depois da reserva da quadra privada. O prazo é
+# curto e controlado pelo servidor; não existe cobrança em dinheiro neste fluxo.
+SETTLEMENT_PAYMENT_WINDOW_MINUTES = 30
+SETTLEMENT_STATUSES = ("PENDING", "PAID", "KICKED", "WAIVED")
+
 
 class ClosedLobby(Base):
     """Lobby fechado criado e cancelado pelo dono, sem rating e sem fila."""
@@ -149,6 +154,60 @@ class ClosedLobby(Base):
     booking_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
     court_selected_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
+    )
+    # Fase 2B2: prazo do rateio em tickets, fixado na escolha da quadra privada.
+    payment_deadline: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+
+class ClosedLobbySettlement(Base):
+    """Parte de cada participante no rateio da quadra privada (Fase 2B2).
+
+    O total de tickets é congelado na escolha da quadra
+    (``booking.tickets_per_seat * booking.seats``) e dividido conforme
+    ``closed_lobbies.payment_split``. ``paid_tickets`` nunca passa de
+    ``required_tickets``; o débito usa o saldo autoritativo de tickets do
+    servidor e é idempotente pela chave do próprio settlement.
+    """
+
+    __tablename__ = "closed_lobby_settlements"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('PENDING', 'PAID', 'KICKED', 'WAIVED')",
+            name="status_valid",
+        ),
+        CheckConstraint("required_tickets >= 0", name="required_non_negative"),
+        CheckConstraint("paid_tickets >= 0", name="paid_non_negative"),
+        CheckConstraint(
+            "paid_tickets <= required_tickets",
+            name="paid_within_required",
+        ),
+        UniqueConstraint("lobby_id", "user_id", name="uq_closed_lobby_settlements_user"),
+        Index("ix_closed_lobby_settlements_lobby_status", "lobby_id", "status"),
+        Index("ix_closed_lobby_settlements_user", "user_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    lobby_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("closed_lobbies.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    required_tickets: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    paid_tickets: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    status: Mapped[str] = mapped_column(String(10), nullable=False, default="PENDING")
+    paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utcnow,
+        onupdate=utcnow,
+        server_default=func.now(),
     )
 
 

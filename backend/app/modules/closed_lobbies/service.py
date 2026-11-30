@@ -60,14 +60,17 @@ from app.modules.closed_lobbies.models import (
     MIN_CLOSED_LOBBY_PLAYERS,
     POLL_DURATION_MINUTES,
     PUBLIC_CATEGORY,
+    SETTLEMENT_PAYMENT_WINDOW_MINUTES,
     ClosedLobby,
     ClosedLobbyParticipant,
     ClosedLobbyPoll,
     ClosedLobbyPollEligible,
     ClosedLobbyPollOption,
     ClosedLobbyPollVote,
+    ClosedLobbySettlement,
 )
 from app.modules.identity.clock import ensure_utc, utcnow
+from app.modules.notifications.service import NotificationService
 from app.modules.organizations.models import Organization, OrganizationVenue
 from app.modules.pricing.service import (
     BandTicketsNotConfigured,
@@ -211,6 +214,87 @@ class CourtSpaceOutOfCategory(ClosedLobbyError):
 
 class InvalidCourtChoice(ClosedLobbyError):
     """O cliente enviou (ou omitiu) ``space_id`` fora do modo vencedor."""
+
+
+class SettlementNotFound(ClosedLobbyError):
+    """A quadra privada ainda não gerou rateio para este jogador."""
+
+
+class SettlementNotPending(ClosedLobbyError):
+    """O rateio não está pendente: já foi pago, cancelado ou removido."""
+
+
+class SettlementNotAvailable(ClosedLobbyError):
+    """O lobby não está na etapa de pagamento da quadra."""
+
+
+class CannotKickOwner(ClosedLobbyError):
+    """O criador não pode ser removido do próprio lobby."""
+
+
+class KickTargetNotFound(ClosedLobbyError):
+    """O alvo do kick não é participante ativo do lobby."""
+
+
+class SettlementBookingConflict(ClosedLobbyError):
+    """A reserva recusou a quitação depois da conferência do rateio."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+def split_settlement_tickets(
+    total_tickets: int,
+    payment_split: str,
+    owner_id: uuid.UUID,
+    user_ids: list[uuid.UUID],
+) -> dict[uuid.UUID, int]:
+    """Divide o total de tickets da quadra conforme o modo de pagamento.
+
+    ``OWNER_100``: o criador paga tudo e os demais ficam com zero.
+    ``OWNER_50``: o criador paga ``ceil(total/2)``; a outra metade é dividida
+    entre os demais e a sobra da divisão fica com eles (o criador nunca fica
+    abaixo dos 50%). Sem demais, o criador paga tudo.
+    ``ALL``: divisão igual entre todos e a sobra vai para o criador.
+
+    A soma dos valores é sempre o total informado. A ordem dos participantes é
+    preservada na distribuição da sobra para manter o resultado determinístico.
+    """
+
+    ordered = list(dict.fromkeys(user_ids))
+    if owner_id not in ordered:
+        ordered.insert(0, owner_id)
+    shares = {user_id: 0 for user_id in ordered}
+    total = max(0, total_tickets)
+    if total == 0:
+        return shares
+
+    if payment_split == "OWNER_100":
+        shares[owner_id] = total
+        return shares
+
+    if payment_split == "OWNER_50":
+        owner_share = (total + 1) // 2
+        others = [user_id for user_id in ordered if user_id != owner_id]
+        if not others:
+            shares[owner_id] = total
+            return shares
+        shares[owner_id] = owner_share
+        rest = total - owner_share
+        base, remainder = divmod(rest, len(others))
+        for user_id in others:
+            shares[user_id] = base
+        for user_id in others[:remainder]:
+            shares[user_id] += 1
+        return shares
+
+    # ALL (validado pelo contrato e pelo banco; qualquer outro valor cai aqui).
+    base, remainder = divmod(total, len(ordered))
+    for user_id in ordered:
+        shares[user_id] = base
+    shares[owner_id] += remainder
+    return shares
 
 
 def minimum_tickets_for_format(session: Session, team_size: int) -> int:
@@ -1064,6 +1148,7 @@ class ClosedLobbyService:
                 raise CourtSpaceUnavailable from None
             lobby.booking_id = bundle.booking.id
             lobby.status = "COURT_PENDING"
+            self._initialize_settlements(lobby, bundle.booking, participants, moment)
 
         self.session.flush()
         return lobby
@@ -1080,3 +1165,369 @@ class ClosedLobbyService:
         poll = self.latest_poll(lobby.id)
         booking = self.session.get(Booking, lobby.booking_id) if lobby.booking_id else None
         return lobby, poll, booking
+
+    # ------------------------------------------------------------------
+    # Rateio em tickets e kick (ADR 0081 §2.6, Fase 2B2)
+    # ------------------------------------------------------------------
+
+    def settlements(self, lobby_id: uuid.UUID) -> list[ClosedLobbySettlement]:
+        """Rateio inteiro do lobby, em ordem estável, para uso do dono."""
+
+        return list(
+            self.session.scalars(
+                select(ClosedLobbySettlement)
+                .where(ClosedLobbySettlement.lobby_id == lobby_id)
+                .order_by(
+                    ClosedLobbySettlement.created_at.asc(),
+                    ClosedLobbySettlement.user_id.asc(),
+                )
+            ).all()
+        )
+
+    def _settlement_row(
+        self,
+        lobby_id: uuid.UUID,
+        user_id: uuid.UUID,
+        *,
+        lock: bool = False,
+    ) -> ClosedLobbySettlement | None:
+        statement = select(ClosedLobbySettlement).where(
+            ClosedLobbySettlement.lobby_id == lobby_id,
+            ClosedLobbySettlement.user_id == user_id,
+        )
+        if lock:
+            statement = statement.with_for_update()
+        return self.session.scalars(statement).first()
+
+    def settlement_state(
+        self,
+        lobby_id: uuid.UUID,
+        user_id: uuid.UUID,
+    ) -> tuple[ClosedLobby, list[ClosedLobbySettlement]]:
+        """Rateio visível a participantes; o filtro do dono fica na rota."""
+
+        self._require_member(lobby_id, user_id)
+        lobby = self.get(lobby_id)
+        rows = self.settlements(lobby.id)
+        if not rows:
+            raise SettlementNotFound
+        return lobby, rows
+
+    def _initialize_settlements(
+        self,
+        lobby: ClosedLobby,
+        booking: Booking,
+        participants: list[ClosedLobbyParticipant],
+        moment: datetime,
+    ) -> None:
+        """Congela o total da quadra e cria a parte de cada participante."""
+
+        total = (booking.tickets_per_seat or 0) * booking.seats
+        shares = split_settlement_tickets(
+            total,
+            lobby.payment_split,
+            lobby.owner_id,
+            [item.user_id for item in participants],
+        )
+        lobby.payment_deadline = moment + timedelta(minutes=SETTLEMENT_PAYMENT_WINDOW_MINUTES)
+        notifications = NotificationService(self.session)
+        for participant in participants:
+            required = shares[participant.user_id]
+            status = "WAIVED" if required <= 0 else "PENDING"
+            self.session.add(
+                ClosedLobbySettlement(
+                    lobby_id=lobby.id,
+                    user_id=participant.user_id,
+                    required_tickets=required,
+                    paid_tickets=0,
+                    status=status,
+                )
+            )
+            if status == "WAIVED":
+                continue
+            _notification, _created = notifications.create(
+                user_id=participant.user_id,
+                kind="closed_lobby_payment_required",
+                title="Pagamento da quadra",
+                body=(
+                    f"Sua parte na quadra é de {required} ticket(s). "
+                    f"Prazo: {lobby.payment_deadline.isoformat()}."
+                ),
+                idempotency_key=(f"closed_lobby_payment_required:{lobby.id}:{participant.user_id}"),
+                data={
+                    "lobby_id": str(lobby.id),
+                    "required_tickets": required,
+                    "payment_deadline": lobby.payment_deadline.isoformat(),
+                    "payment_split": lobby.payment_split,
+                },
+                now=moment,
+            )
+        self.session.flush()
+        if not any(shares.values()):
+            # Defensivo: quadra privada sem tickets não deveria existir, mas a
+            # reserva não pode ficar presa em PAYMENT_PENDING.
+            self._confirm_lobby_if_booking_confirmed(lobby, moment)
+
+    def settle(
+        self,
+        lobby_id: uuid.UUID,
+        user_id: uuid.UUID,
+        *,
+        now: datetime | None = None,
+    ) -> ClosedLobby:
+        """Participante paga a própria parte com tickets, uma única vez.
+
+        O saldo é lido e debitado no servidor; sem saldo suficiente a operação
+        falha com ``required``/``available``/``missing`` e nada é consumido.
+        Repetir depois de ``PAID`` devolve o estado sem novo débito. Quando
+        todas as partes estão quitadas, a reserva confirma pela transição
+        existente e o lobby passa a ``CONFIRMED``.
+        """
+
+        moment = ensure_utc(now or utcnow())
+        lobby = self._lock(lobby_id)
+        if lobby.status == "CANCELLED":
+            raise LobbyCancelled
+        self._require_member(lobby_id, user_id)
+        if lobby.booking_id is None:
+            raise SettlementNotFound
+        settlement = self._settlement_row(lobby_id, user_id, lock=True)
+        if settlement is None:
+            raise SettlementNotFound
+        if settlement.status in {"PAID", "WAIVED"}:
+            return lobby
+        if settlement.status == "KICKED":
+            raise SettlementNotPending
+        if lobby.status != "COURT_PENDING":
+            raise SettlementNotAvailable
+
+        required = settlement.required_tickets
+        if required <= 0:
+            settlement.status = "WAIVED"
+            BookingService(self.session).waive_closed_lobby_share(lobby.booking_id, user_id)
+            self.session.flush()
+            return lobby
+
+        available = ticket_balance(self.session, user_id, now=moment)
+        if available < required:
+            raise InsufficientTickets(required=required, available=available)
+
+        try:
+            BookingService(self.session).settle_closed_lobby_share(
+                user_id,
+                lobby.booking_id,
+                tickets=required,
+                settlement_id=settlement.id,
+            )
+        except BookingConflict as exc:
+            fresh = ticket_balance(self.session, user_id, now=moment)
+            if exc.code == "insufficient_tickets":
+                raise InsufficientTickets(required=required, available=fresh) from None
+            raise SettlementBookingConflict(exc.code) from None
+        except BookingError:
+            raise SettlementNotAvailable from None
+        settlement.paid_tickets = required
+        settlement.status = "PAID"
+        settlement.paid_at = moment
+        self.session.flush()
+        self._confirm_lobby_if_booking_confirmed(lobby, moment)
+        return lobby
+
+    def _confirm_lobby_if_booking_confirmed(
+        self,
+        lobby: ClosedLobby,
+        moment: datetime,
+    ) -> bool:
+        """Sincroniza o lobby com a confirmação da reserva, sem forçar estado."""
+
+        if lobby.booking_id is None:
+            return False
+        # Uma redistribuição sem parte pendente para absorver a sobra deixa o
+        # total descoberto. Nesse caso a reserva não pode confirmar: o lobby
+        # permanece COURT_PENDING e o contrato mostra total pago menor.
+        total = self._frozen_ticket_total(lobby)
+        covered = sum(
+            row.required_tickets for row in self.settlements(lobby.id) if row.status != "KICKED"
+        )
+        if covered < total:
+            return False
+        bookings = BookingService(self.session)
+        for row in self.settlements(lobby.id):
+            if row.status == "WAIVED":
+                bookings.waive_closed_lobby_share(lobby.booking_id, row.user_id)
+        booking = bookings.confirm_if_all_paid(
+            lobby.booking_id,
+            now=moment,
+        )
+        if booking.status == "CONFIRMED":
+            lobby.status = "CONFIRMED"
+            return True
+        return False
+
+    def _frozen_ticket_total(self, lobby: ClosedLobby) -> int:
+        """Total de tickets congelado na reserva da quadra privada."""
+
+        if lobby.booking_id is None:
+            return 0
+        booking = self.session.get(Booking, lobby.booking_id)
+        if booking is None or booking.tickets_per_seat is None:
+            return 0
+        return booking.tickets_per_seat * booking.seats
+
+    def kick_participant(
+        self,
+        lobby_id: uuid.UUID,
+        actor_user_id: uuid.UUID,
+        target_user_id: uuid.UUID,
+        *,
+        now: datetime | None = None,
+    ) -> ClosedLobby:
+        """Dono remove quem não pagou e redivide o total entre os ativos.
+
+        Só um rateio ``PENDING`` pode ser expulso; quem já pagou não é alvo.
+        A vaga é desativada na reserva e o total de tickets continua o mesmo da
+        quadra. As partes já pagas são preservadas e o restante é redistribuído
+        entre as partes ainda pendentes. Menos de dois jogadores cancela o
+        lobby e a reserva, devolvendo os tickets já consumidos.
+        """
+
+        moment = ensure_utc(now or utcnow())
+        lobby = self._lock(lobby_id)
+        if lobby.owner_id != actor_user_id:
+            raise NotOwner
+        if lobby.status == "CANCELLED":
+            raise LobbyCancelled
+        if lobby.status != "COURT_PENDING":
+            raise SettlementNotAvailable
+        if target_user_id == lobby.owner_id:
+            raise CannotKickOwner
+        settlement = self._settlement_row(lobby_id, target_user_id, lock=True)
+        if settlement is None:
+            raise KickTargetNotFound
+        if settlement.status != "PENDING":
+            raise SettlementNotPending
+
+        participant = self.session.scalars(
+            select(ClosedLobbyParticipant).where(
+                ClosedLobbyParticipant.lobby_id == lobby_id,
+                ClosedLobbyParticipant.user_id == target_user_id,
+            )
+        ).first()
+        if participant is None:
+            raise KickTargetNotFound
+
+        total = sum(
+            row.required_tickets for row in self.settlements(lobby_id) if row.status != "KICKED"
+        )
+        self.session.delete(participant)
+        settlement.status = "KICKED"
+        settlement.updated_at = moment
+        if lobby.booking_id is not None:
+            BookingService(self.session).unseat_closed_lobby_participant(
+                lobby.booking_id,
+                target_user_id,
+                now=moment,
+            )
+        self.session.flush()
+
+        remaining = self.participants(lobby_id)
+        if len(remaining) < MIN_CLOSED_LOBBY_PLAYERS:
+            lobby.status = "CANCELLED"
+            lobby.cancelled_at = moment
+            if lobby.booking_id is not None:
+                BookingService(self.session).cancel_by_system(
+                    lobby.booking_id,
+                    reason="closed_lobby_not_enough_players",
+                    now=moment,
+                )
+            self.session.flush()
+            return lobby
+
+        self._redistribute_settlements(lobby, total, moment)
+        self.session.flush()
+        self._confirm_lobby_if_booking_confirmed(lobby, moment)
+        self.session.flush()
+        return lobby
+
+    def _redistribute_settlements(
+        self,
+        lobby: ClosedLobby,
+        total_tickets: int,
+        moment: datetime,
+    ) -> None:
+        """Redivide o total entre os ativos sem cobrar duas vezes quem pagou.
+
+        As partes já quitadas são preservadas; a sobra é distribuída entre as
+        partes ainda ``PENDING``. Quando não resta nenhuma parte pendente para
+        absorver a sobra, o valor continua com o criador se ele ainda estiver
+        pendente. Reabrir quem pagou exigiria cobrança parcial e fica fora do
+        escopo desta fase (ADR 0081 §6, pendência 2).
+        """
+
+        active_ids = {item.user_id for item in self.participants(lobby.id)}
+        rows = [row for row in self.settlements(lobby.id) if row.user_id in active_ids]
+        pending = [row for row in rows if row.status == "PENDING"]
+        if not rows or not pending:
+            return
+
+        if lobby.payment_split == "OWNER_100":
+            owner_row = next((row for row in rows if row.user_id == lobby.owner_id), None)
+            if owner_row is not None and owner_row.status == "PENDING":
+                owner_row.required_tickets = total_tickets
+            for row in pending:
+                if row.user_id != lobby.owner_id:
+                    row.required_tickets = 0
+        elif lobby.payment_split == "OWNER_50":
+            owner_row = next(
+                (row for row in rows if row.user_id == lobby.owner_id),
+                None,
+            )
+            if owner_row is not None and owner_row.status == "PENDING":
+                owner_share = (total_tickets + 1) // 2
+                owner_row.required_tickets = owner_share
+            elif owner_row is not None:
+                owner_share = owner_row.paid_tickets
+            else:
+                owner_share = (total_tickets + 1) // 2
+            others = [row for row in rows if row.user_id != lobby.owner_id]
+            others_paid = sum(
+                row.paid_tickets for row in others if row.status in {"PAID", "WAIVED"}
+            )
+            others_pending = [row for row in others if row.status == "PENDING"]
+            rest = max(0, total_tickets - owner_share - others_paid)
+            self._spread_required(rest, others_pending, lobby.owner_id)
+            if rest > 0 and not others_pending and owner_row is not None:
+                if owner_row.status == "PENDING":
+                    owner_row.required_tickets += rest
+        else:
+            locked = sum(row.paid_tickets for row in rows if row.status in {"PAID", "WAIVED"})
+            remaining = max(0, total_tickets - locked)
+            self._spread_required(remaining, pending, lobby.owner_id)
+            if remaining > 0 and not pending:
+                owner_row = next(
+                    (row for row in rows if row.user_id == lobby.owner_id),
+                    None,
+                )
+                if owner_row is not None and owner_row.status == "PENDING":
+                    owner_row.required_tickets += remaining
+
+        for row in pending:
+            row.updated_at = moment
+            if row.required_tickets <= 0:
+                row.status = "WAIVED"
+
+    @staticmethod
+    def _spread_required(
+        total: int,
+        rows: list[ClosedLobbySettlement],
+        owner_id: uuid.UUID,
+    ) -> None:
+        """Distribui ``total`` igualmente; a sobra vai para o criador."""
+
+        if not rows:
+            return
+        base, remainder = divmod(max(0, total), len(rows))
+        for row in rows:
+            row.required_tickets = base
+        target = next((row for row in rows if row.user_id == owner_id), rows[0])
+        target.required_tickets += remainder
