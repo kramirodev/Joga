@@ -132,5 +132,3 @@ def test_avatar_migration_upgrade_downgrade_and_check(
     assert _columns(connection)
     command.check(config)
     connection.commit()
-
-
