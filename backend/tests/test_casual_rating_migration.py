@@ -137,3 +137,4 @@ def test_upgrade_adds_casual_table_and_downgrade_is_reversible(
     assert _table_exists(connection)
     command.check(config)
     connection.commit()
+
