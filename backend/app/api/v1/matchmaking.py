@@ -6,14 +6,22 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.v1.auth import get_current_session
+from app.api.v1.closed_lobbies import ClosedLobbySummaryView, lobby_summaries
 from app.core.config import Settings, get_settings
 from app.infrastructure.database.dependency import get_session
+from app.modules.closed_lobbies.models import (
+    ClosedLobby,
+    ClosedLobbyJoinRequest,
+    ClosedLobbyParticipant,
+)
+from app.modules.closed_lobbies.service import ClosedLobbyService, ticket_balance
 from app.modules.identity.sessions import AuthenticatedSession
 from app.modules.matchmaking.models import Lobby, QueueEntry
 from app.modules.matchmaking.service import (
@@ -94,6 +102,17 @@ class LobbySummary(BaseModel):
     duration_minutes: int
 
 
+class ClosedLobbyQueueSummary(BaseModel):
+    id: UUID
+    format_id: UUID
+    court_type: str
+    queue_join_mode: str
+    status: str
+    scheduled_start_at: datetime
+    scheduled_end_at: datetime
+    duration_minutes: int
+
+
 class QueueEntryResponse(BaseModel):
     id: UUID
     format_id: UUID
@@ -105,6 +124,14 @@ class QueueEntryResponse(BaseModel):
     created_at: datetime
     expires_at: datetime
     lobby: LobbySummary | None
+    closed_lobby: ClosedLobbyQueueSummary | None = None
+
+
+class LobbySuggestionView(ClosedLobbySummaryView):
+    is_member: bool
+    has_pending_request: bool
+    can_auto_join: bool
+    can_request_join: bool
 
 
 class QueueStateResponse(BaseModel):
@@ -139,6 +166,9 @@ def _error(status_code: int, code: str) -> HTTPException:
 
 def _entry_response(session: Session, entry: QueueEntry) -> QueueEntryResponse:
     lobby = session.get(Lobby, entry.lobby_id) if entry.lobby_id else None
+    closed_lobby = (
+        session.get(ClosedLobby, entry.closed_lobby_id) if entry.closed_lobby_id else None
+    )
     return QueueEntryResponse(
         id=entry.id,
         format_id=entry.format_id,
@@ -161,7 +191,92 @@ def _entry_response(session: Session, entry: QueueEntry) -> QueueEntryResponse:
             if lobby is not None
             else None
         ),
+        closed_lobby=(
+            ClosedLobbyQueueSummary(
+                id=closed_lobby.id,
+                format_id=closed_lobby.format_id,
+                court_type=closed_lobby.court_type,
+                queue_join_mode=closed_lobby.queue_join_mode,
+                status=closed_lobby.status,
+                scheduled_start_at=closed_lobby.scheduled_start_at,
+                scheduled_end_at=closed_lobby.scheduled_end_at,
+                duration_minutes=closed_lobby.duration_minutes,
+            )
+            if closed_lobby is not None
+            else None
+        ),
     )
+
+
+@router.get("/lobby-suggestions", response_model=list[LobbySuggestionView])
+def lobby_suggestions(
+    current: Annotated[AuthenticatedSession, Depends(get_current_session)],
+    session: Annotated[Session, Depends(get_session)],
+    format_id: Annotated[UUID | None, Query()] = None,
+    mode: Annotated[Mode, Query()] = "casual",
+    starts_after: Annotated[datetime | None, Query()] = None,
+    starts_before: Annotated[datetime | None, Query()] = None,
+    limit: Annotated[int, Query(ge=1, le=50)] = 20,
+) -> list[LobbySuggestionView]:
+    """Lobbies fechados abertos à fila casual, do formato e da janela pedidos.
+
+    Só ``AUTO`` e ``APPROVAL`` aparecem. ``AUTO`` pode encaixar direto;
+    ``APPROVAL`` apenas sinaliza que o jogador pode pedir entrada. Ranqueada
+    devolve lista vazia: lobby fechado nunca participa de ranqueada.
+    """
+
+    if mode != "casual":
+        return []
+    lobbies = ClosedLobbyService(session).suggestions(
+        format_id=format_id,
+        starts_after=starts_after,
+        starts_before=starts_before,
+        limit=limit,
+    )
+    if not lobbies:
+        return []
+    summaries = lobby_summaries(session, lobbies)
+    lobby_ids = [lobby.id for lobby in lobbies]
+    member_ids = set(
+        session.scalars(
+            select(ClosedLobbyParticipant.lobby_id).where(
+                ClosedLobbyParticipant.lobby_id.in_(lobby_ids),
+                ClosedLobbyParticipant.user_id == current.user_id,
+            )
+        ).all()
+    )
+    pending_ids = set(
+        session.scalars(
+            select(ClosedLobbyJoinRequest.lobby_id).where(
+                ClosedLobbyJoinRequest.lobby_id.in_(lobby_ids),
+                ClosedLobbyJoinRequest.user_id == current.user_id,
+                ClosedLobbyJoinRequest.status == "PENDING",
+            )
+        ).all()
+    )
+    balance = ticket_balance(session, current.user_id)
+    items: list[LobbySuggestionView] = []
+    for summary in summaries:
+        is_member = summary.id in member_ids
+        pending = summary.id in pending_ids
+        affordable = (
+            summary.court_type == "PUBLIC"
+            or summary.tickets_required_min is None
+            or balance >= summary.tickets_required_min
+        )
+        can_join = affordable and not is_member and summary.spots_left > 0
+        items.append(
+            LobbySuggestionView(
+                **summary.model_dump(),
+                is_member=is_member,
+                has_pending_request=pending,
+                can_auto_join=can_join and summary.queue_join_mode == "AUTO",
+                can_request_join=(
+                    can_join and not pending and summary.queue_join_mode == "APPROVAL"
+                ),
+            )
+        )
+    return items
 
 
 @router.post("/queue", response_model=QueueEntryResponse, status_code=status.HTTP_201_CREATED)
