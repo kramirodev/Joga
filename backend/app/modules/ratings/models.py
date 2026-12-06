@@ -69,6 +69,41 @@ class RatingAccount(Base):
     )
 
 
+class CasualRatingAccount(Base):
+    """MMR casual interno por usuário e formato; nunca exposto publicamente.
+
+    Separado de ``rating_accounts``: não alimenta divisão, temporada, ranking ou
+    ``GET /ratings/me``. É criado na primeira partida casual com o rating inicial
+    do nível do perfil e só serve ao pareamento recreativo.
+    """
+
+    __tablename__ = "casual_rating_accounts"
+    __table_args__ = (
+        CheckConstraint("matches_played >= 0", name="casual_matches_played_non_negative"),
+        Index("ix_casual_rating_account_format_rating", "format_id", "rating"),
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    format_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("sport_formats.id", ondelete="CASCADE"), primary_key=True
+    )
+    rating: Mapped[float] = mapped_column(Float, nullable=False, default=1500.0)
+    matches_played: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # Última partida casual aplicada. Torna a reexecução do resultado um no-op.
+    last_match_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("matches.id", ondelete="SET NULL"), nullable=True
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utcnow,
+        onupdate=utcnow,
+        server_default=func.now(),
+    )
+
+
 class RatingEvent(Base):
     """Evento append-only de aplicação de MMR."""
 

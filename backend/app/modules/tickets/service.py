@@ -21,6 +21,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
+from app.modules.finance.events import record_event
 from app.modules.identity.clock import ensure_utc, utcnow
 from app.modules.identity.models import User
 from app.modules.ledger.accounts import player_credit_code
@@ -36,10 +37,10 @@ from app.modules.tickets.models import (
 
 SOURCE_PRIORITY = {
     "pass": 0,
-    "free_level": 1,
-    "admin": 2,
-    "purchase": 3,
-    "refund": 4,
+    "purchase": 1,
+    "refund": 1,
+    "free_level": 2,
+    "admin": 3,
 }
 GRANT_SOURCES = frozenset({"purchase", "pass", "free_level", "admin", "refund"})
 PAID_SOURCES = frozenset({"purchase", "refund"})
@@ -60,7 +61,11 @@ class TicketConflict(TicketError):
 
 
 class PackNotFound(TicketError):
-    """Pacote inexistente ou inativo."""
+    """Pacote inexistente."""
+
+
+class TicketSalesDiscontinued(TicketError):
+    """Compra avulsa descontinuada pela ADR 0070; legado permanece válido."""
 
 
 class PurchaseNotFound(TicketError):
@@ -108,11 +113,11 @@ def list_packs(session: Session) -> Sequence[TicketPack]:
 
 
 def get_pack(session: Session, code: str) -> TicketPack:
-    pack = session.scalars(
-        select(TicketPack).where(TicketPack.code == code, TicketPack.active.is_(True))
-    ).first()
+    pack = session.scalars(select(TicketPack).where(TicketPack.code == code)).first()
     if pack is None:
         raise PackNotFound
+    if not pack.active:
+        raise TicketSalesDiscontinued
     return pack
 
 
@@ -397,16 +402,26 @@ def current_period(now: datetime) -> str:
 
 
 def _usable_lot_condition(now: datetime) -> ColumnElement[bool]:
-    """Condição de lote utilizável (ADR 0049 §9.1).
+    """Condição de lote utilizável (ADR 0070 §4).
 
-    - passe: só a competência corrente;
+    - passe novo: enquanto o ciclo não termina (`expires_at`);
+    - passe legado: competência civil (`period`);
     - comprado/devolução: nunca expira;
     - nível/admin: expira apenas se houver `expires_at`.
     """
 
     period = current_period(now)
     return or_(
-        and_(TicketLot.source == "pass", TicketLot.period == period),
+        and_(
+            TicketLot.source == "pass",
+            TicketLot.expires_at.is_not(None),
+            TicketLot.expires_at > now,
+        ),
+        and_(
+            TicketLot.source == "pass",
+            TicketLot.expires_at.is_(None),
+            TicketLot.period == period,
+        ),
         and_(
             TicketLot.source.in_(("purchase", "refund")),
             TicketLot.expires_at.is_(None),
@@ -420,6 +435,8 @@ def _usable_lot_condition(now: datetime) -> ColumnElement[bool]:
 
 def _lot_is_usable(lot: TicketLot, now: datetime) -> bool:
     if lot.source == "pass":
+        if lot.expires_at is not None:
+            return ensure_utc(lot.expires_at) > now
         return lot.period == current_period(now)
     if lot.source in {"purchase", "refund"}:
         return True
@@ -518,19 +535,35 @@ def apply_entry(
         )
         session.add(ledger)
         session.flush()
-        session.add(
-            TicketLot(
-                user_id=user_id,
-                source=source,
-                original_amount=amount,
-                remaining=amount,
-                unit_price_cents=(unit_price_cents if source in PAID_SOURCES else None),
-                period=period,
-                expires_at=expires_at,
-                ref_type=ref_type,
-                ref_id=ref_id,
-                ledger_entry_id=ledger.id,
-            )
+        lot = TicketLot(
+            user_id=user_id,
+            source=source,
+            original_amount=amount,
+            remaining=amount,
+            unit_price_cents=(unit_price_cents if source in PAID_SOURCES else None),
+            period=period,
+            expires_at=expires_at,
+            ref_type=ref_type,
+            ref_id=ref_id,
+            ledger_entry_id=ledger.id,
+        )
+        session.add(lot)
+        session.flush()
+        record_event(
+            session,
+            "ticket_lot.issued",
+            user_id=user_id,
+            ref_type="ticket_lot",
+            ref_id=lot.id,
+            metadata={
+                "source": source,
+                "period": period,
+                "qty": amount,
+                "unit_price_cents": (unit_price_cents if source in PAID_SOURCES else None),
+                "origin_ref_type": ref_type,
+                "origin_ref_id": str(ref_id) if ref_id is not None else None,
+            },
+            dedupe_key=f"ticket_lot.issued:{lot.id}",
         )
     else:
         need = -amount
@@ -568,6 +601,20 @@ def apply_entry(
                 break
         if remaining != 0:
             raise InsufficientTickets
+        record_event(
+            session,
+            "ticket.consumed",
+            user_id=user_id,
+            ref_type=ref_type or "consumption",
+            ref_id=ref_id or ledger.id,
+            metadata={
+                "qty": need,
+                "ledger_source": source,
+                "origin_ref_type": ref_type,
+                "origin_ref_id": str(ref_id) if ref_id is not None else None,
+            },
+            dedupe_key=f"ticket.consumed:{ledger.id}",
+        )
 
     try:
         session.flush()
@@ -706,17 +753,33 @@ def refund(
                 TicketLot.unit_price_cents.is_not(None),
             )
         )
-        session.add(
-            TicketLot(
-                user_id=user_id,
-                source="refund",
-                original_amount=restored,
-                remaining=restored,
-                unit_price_cents=int(price) if price is not None else None,
-                ref_type=ref_type,
-                ref_id=ref_id,
-                ledger_entry_id=ledger.id,
-            )
+        refunded_lot = TicketLot(
+            user_id=user_id,
+            source="refund",
+            original_amount=restored,
+            remaining=restored,
+            unit_price_cents=int(price) if price is not None else None,
+            ref_type=ref_type,
+            ref_id=ref_id,
+            ledger_entry_id=ledger.id,
+        )
+        session.add(refunded_lot)
+        session.flush()
+        record_event(
+            session,
+            "ticket_lot.issued",
+            user_id=user_id,
+            ref_type="ticket_lot",
+            ref_id=refunded_lot.id,
+            metadata={
+                "source": "refund",
+                "period": None,
+                "qty": restored,
+                "unit_price_cents": int(price) if price is not None else None,
+                "origin_ref_type": ref_type,
+                "origin_ref_id": str(ref_id),
+            },
+            dedupe_key=f"ticket_lot.issued:{refunded_lot.id}",
         )
     session.flush()
     return _tickets_balance(session, user_id)
@@ -818,6 +881,20 @@ def consume_paid_tickets(
         raise InsufficientTickets
 
     session.flush()
+    record_event(
+        session,
+        "ticket.consumed",
+        user_id=user_id,
+        ref_type=ref_type,
+        ref_id=ref_id,
+        metadata={
+            "qty": tickets,
+            "ledger_source": "consumption",
+            "origin_ref_type": ref_type,
+            "origin_ref_id": str(ref_id),
+        },
+        dedupe_key=f"ticket.consumed:{ledger.id}",
+    )
     return _tickets_balance(session, user_id)
 
 
@@ -847,6 +924,12 @@ def expire_due(session: Session, *, now: datetime | None = None) -> int:
     due_before = or_(
         and_(
             TicketLot.source == "pass",
+            TicketLot.expires_at.is_not(None),
+            TicketLot.expires_at <= moment,
+        ),
+        and_(
+            TicketLot.source == "pass",
+            TicketLot.expires_at.is_(None),
             or_(TicketLot.period.is_(None), TicketLot.period < period),
         ),
         and_(

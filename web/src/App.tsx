@@ -4,6 +4,7 @@ import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from "rea
 
 import { AdminRoute } from "./components/AdminRoute";
 import { AppShell } from "./components/AppShell";
+import { ModerationRoute } from "./components/ModerationRoute";
 import { LoadingBlock } from "./components/Feedback";
 import { ToastProvider } from "./components/ui/Toast";
 import { AuthProvider } from "./lib/auth";
@@ -35,6 +36,31 @@ const AdminVenuesPage = lazy(() =>
 const AdminVenueDetailPage = lazy(() =>
   import("./pages/admin/AdminVenueDetailPage").then((module) => ({
     default: module.AdminVenueDetailPage,
+  })),
+);
+const AdminObservabilityPage = lazy(() =>
+  import("./pages/admin/AdminObservabilityPage").then((module) => ({
+    default: module.AdminObservabilityPage,
+  })),
+);
+const AdminObservabilityEventsPage = lazy(() =>
+  import("./pages/admin/AdminObservabilityEventsPage").then((module) => ({
+    default: module.AdminObservabilityEventsPage,
+  })),
+);
+const AdminObservabilityEventPage = lazy(() =>
+  import("./pages/admin/AdminObservabilityEventPage").then((module) => ({
+    default: module.AdminObservabilityEventPage,
+  })),
+);
+const AdminObservabilityUserPage = lazy(() =>
+  import("./pages/admin/AdminObservabilityUserPage").then((module) => ({
+    default: module.AdminObservabilityUserPage,
+  })),
+);
+const AdminObservabilityIpPage = lazy(() =>
+  import("./pages/admin/AdminObservabilityIpPage").then((module) => ({
+    default: module.AdminObservabilityIpPage,
   })),
 );
 
@@ -91,7 +117,9 @@ export default function App() {
                 <Route path="/login" element={<LoginPage />} />
                 <Route element={<ProtectedRoute />}>
                   <Route path="/" element={<OrganizationsPage />} />
-                  <Route path="/moderation" element={<ModerationPage />} />
+                  <Route element={<ModerationRoute />}>
+                    <Route path="/moderation" element={<ModerationPage />} />
+                  </Route>
                   <Route path="/organizations/:organizationId" element={<OrganizationPage />} />
                   <Route
                     path="/organizations/:organizationId/venues/:venueId"
@@ -103,6 +131,23 @@ export default function App() {
                     <Route path="/admin/sports" element={<AdminSportsPage />} />
                     <Route path="/admin/venues" element={<AdminVenuesPage />} />
                     <Route path="/admin/venues/:venueId" element={<AdminVenueDetailPage />} />
+                    <Route path="/admin/observability" element={<AdminObservabilityPage />} />
+                    <Route
+                      path="/admin/observability/events"
+                      element={<AdminObservabilityEventsPage />}
+                    />
+                    <Route
+                      path="/admin/observability/events/:eventId"
+                      element={<AdminObservabilityEventPage />}
+                    />
+                    <Route
+                      path="/admin/observability/users/:userId"
+                      element={<AdminObservabilityUserPage />}
+                    />
+                    <Route
+                      path="/admin/observability/ips/:ip"
+                      element={<AdminObservabilityIpPage />}
+                    />
                   </Route>
                 </Route>
                 <Route path="*" element={<Navigate to="/" replace />} />

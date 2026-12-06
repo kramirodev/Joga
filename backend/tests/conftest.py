@@ -24,9 +24,12 @@ from app.infrastructure.database.dependency import (
 from app.main import create_app
 from app.modules.avatar import models as avatar_models  # noqa: F401
 from app.modules.bookings import models as bookings_models  # noqa: F401
+from app.modules.catalog_v2 import models as catalog_v2_models  # noqa: F401
 from app.modules.chat import models as chat_models  # noqa: F401
 from app.modules.clans import models as clans_models  # noqa: F401
+from app.modules.closed_lobbies import models as closed_lobbies_models  # noqa: F401
 from app.modules.email import models as email_models  # noqa: F401
+from app.modules.finance import models as finance_models  # noqa: F401
 from app.modules.fiscal import models as fiscal_models  # noqa: F401
 from app.modules.geo import models as geo_models  # noqa: F401
 from app.modules.idempotency import models as idempotency_models  # noqa: F401
@@ -37,10 +40,12 @@ from app.modules.legal import models as legal_models  # noqa: F401
 from app.modules.matchmaking import models as matchmaking_models  # noqa: F401
 from app.modules.moderation import models as moderation_models  # noqa: F401
 from app.modules.notifications import models as notifications_models  # noqa: F401
+from app.modules.observability import models as observability_models  # noqa: F401
 from app.modules.organizations import models as organizations_models  # noqa: F401
 from app.modules.organizations.platform import ensure_platform_organization
 from app.modules.outbox import models as outbox_models  # noqa: F401
 from app.modules.passes import models as passes_models  # noqa: F401
+from app.modules.passes.plans import seed_default_plans
 from app.modules.payments import models as payments_models  # noqa: F401
 from app.modules.payments.adapter import SimulatorPspAdapter
 from app.modules.payments.dependency import get_psp_adapter
@@ -97,6 +102,10 @@ def hermetic_test_settings() -> Iterator[None]:
         "JOGA_EXPO_PUSH_URL": "https://exp.host/--/api/v2/push/send",
         "JOGA_EXPO_ACCESS_TOKEN": "",
         "JOGA_PUSH_WEBHOOK_URL": "",
+        # O log operacional em banco é exercitado por testes dedicados, que
+        # injetam um dispatcher de memória. A suíte geral não escreve log_events
+        # no PostgreSQL de teste para não acoplar testes SQLite ao banco externo.
+        "JOGA_OBSERVABILITY_ENABLED": "false",
     }
     previous = {key: os.environ.get(key) for key in overrides}
     os.environ.update(overrides)
@@ -156,6 +165,7 @@ def db_session() -> Iterator[Session]:
     with Session(engine) as session:
         seed_default_bands(session)
         seed_default_packs(session)
+        seed_default_plans(session)
         seed_default_visual_catalog(session)
         ensure_platform_organization(session)
         season = seed_current_season(session)

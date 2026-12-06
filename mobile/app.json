@@ -2,6 +2,7 @@
   "expo": {
     "name": "JOGA",
     "slug": "joga",
+    "scheme": "joga",
     "version": "1.0.2",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -15,6 +16,16 @@
         }
       ],
       "expo-font",
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "O JOGA usa sua galeria somente para salvar imagens que você pedir.",
+          "savePhotosPermission": "O JOGA salva a imagem do seu cartão na galeria quando você pede.",
+          "granularPermissions": []
+        }
+      ],
+      "expo-sharing",
+      "expo-notifications",
       [
         "expo-splash-screen",
         {
@@ -34,6 +45,7 @@
     },
     "android": {
       "versionCode": 2,
+      "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "backgroundColor": "#0E0E10",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -45,11 +57,10 @@
         "android.permission.ACCESS_COARSE_LOCATION",
         "android.permission.ACCESS_FINE_LOCATION"
       ],
-      "package": "com.anonymous.joga"
+      "package": "com.jogaapp.mobile"
     },
     "web": {
       "favicon": "./assets/favicon.png"
     }
   }
 }
-

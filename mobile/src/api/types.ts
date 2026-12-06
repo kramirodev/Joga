@@ -69,7 +69,11 @@ export type Region = {
 export type Profile = {
   user_id: string;
   display_name: string | null;
+  /** Tag canônica do servidor, no formato `#A1B2C3D4` (ADR 0071). */
+  tag: string;
   bio: string | null;
+  /** Tema cosmético do cartão; `null` deixa o app usar o claro/escuro do sistema. */
+  theme_id: string | null;
   sports: UserSport[];
   availability: Availability[];
   region: Region | null;
@@ -386,14 +390,6 @@ export type TicketLot = {
   ref_id: string | null;
 };
 
-export type TicketPack = {
-  code: string;
-  label: string;
-  tickets: number;
-  unit_price_cents: number;
-  amount_cents: number;
-};
-
 export type PurchasePayment = {
   provider: string | null;
   provider_status: string | null;
@@ -407,41 +403,249 @@ export type PurchasePayment = {
   paid: boolean;
 };
 
-export type Purchase = {
-  id: string;
-  pack_id: string;
-  tickets: number;
-  amount_cents: number;
-  status: string;
-  created_at: string;
-  paid_at: string | null;
-  payment: PurchasePayment | null;
-};
-
+/** Catálogo da assinatura (ADR 0070). O cliente só envia `plan_code`. */
 export type PassPlan = {
   code: string;
   label: string;
+  months: number;
   tickets_per_month: number;
   unit_price_cents: number;
+  monthly_cents: number;
+  cycle_total_cents: number;
+  installments: number;
+  catalog_version: number;
+  /** Espelho de `monthly_cents` mantido pelo backend para compatibilidade. */
   price_per_month_cents: number;
-  quarter_cents: number;
 };
 
-export type PassDelivery = { month_index: number; tickets: number; delivered_at: string };
+export type PassDelivery = {
+  month_index: number;
+  tickets: number;
+  period: string;
+  starts_at: string;
+  ends_at: string;
+  status: string;
+  delivered_at: string | null;
+  closed_at: string | null;
+};
+
+export type PassCurrentCycle = {
+  period: string;
+  starts_at: string;
+  ends_at: string;
+  tickets_granted: number;
+  tickets_used: number;
+  tickets_remaining: number;
+  expires_at: string | null;
+};
 
 export type PassSubscription = {
   id: string;
   plan_code: string;
+  plan_label: string;
   tickets_per_month: number;
   amount_cents: number;
+  cycle_months: number;
+  unit_price_cents: number;
+  installments: number;
   status: string;
   starts_at: string | null;
   ends_at: string | null;
   paid_at: string | null;
+  refund_window_ends_at: string | null;
   created_at: string;
   deliveries: PassDelivery[];
+  cycles: PassDelivery[];
+  current_cycle: PassCurrentCycle | null;
   next_delivery_at: string | null;
   payment: PurchasePayment | null;
+};
+
+/** Comprovante interno da compra; não é documento fiscal. */
+export type PassReceipt = {
+  receipt_id: string;
+  subscription_id: string;
+  document_type: string;
+  fiscal_document: null;
+  status: string;
+  issued_at: string;
+  plan_code: string;
+  plan_label: string;
+  cycle_months: number;
+  tickets_per_month: number;
+  unit_price_cents: number;
+  monthly_cents: number;
+  cycle_total_cents: number;
+  amount_cents: number;
+  currency: string;
+  provider: string | null;
+  payment_status: string | null;
+  paid_at: string;
+};
+
+/** Catálogo mensal 20/40/70 e passe de temporada (ADR 0079). */
+export type CatalogPlan = {
+  code: string;
+  label: string;
+  tickets_per_month: number;
+  months: number;
+  pix_cents: number;
+  card_1x_cents: number;
+  entitlements: string[];
+};
+
+export type CatalogSeasonPassProduct = {
+  code: string;
+  label: string;
+  months: number;
+  tickets_included: number;
+  pix_cents: number;
+  card_1x_cents: number;
+  card_3x_cents: number;
+  card_3x_installments_cents: number[];
+  entitlements: string[];
+};
+
+export type CatalogPaymentMethods = {
+  pix: { installments: number[] };
+  card: { subscription: number[]; season_pass: number[] };
+};
+
+export type CatalogPaymentPix = {
+  qr_code: string | null;
+  copy_paste: string | null;
+  expires_at: string | null;
+};
+
+export type CatalogPayment = {
+  status: string;
+  amount_cents: number;
+  pix: CatalogPaymentPix | null;
+  checkout_url: string | null;
+};
+
+export type CatalogCycle = {
+  month_index: number;
+  tickets: number;
+  period: string;
+  starts_at: string;
+  ends_at: string;
+  status: string;
+  delivered_at: string | null;
+};
+
+export type CatalogSubscription = {
+  id: string;
+  plan_code: string;
+  plan_label: string;
+  status: string;
+  tickets_per_month: number;
+  amount_cents: number;
+  payment_method: string;
+  installments: number;
+  starts_at: string | null;
+  ends_at: string | null;
+  paid_at: string | null;
+  cycles?: CatalogCycle[];
+};
+
+export type CatalogSeasonPass = {
+  id: string;
+  status: string;
+  tickets_included: number;
+  tickets_granted: number;
+  tickets_redeemed: number;
+  amount_cents: number;
+  payment_method: string;
+  installments: number;
+  starts_at: string | null;
+  ends_at: string | null;
+  paid_at: string | null;
+};
+
+export type BillingCatalog = {
+  catalog_version: number;
+  plans: CatalogPlan[];
+  season_pass: CatalogSeasonPassProduct | null;
+  payment_methods: CatalogPaymentMethods;
+  refund_enabled: boolean;
+  current_subscription: CatalogSubscription | null;
+  current_season_pass: CatalogSeasonPass | null;
+};
+
+export type CatalogSubscriptionPurchase = {
+  subscription: CatalogSubscription;
+  payment: CatalogPayment | null;
+};
+
+export type CatalogSeasonPassPurchase = {
+  season_pass: CatalogSeasonPass;
+  payment: CatalogPayment | null;
+};
+
+/**
+ * Resposta de `GET /{id}` e `POST /{id}/sync`: o contrato fixa o produto; o
+ * pagamento pode vir junto ou ficar de fora. O app normaliza os dois formatos.
+ */
+export type CatalogSubscriptionDetail =
+  CatalogSubscription | { subscription: CatalogSubscription; payment?: CatalogPayment };
+
+export type CatalogSeasonPassDetail =
+  CatalogSeasonPass | { season_pass: CatalogSeasonPass; payment?: CatalogPayment };
+
+/** Reembolso calculado pelo serviço; o app nunca calcula o valor localmente. */
+export type CatalogRefund = {
+  status: string;
+  refunded_at: string | null;
+  gross_cents: number;
+  fee_cents: number;
+  deduction_cents: number;
+  net_cents: number;
+};
+
+/**
+ * Cotação sem side effects. `refund_enabled` e `eligible` são a autoridade
+ * para mostrar ou esconder o pedido; o app só formata os valores.
+ */
+export type CatalogRefundQuote = {
+  status: 'quoted' | 'processed' | 'pending' | 'failed';
+  eligible: boolean;
+  refund_enabled: boolean;
+  gross_cents: number;
+  fee_cents: number;
+  deduction_cents: number;
+  net_cents: number;
+  unavailable_reason: string | null;
+  window_ends_at: string | null;
+};
+
+/** Recibo interno; o contrato não fixa todos os campos, então só mostramos os presentes. */
+export type CatalogReceipt = {
+  receipt_id?: string | null;
+  status?: string | null;
+  product?: string | null;
+  product_label?: string | null;
+  product_code?: string | null;
+  plan_code?: string | null;
+  plan_label?: string | null;
+  payment_method?: string | null;
+  installments?: number | null;
+  amount_cents?: number | null;
+  unit_amount_cents?: number | null;
+  tickets?: number | null;
+  provider?: string | null;
+  paid_at?: string | null;
+  issued_at?: string | null;
+  starts_at?: string | null;
+  ends_at?: string | null;
+  tickets_per_month?: number | null;
+  tickets_included?: number | null;
+  tickets_granted?: number | null;
+  tickets_redeemed?: number | null;
+  gross_cents?: number | null;
+  fee_cents?: number | null;
+  net_cents?: number | null;
+  description?: string | null;
 };
 
 export type Band = {
@@ -642,7 +846,78 @@ export type ChatMessage = {
   created_at: string;
 };
 
-export type Friend = { user_id: string; display_name: string | null };
+export type Friend = { user_id: string; display_name: string | null; tag: string };
+
+/** Relação de amizade devolvida pela busca de jogador. */
+export type PlayerRelation = 'friend' | 'incoming_request' | 'outgoing_request' | 'none';
+
+export type PlayerSearchResult = {
+  user_id: string;
+  display_name: string | null;
+  tag: string;
+  relation: PlayerRelation;
+};
+
+/** Clã ativo exibido no perfil público. */
+export type PublicClan = {
+  id: string;
+  name: string;
+  tag: string;
+};
+
+export type PublicCardBadge = {
+  code: string;
+  name: string;
+  kind: string;
+};
+
+/**
+ * Snapshot do cartão que o dono vê, para o perfil público renderizar o mesmo
+ * `ProfileCard`. Campos ausentes (`null`) não são preenchidos com valores
+ * inventados no app; o cartão mostra `—` e a falta é tratada como contrato
+ * incompleto do backend.
+ */
+export type PublicPlayerCard = {
+  theme_id: string | null;
+  /** Chaves de identidade do dono; aceita resposta parcial como `/me/visual`. */
+  visual: Partial<VisualIdentity> | null;
+  tier: string | null;
+  level: number | null;
+  qualifier: string | null;
+  season_label: string | null;
+  /** Número exibido no bloco de recorde do cartão (hoje, total de partidas). */
+  record: number | null;
+  /** Sequência atual de vitórias (`/me/progress.streak.current`). */
+  win_streak: number | null;
+  /** Insígnias equipadas, na ordem dos quadros do cartão. */
+  badges: PublicCardBadge[];
+};
+
+/**
+ * Perfil público mínimo de `GET /users/{id}`: nome, tag, relação, clã ativo e,
+ * quando o backend expõe, o snapshot do cartão. A rota não devolve e-mail,
+ * telefone, CPF, localização nem MMR bruto.
+ */
+export type PublicPlayer = {
+  user_id: string;
+  display_name: string | null;
+  tag: string;
+  relation: PlayerRelation;
+  clan: PublicClan | null;
+  /** Opcional até o backend publicar o snapshot; ausente = cartão incompleto. */
+  card?: PublicPlayerCard | null;
+};
+
+export type FriendRequest = {
+  id: string;
+  counterpart_id: string;
+  counterpart_name: string | null;
+  counterpart_tag: string;
+  direction: 'incoming' | 'outgoing';
+  status: string;
+  created_at: string;
+  responded_at: string | null;
+};
 
 export type LobbyInvite = {
   id: string;
@@ -695,6 +970,18 @@ export type ModerationAppeal = {
   decision_reason: string | null;
 };
 
+/** Status do pedido do próprio jogador para entrar em um clã. */
+export type ClanMyRequestStatus = 'pending' | 'approved' | 'rejected' | 'cancelled';
+
+/** Pedido do próprio jogador embutido no clã (lista, detalhe e `/me/clan`). */
+export type ClanMyRequest = {
+  id: string;
+  status: ClanMyRequestStatus;
+  message: string | null;
+  created_at: string;
+  decision_note: string | null;
+};
+
 export type Clan = {
   id: string;
   name: string;
@@ -706,6 +993,7 @@ export type Clan = {
   trophies: number;
   my_role: string | null;
   is_member: boolean;
+  my_request: ClanMyRequest | null;
 };
 
 /** Política de entrada aceita na edição do clã. */
@@ -728,15 +1016,50 @@ export type ClanInvite = {
   clan_tag: string;
   inviter_id: string;
   inviter_display_name: string | null;
+  inviter_tag: string;
+  invitee_id: string;
+  invitee_display_name: string | null;
+  invitee_tag: string;
   status: string;
   created_at: string;
   expires_at: string;
   answered_at: string | null;
 };
 
+/** Pedido do jogador para entrar em um clã, com o clã de destino. */
+export type MyClanRequest = {
+  id: string;
+  clan_id: string;
+  clan_name: string;
+  clan_tag: string;
+  status: ClanMyRequestStatus;
+  message: string | null;
+  decision_note: string | null;
+  created_at: string;
+  decided_at: string | null;
+};
+
+/** Fila do dono/admin: pedido de outro jogador para entrar no clã. */
+export type ClanJoinRequestRow = {
+  id: string;
+  user_id: string;
+  display_name: string | null;
+  tag: string;
+  status: ClanMyRequestStatus;
+  message: string | null;
+  created_at: string;
+  decided_at: string | null;
+  decided_by: string | null;
+  decision_note: string | null;
+};
+
+/** Resposta de `POST /clans/{id}/join`: entrou direto ou ficou na fila. */
+export type ClanJoinResult = { status: 'joined' } | { status: 'pending'; request: ClanMyRequest };
+
 export type ClanMember = {
   user_id: string;
   display_name: string | null;
+  tag: string;
   role: string;
   joined_at: string;
 };

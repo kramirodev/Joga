@@ -26,7 +26,7 @@ from app.modules.profile.models import (
     UserRegion,
     UserSportProfile,
 )
-from app.modules.ratings.models import RatingAccount
+from app.modules.ratings.models import CasualRatingAccount, RatingAccount
 
 TEST_DATABASE_URL = os.environ.get("JOGA_TEST_DATABASE_URL")
 SCHEMA = "matchmaking_test"
@@ -372,6 +372,128 @@ def test_ranked_lobby_uses_mmr_and_records_policy(
         assert max(team_2) - min(team_2) <= 800
 
 
+def add_casual_rating(
+    session: Session,
+    sport_format: SportFormat,
+    user: User,
+    rating: float,
+) -> None:
+    session.add(
+        CasualRatingAccount(
+            user_id=user.id,
+            format_id=sport_format.id,
+            rating=rating,
+            matches_played=5,
+        )
+    )
+
+
+def test_casual_span_starts_wide_and_widens_with_waiting(
+    session_factory: sessionmaker[Session],
+) -> None:
+    with session_factory() as session:
+        sport_format = seed_format(session)
+        users = [add_player(session, sport_format) for _ in range(10)]
+        for index, user in enumerate(users):
+            add_casual_rating(session, sport_format, user, 2300.0 if index == 9 else 1500.0)
+        for user in users:
+            service(session).enqueue(user.id, sport_format.id, now=NOW)
+        # ``enqueue`` grava ``created_at`` no relógio real; fixa a espera no
+        # cenário para que a faixa seja medida a partir de NOW.
+        entries = list(
+            session.scalars(select(QueueEntry).where(QueueEntry.format_id == sport_format.id))
+        )
+        for entry in entries:
+            entry.created_at = NOW
+        session.flush()
+        session.commit()
+
+        immediate = service(session).run_once(NOW)
+        session.commit()
+
+        assert immediate.lobbies_formed == 0
+        assert session.scalar(select(func.count()).select_from(Lobby)) == 0
+
+        # 5 minutos depois a faixa vai a 900 e o jogador a 800 de distância entra.
+        widened = service(session).run_once(NOW + timedelta(minutes=5))
+        session.commit()
+
+        assert widened.lobbies_formed == 1
+        assert session.scalar(select(func.count()).select_from(Lobby)) == 1
+
+
+def test_casual_without_account_falls_back_to_level(
+    session_factory: sessionmaker[Session],
+) -> None:
+    with session_factory() as session:
+        sport_format = seed_format(session)
+        levels = ["beginner"] * 5 + ["advanced"] * 5
+        for level in levels:
+            user = add_player(session, sport_format, level=level)
+            service(session).enqueue(user.id, sport_format.id, now=NOW)
+        session.commit()
+
+        result = service(session).run_once(NOW)
+        session.commit()
+
+        assert result.lobbies_formed == 1
+        lobby = session.scalar(select(Lobby))
+        assert lobby is not None
+        assert lobby.mode == "casual"
+        assert lobby.algorithm_version == "level_v1"
+
+
+def test_casual_pairing_ignores_ranked_mmr(
+    session_factory: sessionmaker[Session],
+) -> None:
+    with session_factory() as session:
+        sport_format = seed_format(session)
+        users = [add_player(session, sport_format) for _ in range(10)]
+        for index, user in enumerate(users):
+            session.add(
+                RatingAccount(
+                    user_id=user.id,
+                    format_id=sport_format.id,
+                    rating=2500.0 if index == 9 else 1500.0,
+                    rating_deviation=80.0,
+                    volatility=0.06,
+                    matches_played=10,
+                    algorithm_version="glicko2_team_v1",
+                )
+            )
+            add_casual_rating(session, sport_format, user, 1500.0)
+        for user in users:
+            service(session).enqueue(user.id, sport_format.id, now=NOW)
+        session.commit()
+
+        result = service(session).run_once(NOW)
+        session.commit()
+
+        assert result.lobbies_formed == 1
+
+
+def test_ranked_pairing_ignores_casual_rating(
+    session_factory: sessionmaker[Session],
+) -> None:
+    with session_factory() as session:
+        sport_format = seed_format(session)
+        users = [add_player(session, sport_format) for _ in range(10)]
+        for index, user in enumerate(users):
+            add_casual_rating(session, sport_format, user, 5000.0 if index == 9 else 100.0)
+        for user in users:
+            service(session).enqueue(user.id, sport_format.id, mode="ranked", now=NOW)
+        session.commit()
+
+        result = service(session).run_once(NOW)
+        session.commit()
+
+        assert result.lobbies_formed == 1
+        lobby = session.scalar(select(Lobby))
+        assert lobby is not None
+        assert lobby.mode == "ranked"
+        assert lobby.algorithm_version == "mmr_v1"
+
+
 def add_format(
     session: Session,
     *,
@@ -676,7 +798,8 @@ def test_replace_preserves_common_entry_without_duplicate(
         assert rows[0].created_at == original_created_at
 
         # Nova seleção contendo a combinação existente preserva a linha e cria
-        # apenas a que faltava.
+        # apenas a que faltava. A fila lê nível e quadra do perfil, então a
+        # troca de nível acontece no perfil, não no corpo do PUT.
         sport = Sport(slug="volei", name="Volei")
         session.add(sport)
         session.flush()
@@ -685,20 +808,24 @@ def test_replace_preserves_common_entry_without_duplicate(
             UserSportProfile(
                 user_id=user.id,
                 format_id=volei.id,
-                level="intermediate",
+                level="beginner",
                 court_preference="ANY",
             )
         )
+        first_profile = session.scalar(
+            select(UserSportProfile).where(
+                UserSportProfile.user_id == user.id,
+                UserSportProfile.format_id == sport_format.id,
+            )
+        )
+        assert first_profile is not None
+        first_profile.level = "advanced"
         session.flush()
 
         service(session).replace(
             user.id,
             [sport_format.id, volei.id],
             ["casual"],
-            levels={
-                (sport_format.id, "casual"): "advanced",
-                (volei.id, "casual"): "beginner",
-            },
             now=NOW + timedelta(hours=1),
         )
         session.commit()

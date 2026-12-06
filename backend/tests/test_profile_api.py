@@ -150,7 +150,6 @@ def test_update_profile_and_sports(api: TestClient, db_session: Session) -> None
                 {
                     "format_id": str(futebol.id),
                     "level": "intermediate",
-                    "court_preference": "PUBLIC_ONLY",
                 }
             ]
         },
@@ -158,6 +157,8 @@ def test_update_profile_and_sports(api: TestClient, db_session: Session) -> None
     assert sports.status_code == 200
     assert sports.json()["sports"][0]["sport_slug"] == "futebol"
     assert sports.json()["sports"][0]["level"] == "intermediate"
+    # ``court_preference`` é opcional e ausente grava o padrão ``ANY``.
+    assert sports.json()["sports"][0]["court_preference"] == "ANY"
 
     invalid = api.put(
         "/api/v1/me/sports",
@@ -173,6 +174,50 @@ def test_update_profile_and_sports(api: TestClient, db_session: Session) -> None
     )
     assert invalid.status_code == 400
     assert invalid.json() == {"detail": {"code": "invalid_sport_format"}}
+
+
+def test_sport_profile_court_preference_is_optional(api: TestClient, db_session: Session) -> None:
+    futebol, _ = seed_catalog(db_session)
+    access = make_user_with_tokens(db_session)
+
+    defaulted = api.put(
+        "/api/v1/me/sports",
+        headers=bearer(access),
+        json={"sports": [{"format_id": str(futebol.id), "level": "intermediate"}]},
+    )
+    assert defaulted.status_code == 200
+    assert defaulted.json()["sports"][0]["court_preference"] == "ANY"
+
+    invalid = api.put(
+        "/api/v1/me/sports",
+        headers=bearer(access),
+        json={
+            "sports": [
+                {
+                    "format_id": str(futebol.id),
+                    "level": "intermediate",
+                    "court_preference": "SOMETIMES",
+                }
+            ]
+        },
+    )
+    assert invalid.status_code == 422
+
+    stored = api.put(
+        "/api/v1/me/sports",
+        headers=bearer(access),
+        json={
+            "sports": [
+                {
+                    "format_id": str(futebol.id),
+                    "level": "intermediate",
+                    "court_preference": "PRIVATE_ONLY",
+                }
+            ]
+        },
+    )
+    assert stored.status_code == 200
+    assert stored.json()["sports"][0]["court_preference"] == "PRIVATE_ONLY"
 
 
 def test_availability_rejects_overlap(api: TestClient, db_session: Session) -> None:

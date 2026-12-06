@@ -19,6 +19,7 @@ from app.modules.bookings.models import (
     BookingSubstitution,
 )
 from app.modules.bookings.service import BookingBundle, BookingNotFound, BookingService
+from app.modules.finance.events import record_event
 from app.modules.identity.clock import utcnow
 from app.modules.identity.models import User
 from app.modules.matchmaking.models import LobbySubstitute
@@ -276,9 +277,10 @@ class PaymentService:
                 self.session,
                 provider_order_id=status.provider_order_id,
                 provider_payment_id=status.provider_payment_id,
+                external_reference=status.external_reference,
             )
             if purchase_payment is not None:
-                apply_purchase_status(self.session, purchase_payment, status)
+                apply_purchase_status(self.session, purchase_payment, status, source="webhook")
             webhook.processed_at = utcnow()
             webhook.last_error = None
             webhook.next_attempt_at = None
@@ -440,6 +442,22 @@ class PaymentService:
                 "REFUND_PROCESSED",
                 f"{result.provider}:{result.refund_id}:REFUNDED",
                 {"reason": reason, "refund_id": result.refund_id},
+            )
+            record_event(
+                self.session,
+                "payment.refunded",
+                user_id=participant.user_id if participant is not None else None,
+                ref_type="booking_payment",
+                ref_id=payment.id,
+                amount_cents=payment.amount_cents,
+                metadata={
+                    "sku": "booking",
+                    "method": "pix",
+                    "provider": result.provider,
+                    "reason": reason,
+                    "refund_id": result.refund_id,
+                },
+                dedupe_key=f"payment.refunded:{payment.id}",
             )
         self.session.flush()
         return existing

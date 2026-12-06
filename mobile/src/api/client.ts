@@ -1,14 +1,23 @@
 import type {
   Availability,
   Badge,
-  Band,
   BookableVenueDetail,
   BookableVenuePage,
   Booking,
+  BillingCatalog,
+  CatalogReceipt,
+  CatalogRefund,
+  CatalogRefundQuote,
+  CatalogSeasonPassDetail,
+  CatalogSeasonPassPurchase,
+  CatalogSubscriptionDetail,
+  CatalogSubscriptionPurchase,
   Challenge,
   ChatMessage,
   Clan,
   ClanInvite,
+  ClanJoinRequestRow,
+  ClanJoinResult,
   ClanMember,
   ClanMessage,
   ClanRanking,
@@ -18,24 +27,28 @@ import type {
   EmailCredential,
   EmailVerification,
   Friend,
+  FriendRequest,
   LobbyInvite,
   MatchSummary,
   Mission,
   ModerationAction,
   ModerationAppeal,
   ModerationReport,
+  MyClanRequest,
   MyRating,
   Network,
   Notification,
+  PassReceipt,
   PassSubscription,
   PassPlan,
   Passkey,
   PasskeyOptions,
   Passport,
+  PlayerSearchResult,
   Presence,
   Profile,
   Progress,
-  Purchase,
+  PublicPlayer,
   QueueEntry,
   QueueSelectionPayload,
   QueueStateResponse,
@@ -46,7 +59,6 @@ import type {
   Substitute,
   TermsAcceptance,
   TermsVersion,
-  TicketPack,
   Tokens,
   Track,
   TrackLevel,
@@ -59,6 +71,7 @@ import type {
 
 import { APP_BUILD, APP_VERSION, CLIENT_NAME, CLIENT_PLATFORM } from './version';
 import { isExplicitSessionRevocation } from './refreshPolicy';
+import { retryTokenAfterRefresh } from './tokenRetry';
 
 // Configure pela variável de ambiente EXPO_PUBLIC_API_URL.
 // Sem a variável, usa o backend local via `adb reverse tcp:8000 tcp:8000`.
@@ -119,6 +132,7 @@ export type RefreshResult =
 
 let refreshHandler: (() => Promise<RefreshResult>) | null = null;
 let refreshPromise: Promise<RefreshResult> | null = null;
+let currentTokenProvider: (() => string | null) | null = null;
 let suspensionHandler: (() => void) | null = null;
 let sessionExpiredHandler: ((token?: string | null) => void) | null = null;
 let updateRequiredHandler: (() => void) | null = null;
@@ -128,6 +142,15 @@ export function setRefreshHandler(handler: (() => Promise<RefreshResult>) | null
   if (!handler) {
     refreshPromise = null;
   }
+}
+
+/**
+ * Token da sessão agora. `call()` consulta antes de renovar: se o token já
+ * mudou, a resposta 401 veio de um token antigo e a chamada só precisa ser
+ * repetida — renovar de novo revogaria o token recém-rotacionado.
+ */
+export function setCurrentTokenProvider(provider: (() => string | null) | null) {
+  currentTokenProvider = provider;
 }
 
 export function setSuspensionHandler(handler: (() => void) | null) {
@@ -187,48 +210,61 @@ async function call<T>(path: string, init: Init = {}, allowRefresh = true): Prom
 
   let unauthorizedHandled = false;
 
-  if (response.status === 401 && init.token && allowRefresh && refreshHandler) {
-    const refreshToken = init.token;
-    if (!refreshPromise) {
-      refreshPromise = refreshHandler().finally(() => {
-        refreshPromise = null;
-      });
-    }
-    const refreshed = await refreshPromise;
-    if (refreshed.ok) {
-      try {
-        return await call<T>(path, { ...init, token: refreshed.token }, false);
-      } catch (error) {
-        if (error instanceof ApiError && error.status === 401) {
-          // Só o corpo explícito do servidor pode acusar suspensão ou provar
-          // que a sessão morreu. Rede/token recém-rotacionado e códigos
-          // transitórios mantêm a sessão local.
-          if (error.code === 'account_suspended') {
-            suspensionHandler?.();
-          } else if (!init.keepSession && isExplicitSessionRevocation(error.code)) {
-            sessionExpiredHandler?.(refreshed.token);
-          }
-          unauthorizedHandled = true;
+  const retryWithToken = async (token: string): Promise<T> => {
+    try {
+      return await call<T>(path, { ...init, token }, false);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        // Só o corpo explícito do servidor pode acusar suspensão ou provar
+        // que a sessão morreu. Rede/token recém-rotacionado e códigos
+        // transitórios mantêm a sessão local.
+        if (error.code === 'account_suspended') {
+          suspensionHandler?.();
+        } else if (!init.keepSession && isExplicitSessionRevocation(error.code)) {
+          sessionExpiredHandler?.(token);
         }
-        throw error;
       }
+      throw error;
     }
-    if (refreshed.reason === 'suspended') {
-      suspensionHandler?.();
-      unauthorizedHandled = true;
-      throw new ApiError(401, 'account_suspended');
+  };
+
+  if (response.status === 401 && init.token && allowRefresh) {
+    const currentToken = currentTokenProvider?.() ?? null;
+    if (currentToken && currentToken !== init.token) {
+      // A sessão já tem um token mais novo: este 401 veio do token antigo.
+      // Repetir com o atual evita outra rotação e a revogação em cascata.
+      return retryWithToken(currentToken);
     }
-    if (refreshed.reason === 'expired') {
-      if (!init.keepSession) {
-        sessionExpiredHandler?.(refreshToken);
+
+    if (refreshHandler) {
+      const refreshToken = init.token;
+      if (!refreshPromise) {
+        refreshPromise = refreshHandler().finally(() => {
+          refreshPromise = null;
+        });
       }
-      unauthorizedHandled = true;
-    }
-    // `retry` persistente (ADR 0058) e `unavailable` (rede/timeout/5xx/429)
-    // mantêm a sessão; o erro original chega à tela e a próxima chamada pode
-    // recuperar. Nunca desloga nem acusa suspensão.
-    if (refreshed.reason === 'retry' || refreshed.reason === 'unavailable') {
-      unauthorizedHandled = true;
+      const refreshed = await refreshPromise;
+      if (refreshed.ok) {
+        const latestToken = currentTokenProvider?.() ?? null;
+        return retryWithToken(retryTokenAfterRefresh(refreshToken, latestToken, refreshed.token));
+      }
+      if (refreshed.reason === 'suspended') {
+        suspensionHandler?.();
+        unauthorizedHandled = true;
+        throw new ApiError(401, 'account_suspended');
+      }
+      if (refreshed.reason === 'expired') {
+        if (!init.keepSession) {
+          sessionExpiredHandler?.(refreshToken);
+        }
+        unauthorizedHandled = true;
+      }
+      // `retry` persistente (ADR 0058) e `unavailable` (rede/timeout/5xx/429)
+      // mantêm a sessão; o erro original chega à tela e a próxima chamada pode
+      // recuperar. Nunca desloga nem acusa suspensão.
+      if (refreshed.reason === 'retry' || refreshed.reason === 'unavailable') {
+        unauthorizedHandled = true;
+      }
     }
   }
 
@@ -541,6 +577,14 @@ export const api = {
         token,
       });
     },
+    /** Tema do cartão público; `null` volta ao padrão do app. */
+    updateTheme(token: string, themeId: string | null) {
+      return call<{ theme_id: string | null }>('/me/theme', {
+        method: 'PUT',
+        body: { theme_id: themeId },
+        token,
+      });
+    },
     replaceSports(
       token: string,
       sports: { format_id: string; level: string; court_preference: string }[],
@@ -715,34 +759,6 @@ export const api = {
     wallet(token: string, limit = 20) {
       return call<Wallet>(`/me/tickets${qs({ limit })}`, { token });
     },
-    packs(token: string) {
-      return call<{ packs: TicketPack[] }>('/me/tickets/packs', { token });
-    },
-    createPurchase(
-      token: string,
-      packCode: string,
-      idempotencyKey?: string,
-      termsVersionId?: string,
-    ) {
-      return call<Purchase>('/me/tickets/purchases', {
-        method: 'POST',
-        body: {
-          pack_code: packCode,
-          ...(termsVersionId ? { terms_version_id: termsVersionId } : {}),
-        },
-        token,
-        headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
-      });
-    },
-    purchase(token: string, purchaseId: string) {
-      return call<Purchase>(`/me/tickets/purchases/${encodeURIComponent(purchaseId)}`, { token });
-    },
-    syncPurchase(token: string, purchaseId: string) {
-      return call<Purchase>(`/me/tickets/purchases/${encodeURIComponent(purchaseId)}/sync`, {
-        method: 'POST',
-        token,
-      });
-    },
   },
 
   passes: {
@@ -752,10 +768,13 @@ export const api = {
     get(token: string) {
       return call<{ subscription: PassSubscription | null }>('/me/pass', { token });
     },
-    subscribe(token: string, planCode: string, idempotencyKey?: string) {
+    subscribe(token: string, planCode: string, idempotencyKey?: string, termsVersionId?: string) {
       return call<PassSubscription>('/me/pass/subscriptions', {
         method: 'POST',
-        body: { plan_code: planCode },
+        body: {
+          plan_code: planCode,
+          ...(termsVersionId ? { terms_version_id: termsVersionId } : {}),
+        },
         token,
         headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
       });
@@ -763,6 +782,12 @@ export const api = {
     subscription(token: string, subscriptionId: string) {
       return call<PassSubscription>(
         `/me/pass/subscriptions/${encodeURIComponent(subscriptionId)}`,
+        { token },
+      );
+    },
+    receipt(token: string, subscriptionId: string) {
+      return call<PassReceipt>(
+        `/me/pass/subscriptions/${encodeURIComponent(subscriptionId)}/receipt`,
         { token },
       );
     },
@@ -780,9 +805,120 @@ export const api = {
     },
   },
 
-  pricing: {
-    bands(token: string) {
-      return call<{ bands: Band[] }>('/pricing/bands', { token });
+  /**
+   * Catálogo v2: assinatura mensal 20/40/70 e passe de temporada separado.
+   * Preço, parcelamento e reembolso vêm do serviço; o app só envia a escolha.
+   */
+  billing: {
+    catalog(token: string) {
+      return call<BillingCatalog>('/me/catalog', { token });
+    },
+    subscribe(
+      token: string,
+      input: {
+        product_code: string;
+        payment_method: 'pix' | 'card';
+        installments: number;
+        terms_version_id?: string;
+      },
+      idempotencyKey: string,
+    ) {
+      return call<CatalogSubscriptionPurchase>('/me/catalog/subscriptions', {
+        method: 'POST',
+        body: {
+          // A P1 do backend fixou `plan_code`; o contrato mobile usou
+          // `product_code`. Os dois campos mantêm o app compatível sem preço.
+          plan_code: input.product_code,
+          product_code: input.product_code,
+          payment_method: input.payment_method,
+          installments: input.installments,
+          ...(input.terms_version_id ? { terms_version_id: input.terms_version_id } : {}),
+        },
+        token,
+        headers: { 'Idempotency-Key': idempotencyKey },
+      });
+    },
+    subscription(token: string, subscriptionId: string) {
+      return call<CatalogSubscriptionDetail>(
+        `/me/catalog/subscriptions/${encodeURIComponent(subscriptionId)}`,
+        { token },
+      );
+    },
+    syncSubscription(token: string, subscriptionId: string) {
+      return call<CatalogSubscriptionDetail>(
+        `/me/catalog/subscriptions/${encodeURIComponent(subscriptionId)}/sync`,
+        { method: 'POST', token },
+      );
+    },
+    async subscriptionReceipt(token: string, subscriptionId: string) {
+      const result = await call<CatalogReceipt | { receipt: CatalogReceipt }>(
+        `/me/catalog/subscriptions/${encodeURIComponent(subscriptionId)}/receipt`,
+        { token },
+      );
+      return 'receipt' in result ? result.receipt : result;
+    },
+    refundSubscription(token: string, subscriptionId: string, reason: string) {
+      return call<CatalogRefund>(
+        `/me/catalog/subscriptions/${encodeURIComponent(subscriptionId)}/refund`,
+        { method: 'POST', body: { reason, confirm: true }, token },
+      );
+    },
+    subscriptionRefundQuote(token: string, subscriptionId: string) {
+      return call<CatalogRefundQuote>(
+        `/me/catalog/subscriptions/${encodeURIComponent(subscriptionId)}/refund/quote`,
+        { token },
+      );
+    },
+    buySeasonPass(
+      token: string,
+      input: {
+        payment_method: 'pix' | 'card';
+        installments: number;
+        terms_version_id?: string;
+      },
+      idempotencyKey: string,
+    ) {
+      return call<CatalogSeasonPassPurchase>('/me/catalog/season-passes', {
+        method: 'POST',
+        body: {
+          payment_method: input.payment_method,
+          installments: input.installments,
+          ...(input.terms_version_id ? { terms_version_id: input.terms_version_id } : {}),
+        },
+        token,
+        headers: { 'Idempotency-Key': idempotencyKey },
+      });
+    },
+    seasonPass(token: string, seasonPassId: string) {
+      return call<CatalogSeasonPassDetail>(
+        `/me/catalog/season-passes/${encodeURIComponent(seasonPassId)}`,
+        { token },
+      );
+    },
+    syncSeasonPass(token: string, seasonPassId: string) {
+      return call<CatalogSeasonPassDetail>(
+        `/me/catalog/season-passes/${encodeURIComponent(seasonPassId)}/sync`,
+        { method: 'POST', token },
+      );
+    },
+    async seasonPassReceipt(token: string, seasonPassId: string) {
+      const result = await call<CatalogReceipt | { receipt: CatalogReceipt }>(
+        `/me/catalog/season-passes/${encodeURIComponent(seasonPassId)}/receipt`,
+        { token },
+      );
+      return 'receipt' in result ? result.receipt : result;
+    },
+    refundSeasonPass(token: string, seasonPassId: string, reason: string) {
+      return call<CatalogRefund>(
+        `/me/catalog/season-passes/${encodeURIComponent(seasonPassId)}/refund`,
+        { method: 'POST', body: { reason, confirm: true }, token },
+      );
+    },
+    seasonPassRefundQuote(token: string, seasonPassId: string) {
+      return call<CatalogRefundQuote>(
+        `/me/catalog/season-passes/${encodeURIComponent(seasonPassId)}/refund/quote`,
+        { token },
+      );
     },
   },
 
@@ -1090,9 +1226,31 @@ export const api = {
     },
   },
 
+  users: {
+    /** Busca pública por nome parcial, tag exata ou `NOME#TAG`. */
+    search(token: string, q: string, limit = 20) {
+      return call<{ results: PlayerSearchResult[] }>(`/users/search${qs({ q, limit })}`, {
+        token,
+      });
+    },
+    /** Perfil público mínimo; conta inexistente, inativa ou bloqueada é 404. */
+    get(token: string, userId: string) {
+      return call<PublicPlayer>(`/users/${encodeURIComponent(userId)}`, { token });
+    },
+  },
+
   social: {
     friends(token: string) {
       return call<{ friends: Friend[] }>('/friends', { token });
+    },
+    friendRequests(
+      token: string,
+      direction: 'incoming' | 'outgoing' = 'incoming',
+      status: 'pending' | 'history' = 'pending',
+    ) {
+      return call<{ requests: FriendRequest[] }>(`/friends/requests${qs({ direction, status })}`, {
+        token,
+      });
     },
     requestFriend(token: string, userId: string) {
       return call<{ id: string; status: string }>('/friends/requests', {
@@ -1107,17 +1265,32 @@ export const api = {
         { method: 'POST', token },
       );
     },
+    declineFriendRequest(token: string, requestId: string) {
+      return call<{ id: string; status: string }>(
+        `/friends/requests/${encodeURIComponent(requestId)}/decline`,
+        { method: 'POST', token },
+      );
+    },
+    cancelFriendRequest(token: string, requestId: string) {
+      return call<{ id: string; status: string }>(
+        `/friends/requests/${encodeURIComponent(requestId)}`,
+        { method: 'DELETE', token },
+      );
+    },
     removeFriend(token: string, userId: string) {
       return call<void>(`/friends/${encodeURIComponent(userId)}`, { method: 'DELETE', token });
     },
-    block(token: string, userId: string) {
+    blocks(token: string) {
+      return call<{ blocks: Friend[] }>('/blocks', { token });
+    },
+    blockUser(token: string, userId: string) {
       return call<{ status: string }>('/blocks', {
         method: 'POST',
         body: { user_id: userId },
         token,
       });
     },
-    unblock(token: string, userId: string) {
+    unblockUser(token: string, userId: string) {
       return call<void>(`/blocks/${encodeURIComponent(userId)}`, { method: 'DELETE', token });
     },
     invites(token: string) {
@@ -1180,18 +1353,18 @@ export const api = {
     mine(token: string) {
       return call<Clan | null>('/me/clan', { token });
     },
+    myRequests(token: string, status: 'pending' | 'history' = 'pending') {
+      return call<{ requests: MyClanRequest[] }>(`/me/clan-requests${qs({ status })}`, { token });
+    },
     get(token: string, clanId: string) {
       return call<Clan>(`/clans/${encodeURIComponent(clanId)}`, { token });
     },
     join(token: string, clanId: string, message?: string) {
-      return call<{ status: string; request: unknown }>(
-        `/clans/${encodeURIComponent(clanId)}/join`,
-        {
-          method: 'POST',
-          body: { message: message ?? null },
-          token,
-        },
-      );
+      return call<ClanJoinResult>(`/clans/${encodeURIComponent(clanId)}/join`, {
+        method: 'POST',
+        body: { message: message ?? null },
+        token,
+      });
     },
     members(token: string, clanId: string) {
       return call<{ members: ClanMember[] }>(`/clans/${encodeURIComponent(clanId)}/members`, {
@@ -1242,15 +1415,34 @@ export const api = {
         token,
       });
     },
-    requests(token: string, clanId: string) {
-      return call<{ requests: unknown[] }>(`/clans/${encodeURIComponent(clanId)}/requests`, {
-        token,
-      });
+    requests(token: string, clanId: string, status: 'pending' | 'history' = 'pending') {
+      return call<{ requests: ClanJoinRequestRow[] }>(
+        `/clans/${encodeURIComponent(clanId)}/requests${qs({ status })}`,
+        { token },
+      );
     },
-    decideRequest(token: string, clanId: string, requestId: string, approve: boolean) {
-      return call<unknown>(
+    decideRequest(
+      token: string,
+      clanId: string,
+      requestId: string,
+      approve: boolean,
+      note?: string,
+    ) {
+      return call<ClanJoinRequestRow>(
         `/clans/${encodeURIComponent(clanId)}/requests/${encodeURIComponent(requestId)}/decide`,
-        { method: 'POST', body: { approve }, token },
+        { method: 'POST', body: { approve, note: note?.trim() || null }, token },
+      );
+    },
+    cancelRequest(token: string, clanId: string, requestId: string) {
+      return call<ClanJoinRequestRow>(
+        `/clans/${encodeURIComponent(clanId)}/requests/${encodeURIComponent(requestId)}`,
+        { method: 'DELETE', token },
+      );
+    },
+    invites(token: string, clanId: string, status: 'pending' | 'history' = 'pending') {
+      return call<{ invites: ClanInvite[] }>(
+        `/clans/${encodeURIComponent(clanId)}/invites${qs({ status })}`,
+        { token },
       );
     },
     invite(token: string, clanId: string, userId: string) {

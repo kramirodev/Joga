@@ -24,6 +24,7 @@ from app.modules.bookings.models import (
     BookingSubstitution,
     BookingTimer,
 )
+from app.modules.closed_lobbies.models import ClosedLobby
 from app.modules.identity.audit import record_audit
 from app.modules.identity.clock import ensure_utc, utcnow
 from app.modules.identity.models import User
@@ -48,6 +49,7 @@ from app.modules.pricing.service import (
     STANDARD_TEAM_SIZES,
     TICKET_CALIBRATION_CENTS,
     contingency_tickets,
+    resolve_band,
     tickets_for,
 )
 from app.modules.pricing.service import PricingBandError as PricingError
@@ -130,6 +132,25 @@ class BookingBundle:
     band_label: str | None = None
     tickets_per_seat: int | None = None
     timezone: str | None = None
+
+
+@dataclass(frozen=True)
+class CourtCandidate:
+    """Espaço disponível para a categoria vencedora de um lobby fechado.
+
+    ``price_cents`` é o preço do espaço na janela; ``tickets_per_seat`` é a
+    tabela 2D congelada na listagem. ``distance_km`` é nulo quando não há origem
+    conhecida, caso do lobby fechado nesta fase.
+    """
+
+    venue: OrganizationVenue
+    space: VenueSpace
+    price_cents: int
+    band_id: uuid.UUID | None
+    band_code: str | None
+    tickets_per_seat: int | None
+    distance_km: float | None
+    is_public: bool
 
 
 @dataclass(frozen=True)
@@ -612,6 +633,8 @@ class BookingService:
         if not (is_local(environment) or is_demo(environment)):
             raise BookingForbidden
         booking = self._lock_booking(booking_id)
+        if booking.closed_lobby_id is not None:
+            raise BookingConflict("closed_lobby_managed_by_lobby")
         # O simulador é ação do próprio jogador: a autorização vem antes de
         # qualquer leitura de estado, para não revelar reserva e status a quem
         # não é participante ativo (mesmo 404 do GET).
@@ -670,6 +693,8 @@ class BookingService:
         if status not in {"PAID", "REFUNDED", "FAILED", "EXPIRED", "PENDING"}:
             raise BookingInvalid
         booking = self._lock_booking(booking_id)
+        if booking.closed_lobby_id is not None:
+            raise BookingConflict("closed_lobby_managed_by_lobby")
         payment = self.session.get(BookingPayment, payment_id)
         if payment is None or payment.booking_id != booking.id:
             raise BookingInvalid
@@ -711,6 +736,8 @@ class BookingService:
         """
 
         booking = self._lock_booking(booking_id)
+        if booking.closed_lobby_id is not None:
+            raise BookingConflict("closed_lobby_managed_by_lobby")
         # A quitação com ingressos é ação do jogador da própria vaga: a
         # autorização vem antes de qualquer leitura de estado, para não revelar
         # reserva e status a quem não é participante ativo (mesmo 404 do GET).
@@ -778,6 +805,146 @@ class BookingService:
         self._confirm_if_all_paid(booking, actor_user_id, now)
         self.session.flush()
         return self._bundle(booking)
+
+    def settle_closed_lobby_share(
+        self,
+        actor_user_id: uuid.UUID,
+        booking_id: uuid.UUID,
+        *,
+        tickets: int,
+        settlement_id: uuid.UUID,
+    ) -> BookingBundle:
+        """Quita a parte do rateio do lobby fechado com tickets.
+
+        O consumo usa ``consume`` para aproveitar passe/grátis/admin antes dos
+        lotes comprados e é idempotente pela reserva/jogador. Como o lobby
+        fechado pode ter menos vagas que a capacidade do formato, a cota em
+        reais da vaga é limitada ao valor dos tickets efetivamente debitados:
+        o lançamento financeiro existe, mas nunca fica negativo.
+        """
+
+        booking = self._lock_booking(booking_id)
+        participant = self._active_participant(booking.id, actor_user_id)
+        if participant is None:
+            raise BookingNotFound
+        if participant.payment_status == "PAID":
+            # Pago por outro caminho: o rateio está inconsistente e não pode
+            # marcar a parte como quitada sem debitar os tickets corretos.
+            raise BookingConflict("participant_already_paid")
+        if booking.status not in {"PAYMENT_PENDING", "SUBSTITUTING"}:
+            raise BookingTransitionError
+        if tickets <= 0:
+            raise BookingInvalid
+
+        non_paid_tickets, non_paid_source = non_paid_tickets_available(self.session, actor_user_id)
+        funding_source = (
+            non_paid_source
+            if non_paid_source is not None and non_paid_tickets >= tickets
+            else "credit"
+        )
+        ticket_value = tickets * TICKET_CALIBRATION_CENTS
+        if (
+            funding_source == "credit"
+            and player_credit_cents(self.session, actor_user_id) < ticket_value
+        ):
+            raise BookingConflict("insufficient_credit")
+        try:
+            consume(
+                self.session,
+                actor_user_id,
+                tickets,
+                # A referência é a reserva para que o cancelamento consiga
+                # devolver os tickets ao lote original (ADR 0039).
+                ref_type="booking",
+                ref_id=booking.id,
+            )
+        except InsufficientTickets as exc:
+            raise BookingConflict("insufficient_tickets") from exc
+
+        now = utcnow()
+        participant.tickets_consumed = tickets
+        participant.settled_with = "tickets"
+        participant.payment_status = "PAID"
+        participant.funding_source = funding_source
+        if funding_source == "credit":
+            participant.contribution_cents = ticket_value
+            participant.space_charge_cents = min(participant.space_charge_cents, ticket_value)
+            participant.fee_charge_cents = ticket_value - participant.space_charge_cents
+        self._cancel_pending_payments(booking, participant)
+        self._event(
+            booking,
+            actor_user_id,
+            "participant.settled_with_tickets",
+            booking.status,
+            booking.status,
+            details={"settlement_id": str(settlement_id), "tickets": tickets},
+        )
+        self._confirm_if_all_paid(booking, actor_user_id, now)
+        self.session.flush()
+        return self._bundle(booking)
+
+    def waive_closed_lobby_share(
+        self,
+        booking_id: uuid.UUID,
+        user_id: uuid.UUID,
+    ) -> None:
+        """Marca a vaga coberta por outro participante como quitada.
+
+        Usado no rateio ``OWNER_100``: quem deve zero não tem consumo nem
+        lançamento financeiro, mas conta como vaga paga para a confirmação da
+        reserva. Nunca rebaixa uma vaga já paga.
+        """
+
+        booking = self._lock_booking(booking_id)
+        participant = self._active_participant(booking.id, user_id)
+        if participant is None or participant.payment_status == "PAID":
+            return
+        participant.payment_status = "PAID"
+        participant.tickets_consumed = 0
+        participant.funding_source = None
+        participant.settled_with = None
+        participant.contribution_cents = 0
+        participant.space_charge_cents = 0
+        participant.fee_charge_cents = 0
+        self._event(booking, None, "participant.waived", booking.status, booking.status)
+        self.session.flush()
+
+    def unseat_closed_lobby_participant(
+        self,
+        booking_id: uuid.UUID,
+        user_id: uuid.UUID,
+        *,
+        now: datetime | None = None,
+    ) -> None:
+        """Remove a vaga ativa do participante expulso, preservando histórico.
+
+        A vaga é desativada (``active = False``), não apagada: eventos,
+        presença e auditoria continuam rastreáveis. A reserva mantém ``seats``
+        porque o preço da quadra não muda com a saída de um jogador.
+        """
+
+        booking = self._lock_booking(booking_id)
+        participant = self._active_participant(booking.id, user_id)
+        if participant is None:
+            return
+        participant.active = False
+        participant.left_at = ensure_utc(now or utcnow())
+        self._event(booking, None, "participant.removed", booking.status, booking.status)
+        self.session.flush()
+
+    def confirm_if_all_paid(
+        self,
+        booking_id: uuid.UUID,
+        *,
+        actor_user_id: uuid.UUID | None = None,
+        now: datetime | None = None,
+    ) -> Booking:
+        """Expõe a transição idempotente que confirma a reserva paga."""
+
+        booking = self._lock_booking(booking_id)
+        self._confirm_if_all_paid(booking, actor_user_id, ensure_utc(now or utcnow()))
+        self.session.flush()
+        return booking
 
     def _award_season_progress(
         self,
@@ -903,6 +1070,21 @@ class BookingService:
 
             post_booking_refund(self.session, booking, refunded_participants)
 
+    def _booking_format(self, booking: Booking) -> SportFormat | None:
+        """Formato da reserva, venha ela do matchmaking ou do lobby fechado."""
+
+        if booking.lobby_id is not None:
+            lobby = self.session.get(Lobby, booking.lobby_id)
+            format_id = lobby.format_id if lobby is not None else None
+        elif booking.closed_lobby_id is not None:
+            closed = self.session.get(ClosedLobby, booking.closed_lobby_id)
+            format_id = closed.format_id if closed is not None else None
+        else:
+            format_id = None
+        if format_id is None:
+            return None
+        return self.session.get(SportFormat, format_id)
+
     def _tickets_per_seat(self, booking: Booking) -> int:
         """Resolve a tabela 2D: snapshot da criação ou fallback pela agenda."""
 
@@ -910,11 +1092,8 @@ class BookingService:
             return booking.tickets_per_seat
         venue = self.session.get(OrganizationVenue, booking.organization_venue_id)
         space = self.session.get(VenueSpace, booking.venue_space_id)
-        lobby = self.session.get(Lobby, booking.lobby_id)
-        if venue is None or space is None or lobby is None:
-            raise BookingInvalid
-        fmt = self.session.get(SportFormat, lobby.format_id)
-        if fmt is None:
+        fmt = self._booking_format(booking)
+        if venue is None or space is None or fmt is None:
             raise BookingInvalid
         if booking.band_id is not None:
             if fmt.team_size in STANDARD_TEAM_SIZES:
@@ -1086,6 +1265,9 @@ class BookingService:
         by_venue: bool = False,
     ) -> BookingBundle:
         booking = self._lock_booking(booking_id)
+        if booking.closed_lobby_id is not None and not by_venue:
+            # O jogador cancela pelo lobby, que também libera a quadra e o rateio.
+            raise BookingConflict("closed_lobby_managed_by_lobby")
         if by_venue:
             self.organizations.require_capability(
                 actor_user_id, booking.organization_id, Capability.BOOKINGS_MANAGE
@@ -1347,6 +1529,301 @@ class BookingService:
                 continue
         raise last_conflict or BookingConflict("no_bookable_space")
 
+    # -- lobby fechado (Fase 2B1) ------------------------------------------
+
+    def court_candidates(
+        self,
+        *,
+        sport_id: uuid.UUID,
+        team_size: int,
+        seats: int,
+        starts_at: datetime,
+        ends_at: datetime,
+        band_code: str,
+        origin_lat: float | None = None,
+        origin_lng: float | None = None,
+        exclude_booking_id: uuid.UUID | None = None,
+        now: datetime | None = None,
+    ) -> list[CourtCandidate]:
+        """Espaços disponíveis na janela e na categoria vencedora.
+
+        A categoria ``PUBLIC`` (ADR 0055) só lista quadra pública gratuita:
+        organização ``is_platform``, estabelecimento ``is_public`` e preço zero
+        no espaço e na agenda. As categorias privadas usam a faixa resolvida
+        pelo preço da agenda (``resolve_band``), exatamente como a reserva.
+        Espaço com bloqueio, reserva ativa ou fora do expediente não entra.
+        """
+
+        moment = ensure_utc(now or utcnow())
+        start = ensure_utc(starts_at)
+        end = ensure_utc(ends_at)
+        if end <= start:
+            raise BookingInvalid
+        settings = get_settings()
+        lead = timedelta(
+            minutes=settings.booking_t1_minutes
+            + settings.booking_t2_max_minutes
+            + settings.booking_t3_minutes
+            + settings.booking_payment_buffer_minutes
+        )
+        if moment + lead >= start:
+            return []
+
+        rows = self.session.execute(
+            select(Organization, OrganizationVenue, VenueSpace)
+            .join(OrganizationVenue, OrganizationVenue.organization_id == Organization.id)
+            .join(VenueSpace, VenueSpace.organization_venue_id == OrganizationVenue.id)
+            .join(VenueSport, VenueSport.venue_space_id == VenueSpace.id)
+            .where(
+                Organization.status == "active",
+                or_(
+                    Organization.is_platform.is_(True),
+                    Organization.verification_status == "verified",
+                ),
+                OrganizationVenue.status == "active",
+                VenueSpace.status == "active",
+                VenueSport.sport_id == sport_id,
+            )
+            .order_by(OrganizationVenue.name.asc(), VenueSpace.name.asc())
+        ).all()
+
+        candidates: list[CourtCandidate] = []
+        for organization, venue, space in rows:
+            try:
+                price_cents = self._validate_space_window(
+                    venue,
+                    space,
+                    start,
+                    end,
+                    check_hold=True,
+                    exclude_booking_id=exclude_booking_id,
+                )
+            except BookingError:
+                continue
+            is_public = bool(organization.is_platform and venue.is_public)
+            if band_code == "PUBLIC":
+                if not is_public or price_cents != 0:
+                    continue
+                band_id = None
+                band_code_row = None
+                tickets: int | None = None
+            else:
+                if is_public:
+                    continue
+                if not payout_ready(organization):
+                    continue
+                try:
+                    band = resolve_band(self.session, price_cents)
+                except PricingError:
+                    continue
+                if band.code != band_code:
+                    continue
+                band_id = band.id
+                band_code_row = band.code
+                if team_size in STANDARD_TEAM_SIZES:
+                    try:
+                        tickets = tickets_for(self.session, band.id, team_size)
+                    except PricingError:
+                        continue
+                else:
+                    if seats <= 0:
+                        continue
+                    fee_cents = compute_fee_cents(
+                        price_cents,
+                        settings.fee_percent_bps,
+                        settings.fee_min_cents,
+                    )
+                    tickets = contingency_tickets(price_cents + fee_cents, seats)
+
+            distance: float | None = None
+            if (
+                origin_lat is not None
+                and origin_lng is not None
+                and venue.latitude is not None
+                and venue.longitude is not None
+            ):
+                distance = haversine_km(
+                    origin_lat,
+                    origin_lng,
+                    venue.latitude,
+                    venue.longitude,
+                )
+            candidates.append(
+                CourtCandidate(
+                    venue=venue,
+                    space=space,
+                    price_cents=price_cents,
+                    band_id=band_id,
+                    band_code=band_code_row,
+                    tickets_per_seat=tickets,
+                    distance_km=distance,
+                    is_public=is_public,
+                )
+            )
+
+        candidates.sort(
+            key=lambda item: (
+                item.distance_km is None,
+                item.distance_km if item.distance_km is not None else 0.0,
+                item.price_cents,
+                str(item.space.id),
+            )
+        )
+        return candidates
+
+    def create_for_closed_lobby(
+        self,
+        actor_user_id: uuid.UUID,
+        *,
+        closed_lobby_id: uuid.UUID,
+        organization_venue_id: uuid.UUID,
+        venue_space_id: uuid.UUID,
+        starts_at: datetime,
+        ends_at: datetime,
+        participant_user_ids: list[uuid.UUID],
+        team_size: int,
+        band_code: str,
+    ) -> BookingBundle:
+        """Cria a reserva do lobby fechado, sem cobrança nem consumo.
+
+        A reserva nasce ``PAYMENT_PENDING`` com o rateio padrão igual entre as
+        vagas ativas; split customizado e consumo pertencem à Fase 2B2. O
+        servidor revalida a categoria pelo preço da agenda, para que o cliente
+        não escolha espaço fora da faixa vencedora.
+        """
+
+        existing = self.session.scalar(
+            select(Booking).where(Booking.closed_lobby_id == closed_lobby_id)
+        )
+        if existing is not None:
+            self._require_access(actor_user_id, existing)
+            return self._bundle(existing)
+
+        seats = len(participant_user_ids)
+        if seats <= 0:
+            raise BookingInvalid
+        venue = self.session.get(OrganizationVenue, organization_venue_id)
+        if venue is None or venue.status != "active":
+            raise BookingInvalid
+        organization = self.session.get(Organization, venue.organization_id)
+        if organization is None or organization.status != "active":
+            raise BookingInvalid
+        if not payout_ready(organization):
+            raise BookingConflict("payout_not_ready")
+        space = self.session.scalar(
+            select(VenueSpace).where(
+                VenueSpace.id == venue_space_id,
+                VenueSpace.organization_venue_id == venue.id,
+                VenueSpace.status == "active",
+            )
+        )
+        if space is None:
+            raise BookingInvalid
+
+        start = ensure_utc(starts_at)
+        end = ensure_utc(ends_at)
+        self._validate_timezone_window(start, end)
+        price_cents = self._validate_space_window(venue, space, start, end, check_hold=True)
+        try:
+            band = resolve_band(self.session, price_cents)
+        except PricingError as exc:
+            raise BookingConflict("band_missing") from exc
+        if band.code != band_code:
+            raise BookingConflict("space_out_of_category")
+
+        now = utcnow()
+        settings = get_settings()
+        lead = timedelta(
+            minutes=settings.booking_t1_minutes
+            + settings.booking_t2_max_minutes
+            + settings.booking_t3_minutes
+            + settings.booking_payment_buffer_minutes
+        )
+        if now + lead >= start:
+            raise BookingConflict("insufficient_lead_time")
+
+        fee_cents = compute_fee_cents(
+            price_cents,
+            settings.fee_percent_bps,
+            settings.fee_min_cents,
+        )
+        if team_size in STANDARD_TEAM_SIZES:
+            try:
+                tickets = tickets_for(self.session, band.id, team_size)
+            except PricingError as exc:
+                raise BookingConflict("tickets_not_configured") from exc
+        else:
+            tickets = contingency_tickets(price_cents + fee_cents, seats)
+
+        booking = Booking(
+            lobby_id=None,
+            closed_lobby_id=closed_lobby_id,
+            organization_id=venue.organization_id,
+            organization_venue_id=venue.id,
+            venue_space_id=space.id,
+            created_by=actor_user_id,
+            status="PAYMENT_PENDING",
+            starts_at=start,
+            ends_at=end,
+            price_cents=price_cents,
+            venue_price_cents=price_cents,
+            fee_cents=fee_cents,
+            fee_percent_applied=settings.fee_percent_bps,
+            total_cents=price_cents + fee_cents,
+            pricing_version="adr0049_v1",
+            band_id=band.id,
+            tickets_per_seat=tickets,
+            seats=seats,
+            policy_version="v1",
+            cancellation_policy="full_refund_until_confirmed",
+            players_per_team=team_size,
+        )
+        try:
+            with self.session.begin_nested():
+                self.session.add(booking)
+                self.session.flush()
+        except IntegrityError as exc:
+            existing = self.session.scalar(
+                select(Booking).where(Booking.closed_lobby_id == closed_lobby_id)
+            )
+            if existing is not None:
+                return self._bundle(existing)
+            raise BookingConflict("booking_conflict") from exc
+
+        space_charges = _split_price(price_cents, seats)
+        fee_charges = _split_price(fee_cents, seats)
+        for seat, user_id in enumerate(participant_user_ids, start=1):
+            self.session.add(
+                BookingParticipant(
+                    booking_id=booking.id,
+                    user_id=user_id,
+                    seat=seat,
+                    contribution_cents=space_charges[seat - 1] + fee_charges[seat - 1],
+                    space_charge_cents=space_charges[seat - 1],
+                    fee_charge_cents=fee_charges[seat - 1],
+                )
+            )
+        self._event(
+            booking,
+            actor_user_id,
+            "booking.created",
+            None,
+            booking.status,
+            details={
+                "seats": seats,
+                "price_cents": price_cents,
+                "closed_lobby_id": str(closed_lobby_id),
+            },
+        )
+        self._audit(
+            actor_user_id,
+            booking,
+            "booking.created",
+            {"seats": seats, "closed_lobby_id": str(closed_lobby_id)},
+        )
+        self.session.flush()
+        return self._bundle(booking)
+
     def _bookable_candidates(
         self,
         lobby: Lobby,
@@ -1541,8 +2018,7 @@ class BookingService:
         )
         venue = self.session.get(OrganizationVenue, booking.organization_venue_id)
         space = self.session.get(VenueSpace, booking.venue_space_id)
-        lobby = self.session.get(Lobby, booking.lobby_id)
-        format_ = self.session.get(SportFormat, lobby.format_id) if lobby is not None else None
+        format_ = self._booking_format(booking)
         band: PricingBand | None = None
         tickets_per_seat: int | None = None
         if booking.band_id is not None:
@@ -1908,4 +2384,5 @@ __all__ = [
     "BookingNotFound",
     "BookingService",
     "BookingTransitionError",
+    "CourtCandidate",
 ]

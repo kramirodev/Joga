@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from datetime import datetime, time
 from typing import Annotated, Literal
 from uuid import UUID
@@ -17,7 +16,14 @@ from app.api.v1.admin_reason import clean_reason
 from app.api.v1.geo import get_postal_code_service
 from app.api.v1.request_context import request_ip_hash
 from app.core.config import Settings, get_settings
-from app.core.text import FreeText, OptionalFreeText, OptionalMultilineText
+from app.core.text import (
+    FreeText,
+    OptionalAddressText,
+    OptionalFreeText,
+    OptionalMultilineText,
+    OptionalVenueName,
+    VenueName,
+)
 from app.infrastructure.database.dependency import get_session
 from app.modules.catalog.platform_venues import (
     GeocodingRequired,
@@ -28,6 +34,7 @@ from app.modules.catalog.platform_venues import (
     validate_publication,
     validate_space_pricing,
 )
+from app.modules.geo.geocoding import geocode_if_needed
 from app.modules.geo.service import (
     CepNotFound,
     CepProviderUnavailable,
@@ -170,10 +177,10 @@ class AdminVenueListResponse(BaseModel):
 
 
 class AdminVenueCreateRequest(BaseModel):
-    name: FreeText = Field(min_length=1, max_length=120)
+    name: VenueName = Field(min_length=1, max_length=120)
     city: OptionalFreeText = Field(default=None, max_length=120)
     state: str | None = Field(default=None, min_length=2, max_length=2)
-    address_line: OptionalFreeText = Field(default=None, max_length=200)
+    address_line: OptionalAddressText = Field(default=None, max_length=200)
     postal_code: str | None = Field(default=None, max_length=9)
     latitude: float | None = Field(default=None, ge=-90, le=90)
     longitude: float | None = Field(default=None, ge=-180, le=180)
@@ -182,10 +189,10 @@ class AdminVenueCreateRequest(BaseModel):
 
 
 class AdminVenueUpdateRequest(BaseModel):
-    name: OptionalFreeText = Field(default=None, min_length=1, max_length=120)
+    name: OptionalVenueName = Field(default=None, min_length=1, max_length=120)
     city: OptionalFreeText = Field(default=None, max_length=120)
     state: str | None = Field(default=None, min_length=2, max_length=2)
-    address_line: OptionalFreeText = Field(default=None, max_length=200)
+    address_line: OptionalAddressText = Field(default=None, max_length=200)
     postal_code: str | None = Field(default=None, max_length=9)
     latitude: float | None = Field(default=None, ge=-90, le=90)
     longitude: float | None = Field(default=None, ge=-180, le=180)
@@ -194,7 +201,7 @@ class AdminVenueUpdateRequest(BaseModel):
 
 
 class AdminSpaceCreateRequest(BaseModel):
-    name: FreeText = Field(min_length=1, max_length=120)
+    name: VenueName = Field(min_length=1, max_length=120)
     description: OptionalMultilineText = Field(default=None, max_length=280)
     is_covered: bool = False
     sport_id: UUID
@@ -205,7 +212,7 @@ class AdminSpaceCreateRequest(BaseModel):
 
 
 class AdminSpaceUpdateRequest(BaseModel):
-    name: OptionalFreeText = Field(default=None, min_length=1, max_length=120)
+    name: OptionalVenueName = Field(default=None, min_length=1, max_length=120)
     description: OptionalMultilineText = Field(default=None, max_length=280)
     is_covered: bool | None = None
     sport_id: UUID | None = None
@@ -373,46 +380,6 @@ def _audit_details(
     return details
 
 
-@dataclass(frozen=True)
-class GeocodeOverrides:
-    postal_code: str | None = None
-    latitude: float | None = None
-    longitude: float | None = None
-    city: str | None = None
-    state: str | None = None
-    address_line: str | None = None
-    geocoding_source: str | None = None
-    geocoding_precision: str | None = None
-
-
-def _geocode_if_needed(
-    *,
-    postal_service: PostalCodeService,
-    postal_code: str | None,
-    latitude: float | None,
-    longitude: float | None,
-    city: str | None,
-    state: str | None,
-    address_line: str | None,
-) -> GeocodeOverrides:
-    if not postal_code:
-        return GeocodeOverrides()
-    if latitude is not None and longitude is not None:
-        return GeocodeOverrides(postal_code=postal_code)
-    result = postal_service.resolve(postal_code)
-    location = result.location
-    return GeocodeOverrides(
-        postal_code=location.cep,
-        latitude=location.lat if latitude is None else latitude,
-        longitude=location.lng if longitude is None else longitude,
-        city=location.city if city is None else city,
-        state=location.state if state is None else state,
-        address_line=location.street if address_line is None and location.street else address_line,
-        geocoding_source=location.source,
-        geocoding_precision=location.precision,
-    )
-
-
 @router.get("", response_model=AdminVenueListResponse)
 def list_admin_venues(
     admin: Annotated[AuthenticatedSession, Depends(require_platform_admin)],
@@ -490,7 +457,7 @@ def create_admin_venue(
 ) -> AdminVenueView:
     try:
         organization = _platform_org(session, settings)
-        geocoded = _geocode_if_needed(
+        geocoded = geocode_if_needed(
             postal_service=postal_service,
             postal_code=payload.postal_code,
             latitude=payload.latitude,
@@ -551,7 +518,7 @@ def update_admin_venue(
 
     try:
         current = moderation.get_venue(venue_id).venue
-        geocoded = _geocode_if_needed(
+        geocoded = geocode_if_needed(
             postal_service=postal_service,
             postal_code=payload.postal_code,
             latitude=payload.latitude if payload.latitude is not None else current.latitude,

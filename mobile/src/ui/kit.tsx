@@ -1,4 +1,4 @@
-import type { PropsWithChildren, ReactNode, Ref } from 'react';
+import type { PropsWithChildren, ReactElement, ReactNode, Ref } from 'react';
 import {
   Children,
   createContext,
@@ -22,6 +22,7 @@ import {
   type TextInputProps,
   type TextStyle,
   type ViewStyle,
+  type RefreshControlProps,
   type ScrollViewInstance,
 } from 'react-native';
 import Svg, {
@@ -516,7 +517,7 @@ export function Btn({
     >
       {icon ? <Icon name={icon} size={17} color={textColor} /> : null}
       <Text
-        numberOfLines={2}
+        numberOfLines={1}
         adjustsFontSizeToFit
         minimumFontScale={0.8}
         maxFontSizeMultiplier={1.2}
@@ -548,15 +549,25 @@ export function TextBtn({
   children,
   muted,
   onPress,
+  accessibilityLabel,
+  accessibilityRole = 'button',
   ...action
-}: PropsWithChildren<ActionProps & { muted?: boolean; onPress?: () => void }>) {
+}: PropsWithChildren<
+  ActionProps & {
+    muted?: boolean;
+    onPress?: () => void;
+    accessibilityLabel?: string;
+    accessibilityRole?: 'button' | 'link';
+  }
+>) {
   const { palette, largeTargets } = useTheme();
   const run = useAction();
   return (
     <Pressable
       disabled={action.disabled}
       onPress={() => run(action, onPress)}
-      accessibilityRole="button"
+      accessibilityRole={accessibilityRole}
+      accessibilityLabel={accessibilityLabel}
       accessibilityState={{ disabled: !!action.disabled }}
       hitSlop={{ top: 4, bottom: 4, left: 8, right: 8 }}
       style={({ pressed }) => ({
@@ -636,6 +647,30 @@ export function IconBtn({
     >
       <Icon name={icon} size={19} color={color} />
     </Pressable>
+  );
+}
+
+/**
+ * Ícone decorativo de linha (menu/lista). Não é alvo de toque: quem responde
+ * é o `Pressable` da `ListRow`, evitando dois botões sobrepostos.
+ */
+export function ListIcon({ icon }: { icon: IconName }) {
+  const { palette, largeTargets } = useTheme();
+  return (
+    <View
+      pointerEvents="none"
+      accessible={false}
+      importantForAccessibility="no"
+      style={{
+        width: largeTargets ? 54 : 48,
+        height: largeTargets ? 54 : 48,
+        flexShrink: 0,
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+    >
+      <Icon name={icon} size={20} color={palette.ink} />
+    </View>
   );
 }
 
@@ -2077,6 +2112,7 @@ export function ListRow({
           gap: 12,
           paddingHorizontal: 18,
           paddingVertical: largeTargets ? 18 : 15,
+          minHeight: largeTargets ? 60 : 52,
           borderBottomWidth: last ? 0 : 1,
           borderBottomColor: palette.line,
         },
@@ -2201,6 +2237,7 @@ export function Page({
   onBack,
   brandHeader,
   footer,
+  refreshControl,
 }: PropsWithChildren<{
   title?: string;
   sub?: string;
@@ -2226,6 +2263,8 @@ export function Page({
   brandHeader?: boolean;
   /** Ação fixa fora do scroll (CTA de rodapé do protótipo). */
   footer?: ReactNode;
+  /** Pull-to-refresh opcional; o indicador não esconde o conteúdo atual. */
+  refreshControl?: ReactElement<RefreshControlProps>;
 }>) {
   const { palette, contentBottomInset } = useTheme();
   const nav = useNav();
@@ -2378,6 +2417,7 @@ export function Page({
         style={{ flex: 1 }}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
+        refreshControl={refreshControl}
         onScroll={(event) => {
           pageScrollOffsets.set(scrollKey, event.nativeEvent.contentOffset.y);
         }}

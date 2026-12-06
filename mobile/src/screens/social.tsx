@@ -14,16 +14,30 @@ import type {
   ChatMessage,
   Clan,
   ClanInvite as ClanInviteData,
+  ClanJoinRequestRow,
+  ClanJoinResult,
   ClanMember,
   ClanRanking as ClanRankingData,
+  FriendRequest,
   ModerationAction,
   ModerationReport,
+  MyClanRequest,
   MyRating,
   Notification,
+  PlayerRelation,
+  PlayerSearchResult,
   SportFormat,
   VisualItem,
 } from '../api/types';
 import { useApp } from '../state/app';
+import {
+  clanCardAction,
+  clanCardActionLabel,
+  clanCardHint,
+  clanJoinState,
+  clanRequestErrorCopy,
+  clanRequestStatusLabel,
+} from '../state/clanFlow';
 import {
   clanUpdatePatch,
   displayClanTag,
@@ -45,6 +59,15 @@ import {
   type ChatRow,
 } from '../state/clanSocial';
 import { lobbyIdFromQueue } from '../state/queueState';
+import { notificationRouteFor } from '../state/notificationRoutes';
+import { friendSearchPrefill } from '../state/profileState';
+import {
+  composePlayerQuery,
+  friendActionFor,
+  friendErrorCopy,
+  playerHandle,
+} from '../state/socialState';
+import { useScreenFocus } from '../state/useScreenFocus';
 import { BottomSheetFrame, useSheetClose } from '../ui/BottomSheetFrame';
 import { ChatEmoteBody, ChatEmotePicker } from '../ui/ChatEmotePicker';
 import { useNav, useTheme } from '../state/context';
@@ -68,11 +91,15 @@ import {
   Input,
   InputPrefix,
   Kv,
+  ListIcon,
   ListRow,
   LoadingState,
   Notice,
   Page,
   Row,
+  Seg,
+  SegBtn,
+  SegContent,
   StateScreen,
   Textarea,
   TextBtn,
@@ -84,6 +111,19 @@ import type { ScreenDef } from './types';
 
 function apiErrorCode(error: unknown): string {
   return error instanceof ApiError ? error.code : '';
+}
+
+/** 409 `incoming_friend_request` traz o id do pedido oposto para aceitar direto. */
+function incomingRequestId(error: unknown): string | null {
+  if (!(error instanceof ApiError)) {
+    return null;
+  }
+  const detail = (error.body as { detail?: unknown } | null)?.detail;
+  if (!detail || typeof detail !== 'object') {
+    return null;
+  }
+  const value = (detail as { request_id?: unknown }).request_id;
+  return typeof value === 'string' ? value : null;
 }
 
 type FormatOption = SportFormat;
@@ -187,19 +227,44 @@ function FormatPicker({
 function Friends() {
   const nav = useNav();
   const { palette } = useTheme();
-  const { friends, loadSocial, unreadNotifications } = useApp();
-  const socialArt = useEditorialArt('social');
+  const {
+    session,
+    friends,
+    friendRequestsIncoming,
+    friendRequestsOutgoing,
+    blocks,
+    socialFailures,
+    loadSocial,
+    unreadNotifications,
+  } = useApp();
+  const token = session?.accessToken ?? null;
+  const socialArt = useEditorialArt('socialAlt');
   const [tab, setTab] = useState('Amigos');
   const [loading, setLoading] = useState(true);
-  const [failed, setFailed] = useState(false);
+  const [busy, setBusy] = useState<{ id: string; action: string } | null>(null);
+  const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
+  const mutationLock = useRef(false);
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  const refresh = useCallback(async () => {
+    try {
+      await loadSocial();
+    } catch {
+      // `loadSocial` registra as seções que falharam em `socialFailures`.
+    }
+  }, [loadSocial]);
+
   useEffect(() => {
     let active = true;
     loadSocial()
-      .catch(() => {
-        if (active) {
-          setFailed(true);
-        }
-      })
+      .catch(() => undefined)
       .finally(() => {
         if (active) {
           setLoading(false);
@@ -209,13 +274,128 @@ function Friends() {
       active = false;
     };
   }, [loadSocial]);
+
+  useScreenFocus('friends', () => {
+    void refresh();
+  });
+
+  const friendsFailed = socialFailures.includes('friends');
+  const friendsFatal = !loading && friendsFailed && friends.length === 0;
+  const partialFailure = !loading && !friendsFatal && socialFailures.length > 0;
+
   const retry = () => {
     setLoading(true);
-    setFailed(false);
-    loadSocial()
-      .catch(() => setFailed(true))
-      .finally(() => setLoading(false));
+    refresh().finally(() => {
+      if (mounted.current) {
+        setLoading(false);
+      }
+    });
   };
+
+  const clearRowError = (id: string) => {
+    setRowErrors((current) => {
+      if (!(id in current)) {
+        return current;
+      }
+      const next = { ...current };
+      delete next[id];
+      return next;
+    });
+  };
+
+  /**
+   * Mutação serializada: o lock global evita dois pedidos concorrentes e
+   * `busy.id` desabilita só a linha afetada. Toda ação recarrega as listas do
+   * servidor, inclusive depois de falhar com código que muda o estado.
+   */
+  const mutate = async (
+    id: string,
+    action: string,
+    run: (value: string) => Promise<unknown>,
+    successMessage: string,
+  ) => {
+    if (!token || mutationLock.current) {
+      return;
+    }
+    mutationLock.current = true;
+    setBusy({ id, action });
+    clearRowError(id);
+    try {
+      await run(token);
+      if (mounted.current) {
+        nav.toast(successMessage);
+      }
+      await refresh();
+    } catch (error) {
+      if (!mounted.current) {
+        return;
+      }
+      const code = apiErrorCode(error);
+      setRowErrors((current) => ({ ...current, [id]: friendErrorCopy(code) }));
+      if (code === 'friendship_not_found' || code === 'user_not_found') {
+        void refresh();
+      }
+    } finally {
+      mutationLock.current = false;
+      if (mounted.current) {
+        setBusy(null);
+      }
+    }
+  };
+
+  const acceptRequest = (request: FriendRequest) =>
+    void mutate(
+      request.id,
+      'accept',
+      (value) => api.social.acceptFriend(value, request.id),
+      'Pedido aceito. Agora vocês são amigos.',
+    );
+
+  const declineRequest = (request: FriendRequest) =>
+    void mutate(
+      request.id,
+      'decline',
+      (value) => api.social.declineFriendRequest(value, request.id),
+      'Pedido recusado.',
+    );
+
+  const cancelRequest = (request: FriendRequest) =>
+    void mutate(
+      request.id,
+      'cancel',
+      (value) => api.social.cancelFriendRequest(value, request.id),
+      'Pedido cancelado.',
+    );
+
+  const removeFriend = (friendId: string) =>
+    void mutate(
+      friendId,
+      'remove',
+      (value) => api.social.removeFriend(value, friendId),
+      'Amizade removida.',
+    );
+
+  const unblock = (userId: string) =>
+    void mutate(
+      userId,
+      'unblock',
+      (value) => api.social.unblockUser(value, userId),
+      'Jogador desbloqueado.',
+    );
+
+  const tabs = ['Amigos', 'Solicitações', 'Bloqueados'];
+  const tabLabel = (item: string) => {
+    if (item === 'Solicitações' && friendRequestsIncoming.length > 0) {
+      return `${item} (${friendRequestsIncoming.length})`;
+    }
+    if (item === 'Amigos' && friends.length > 0) {
+      return `${item} (${friends.length})`;
+    }
+    return item;
+  };
+
+  const isBusy = (id: string, action: string) => busy?.id === id && busy.action === action;
+
   const headerActions = (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
       <Pressable
@@ -240,18 +420,33 @@ function Friends() {
             pointerEvents="none"
             style={{
               position: 'absolute',
-              top: 1,
-              right: 1,
-              width: 8,
-              height: 8,
-              borderRadius: 4,
+              top: -3,
+              right: -3,
+              minWidth: 18,
+              height: 18,
+              borderRadius: 9,
+              paddingHorizontal: 4,
               backgroundColor: palette.lime,
+              alignItems: 'center',
+              justifyContent: 'center',
             }}
-          />
+          >
+            <Text
+              style={{
+                color: palette.brandInk,
+                fontSize: 10,
+                fontWeight: '900',
+                fontVariant: ['tabular-nums'],
+              }}
+            >
+              {unreadNotifications > 9 ? '9+' : unreadNotifications}
+            </Text>
+          </View>
         ) : null}
       </View>
     </View>
   );
+
   return (
     <Page brandHeader rightNode={headerActions}>
       <View style={{ marginTop: -4 }}>
@@ -259,7 +454,8 @@ function Friends() {
           <Image
             source={socialArt}
             resizeMode="cover"
-            style={{ width: '100%', aspectRatio: 512 / 377 }}
+            accessibilityIgnoresInvertColors
+            style={{ width: '100%', aspectRatio: 512 / 382 }}
           />
           <BottomScrim height={190} color={palette.bg} />
         </View>
@@ -329,48 +525,9 @@ function Friends() {
         ))}
       </View>
 
-      <View
-        style={{
-          flexDirection: 'row',
-          gap: 24,
-          borderBottomWidth: 1,
-          borderBottomColor: palette.line,
-        }}
-      >
-        {['Amigos', 'Solicitações', 'Bloqueados'].map((item) => {
-          const active = tab === item;
-          const count = item === 'Amigos' ? friends.length : 0;
-          return (
-            <Pressable
-              key={item}
-              onPress={() => setTab(item)}
-              accessibilityRole="button"
-              accessibilityState={{ selected: active }}
-              style={({ pressed }) => ({
-                paddingBottom: 10,
-                borderBottomWidth: 2,
-                borderBottomColor: active ? palette.ink : 'transparent',
-                opacity: pressed ? 0.7 : 1,
-              })}
-            >
-              <Text
-                style={{
-                  fontSize: 14,
-                  lineHeight: 19,
-                  fontWeight: active ? '800' : '500',
-                  color: active ? palette.ink : palette.muted,
-                }}
-              >
-                {item === 'Amigos' ? `Amigos (${count})` : item}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
-
       {loading ? (
         <LoadingState label="Buscando seus amigos." variant="social" />
-      ) : failed ? (
+      ) : friendsFatal ? (
         <StateScreen
           icon="wifi-off"
           title="Não foi possível carregar seus amigos"
@@ -381,125 +538,652 @@ function Friends() {
             </Btn>
           }
         />
-      ) : tab === 'Amigos' ? (
-        friends.length ? (
-          <View style={{ borderBottomWidth: 1, borderBottomColor: palette.line }}>
-            {friends.map((friend) => (
-              <Pressable
-                key={friend.user_id}
-                onPress={() =>
-                  nav.go('profile-other', {
-                    userId: friend.user_id,
-                    name: friend.display_name ?? 'Jogador',
-                  })
-                }
-                accessibilityRole="button"
-                style={({ pressed }) => ({
-                  paddingVertical: 12,
-                  borderTopWidth: 1,
-                  borderTopColor: palette.line,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 12,
-                  opacity: pressed ? 0.7 : 1,
-                })}
-              >
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text
-                    numberOfLines={1}
-                    style={{
-                      fontSize: 14.5,
-                      lineHeight: 20,
-                      fontWeight: '800',
-                      color: palette.ink,
-                    }}
-                  >
-                    {friend.display_name ?? 'Jogador'}
-                  </Text>
-                  <Text style={{ fontSize: 12.5, lineHeight: 17, color: palette.muted }}>
-                    Jogador do JOGA
-                  </Text>
-                </View>
-                <View
-                  style={{
-                    paddingHorizontal: 12,
-                    paddingVertical: 6,
-                    borderRadius: 999,
-                    backgroundColor: palette.surface2,
-                  }}
-                >
-                  <Text
-                    style={{ fontSize: 12, lineHeight: 15, fontWeight: '600', color: palette.ink }}
-                  >
-                    Ver perfil
-                  </Text>
-                </View>
-              </Pressable>
-            ))}
-          </View>
-        ) : (
-          <EmptyState
-            title="Nenhum amigo ainda"
-            text="Adicione amigos para convidar para lobbies."
-            actions={
-              <Btn tone="primary" icon="plus" go="add-friend">
-                Adicionar amigo
-              </Btn>
-            }
-          />
-        )
       ) : (
-        <View style={{ paddingVertical: 8, gap: 6 }}>
-          <Text style={{ fontSize: 13.5, lineHeight: 19, color: palette.muted }}>
-            {tab === 'Solicitações' ? 'Nenhuma solicitação pendente.' : 'Nenhum jogador bloqueado.'}
-          </Text>
-          <Text style={{ fontSize: 12, lineHeight: 17, color: palette.muted }}>
-            {tab === 'Solicitações'
-              ? 'Convites para lobby aparecem em Notificações.'
-              : 'Jogadores bloqueados não podem convidar você nem aparecer no seu feed.'}
-          </Text>
-        </View>
+        <>
+          {partialFailure ? (
+            <View style={{ gap: 6 }}>
+              <Notice tone="orange" icon="alert">
+                Alguns contatos não foram atualizados agora.
+              </Notice>
+              <TextBtn onPress={() => void refresh()}>Tentar novamente</TextBtn>
+            </View>
+          ) : null}
+          <Seg>
+            {tabs.map((item) => (
+              <SegBtn key={item} on={tab === item} onPress={() => setTab(item)}>
+                {tabLabel(item)}
+              </SegBtn>
+            ))}
+          </Seg>
+          <SegContent value={tab}>
+            {tab === 'Amigos' ? (
+              friends.length ? (
+                <CardList>
+                  {friends.map((friend, index) => (
+                    <ListRow
+                      key={friend.user_id}
+                      last={index === friends.length - 1}
+                      onPress={() =>
+                        nav.go('profile-other', {
+                          userId: friend.user_id,
+                          name: friend.display_name ?? 'Jogador',
+                          tag: friend.tag,
+                        })
+                      }
+                    >
+                      <IdentityBadge
+                        size={34}
+                        identity={identityFromSeed(friend.user_id)}
+                        palette={palette}
+                      />
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
+                          {playerHandle(friend.display_name, friend.tag)}
+                        </Text>
+                        <Text style={{ fontSize: 13, color: palette.muted }}>Amigo</Text>
+                        {rowErrors[friend.user_id] ? (
+                          <Txt variant="tiny" color="red">
+                            {rowErrors[friend.user_id]}
+                          </Txt>
+                        ) : null}
+                      </View>
+                      <Btn
+                        tone="ghost"
+                        small
+                        block={false}
+                        disabled={isBusy(friend.user_id, 'remove')}
+                        onPress={() => removeFriend(friend.user_id)}
+                      >
+                        {isBusy(friend.user_id, 'remove') ? 'Removendo.' : 'Remover'}
+                      </Btn>
+                    </ListRow>
+                  ))}
+                </CardList>
+              ) : (
+                <EmptyState
+                  title="Nenhum amigo ainda"
+                  text="Adicione amigos para convidar para lobbies."
+                  actions={
+                    <Btn tone="primary" icon="plus" go="add-friend">
+                      Adicionar amigo
+                    </Btn>
+                  }
+                />
+              )
+            ) : tab === 'Solicitações' ? (
+              <>
+                <Txt variant="h3">Recebidos</Txt>
+                {friendRequestsIncoming.length ? (
+                  <CardList>
+                    {friendRequestsIncoming.map((request, index) => (
+                      <ListRow key={request.id} last={index === friendRequestsIncoming.length - 1}>
+                        <IdentityBadge
+                          size={34}
+                          identity={identityFromSeed(request.counterpart_id)}
+                          palette={palette}
+                        />
+                        <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
+                          <Text
+                            numberOfLines={2}
+                            style={{
+                              fontSize: 14,
+                              lineHeight: 19,
+                              fontWeight: '800',
+                              color: palette.ink,
+                            }}
+                          >
+                            {playerHandle(request.counterpart_name, request.counterpart_tag)}
+                          </Text>
+                          <Txt variant="tiny">
+                            {`Recebido em ${shortDateTime(request.created_at)}`}
+                          </Txt>
+                          {rowErrors[request.id] ? (
+                            <Txt variant="tiny" color="red">
+                              {rowErrors[request.id]}
+                            </Txt>
+                          ) : null}
+                          <BtnRow>
+                            <Btn
+                              tone="primary"
+                              small
+                              disabled={!!busy && busy.id === request.id}
+                              onPress={() => acceptRequest(request)}
+                            >
+                              {isBusy(request.id, 'accept') ? 'Aceitando.' : 'Aceitar'}
+                            </Btn>
+                            <Btn
+                              tone="ghost"
+                              small
+                              disabled={!!busy && busy.id === request.id}
+                              onPress={() => declineRequest(request)}
+                            >
+                              {isBusy(request.id, 'decline') ? 'Recusando.' : 'Recusar'}
+                            </Btn>
+                          </BtnRow>
+                        </View>
+                      </ListRow>
+                    ))}
+                  </CardList>
+                ) : (
+                  <Card>
+                    <Txt variant="tiny">Nenhum pedido recebido.</Txt>
+                  </Card>
+                )}
+                <Txt variant="h3">Enviados</Txt>
+                {friendRequestsOutgoing.length ? (
+                  <CardList>
+                    {friendRequestsOutgoing.map((request, index) => (
+                      <ListRow key={request.id} last={index === friendRequestsOutgoing.length - 1}>
+                        <IdentityBadge
+                          size={34}
+                          identity={identityFromSeed(request.counterpart_id)}
+                          palette={palette}
+                        />
+                        <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
+                          <Text
+                            numberOfLines={2}
+                            style={{
+                              fontSize: 14,
+                              lineHeight: 19,
+                              fontWeight: '800',
+                              color: palette.ink,
+                            }}
+                          >
+                            {playerHandle(request.counterpart_name, request.counterpart_tag)}
+                          </Text>
+                          <Txt variant="tiny">
+                            {`Enviado em ${shortDateTime(request.created_at)}`}
+                          </Txt>
+                          {rowErrors[request.id] ? (
+                            <Txt variant="tiny" color="red">
+                              {rowErrors[request.id]}
+                            </Txt>
+                          ) : null}
+                          <Btn
+                            tone="ghost"
+                            small
+                            block={false}
+                            disabled={isBusy(request.id, 'cancel')}
+                            onPress={() => cancelRequest(request)}
+                          >
+                            {isBusy(request.id, 'cancel') ? 'Cancelando.' : 'Cancelar'}
+                          </Btn>
+                        </View>
+                      </ListRow>
+                    ))}
+                  </CardList>
+                ) : (
+                  <Card>
+                    <Txt variant="tiny">Nenhum pedido enviado.</Txt>
+                  </Card>
+                )}
+              </>
+            ) : blocks.length ? (
+              <CardList>
+                {blocks.map((block, index) => (
+                  <ListRow key={block.user_id} last={index === blocks.length - 1}>
+                    <IdentityBadge
+                      size={34}
+                      identity={identityFromSeed(block.user_id)}
+                      palette={palette}
+                    />
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
+                        {playerHandle(block.display_name, block.tag)}
+                      </Text>
+                      <Text style={{ fontSize: 13, color: palette.muted }}>Bloqueado</Text>
+                      {rowErrors[block.user_id] ? (
+                        <Txt variant="tiny" color="red">
+                          {rowErrors[block.user_id]}
+                        </Txt>
+                      ) : null}
+                    </View>
+                    <Btn
+                      tone="ghost"
+                      small
+                      block={false}
+                      disabled={isBusy(block.user_id, 'unblock')}
+                      onPress={() => unblock(block.user_id)}
+                    >
+                      {isBusy(block.user_id, 'unblock') ? 'Desbloqueando.' : 'Desbloquear'}
+                    </Btn>
+                  </ListRow>
+                ))}
+              </CardList>
+            ) : (
+              <EmptyState
+                title="Nenhum jogador bloqueado"
+                text="Ninguém está bloqueado na sua conta."
+              />
+            )}
+          </SegContent>
+        </>
       )}
+      <Notice tone="blue" icon="shield">
+        Convidar para lobby só é possível com amizade aceita e sem bloqueio.
+      </Notice>
+      <Btn tone="primary" icon="plus" go="add-friend">
+        Adicionar amigo
+      </Btn>
     </Page>
   );
 }
 
 function AddFriend() {
   const nav = useNav();
-  const [query, setQuery] = useState('');
-  const [searched, setSearched] = useState(false);
-  const search = () => {
-    if (query.trim().length < 3) {
-      nav.toast('Digite pelo menos 3 caracteres, como nome#tag.');
+  const { palette } = useTheme();
+  const { session, friendRequestsIncoming, loadSocial } = useApp();
+  const token = session?.accessToken ?? null;
+  // O perfil público pode abrir a busca já com o nome e a tag reais.
+  const prefill = friendSearchPrefill(
+    typeof nav.params.name === 'string' ? nav.params.name : '',
+    typeof nav.params.tag === 'string' ? nav.params.tag : '',
+  );
+  const [name, setName] = useState(prefill.name);
+  const [tag, setTag] = useState(prefill.tag);
+  const [status, setStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
+  const [results, setResults] = useState<PlayerSearchResult[]>([]);
+  const [searchedQuery, setSearchedQuery] = useState('');
+  const [searchError, setSearchError] = useState('');
+  const [notice, setNotice] = useState<{
+    tone: 'blue' | 'green' | 'orange' | 'red';
+    text: string;
+  } | null>(null);
+  const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState<{ userId: string; action: string } | null>(null);
+  const [requestIds, setRequestIds] = useState<Record<string, string>>({});
+  const requestSeq = useRef(0);
+  const searchLock = useRef(false);
+  const mutationLock = useRef(false);
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  const reloadSocial = () => {
+    loadSocial().catch(() => undefined);
+  };
+
+  const nameOf = (item: PlayerSearchResult) => item.display_name?.trim() || 'esse jogador';
+
+  const setRelation = (userId: string, relation: PlayerRelation) => {
+    setResults((current) =>
+      current.map((item) => (item.user_id === userId ? { ...item, relation } : item)),
+    );
+  };
+
+  const clearRowError = (userId: string) => {
+    setRowErrors((current) => {
+      if (!(userId in current)) {
+        return current;
+      }
+      const next = { ...current };
+      delete next[userId];
+      return next;
+    });
+  };
+
+  const runSearch = async () => {
+    if (!token) {
+      nav.toast('Entre na sua conta para buscar jogadores.');
       return;
     }
-    setSearched(true);
+    const query = composePlayerQuery(name, tag);
+    if (query.length < 3) {
+      nav.toast('Digite pelo menos 3 caracteres, como nome ou tag.');
+      return;
+    }
+    if (searchLock.current) {
+      return;
+    }
+    searchLock.current = true;
+    const seq = ++requestSeq.current;
+    setStatus('loading');
+    setSearchError('');
+    setNotice(null);
+    setRowErrors({});
+    try {
+      const response = await api.users.search(token, query);
+      if (seq !== requestSeq.current || !mounted.current) {
+        return;
+      }
+      setResults(response.results);
+      setSearchedQuery(query);
+      setStatus('ready');
+    } catch (error) {
+      if (seq !== requestSeq.current || !mounted.current) {
+        return;
+      }
+      const code = apiErrorCode(error);
+      setStatus('error');
+      setSearchError(
+        code === 'rate_limited' || code === 'network_unavailable' || code === 'request_timeout'
+          ? friendErrorCopy(code)
+          : 'Não foi possível buscar jogadores agora. Tente de novo.',
+      );
+    } finally {
+      searchLock.current = false;
+    }
   };
+
+  /**
+   * Id do pedido recebido desta pessoa. O contexto normalmente já tem, mas a
+   * busca pode ser a primeira tela depois de um pedido novo: nesse caso relê a
+   * lista antes de aceitar/recusar, sem inventar id.
+   */
+  const resolveIncomingId = async (userId: string): Promise<string | null> => {
+    const known =
+      requestIds[userId] ??
+      friendRequestsIncoming.find((request) => request.counterpart_id === userId)?.id;
+    if (known || !token) {
+      return known ?? null;
+    }
+    try {
+      const response = await api.social.friendRequests(token, 'incoming');
+      return response.requests.find((request) => request.counterpart_id === userId)?.id ?? null;
+    } catch {
+      return null;
+    }
+  };
+
+  const runRowAction = async (
+    userId: string,
+    action: string,
+    run: (value: string) => Promise<void>,
+  ) => {
+    if (!token || mutationLock.current) {
+      return;
+    }
+    mutationLock.current = true;
+    setBusy({ userId, action });
+    clearRowError(userId);
+    try {
+      await run(token);
+    } catch (error) {
+      if (!mounted.current) {
+        return;
+      }
+      const code = apiErrorCode(error);
+      setRowErrors((current) => ({ ...current, [userId]: friendErrorCopy(code) }));
+      if (code === 'friendship_not_found' || code === 'user_not_found') {
+        reloadSocial();
+      }
+    } finally {
+      mutationLock.current = false;
+      if (mounted.current) {
+        setBusy(null);
+      }
+    }
+  };
+
+  const addFriend = (item: PlayerSearchResult) => {
+    if (friendActionFor(item.relation) !== 'add') {
+      return;
+    }
+    void runRowAction(item.user_id, 'add', async (value) => {
+      try {
+        await api.social.requestFriend(value, item.user_id);
+        if (!mounted.current) {
+          return;
+        }
+        setRelation(item.user_id, 'outgoing_request');
+        setNotice({ tone: 'green', text: `Pedido enviado para ${nameOf(item)}.` });
+        reloadSocial();
+      } catch (error) {
+        const code = apiErrorCode(error);
+        if (code === 'incoming_friend_request') {
+          const requestId = incomingRequestId(error);
+          if (!mounted.current) {
+            return;
+          }
+          if (requestId) {
+            setRequestIds((current) => ({ ...current, [item.user_id]: requestId }));
+          }
+          setRelation(item.user_id, 'incoming_request');
+          setNotice({
+            tone: 'orange',
+            text: `${nameOf(item)} já enviou um pedido para você. Aceite abaixo.`,
+          });
+          reloadSocial();
+          return;
+        }
+        if (!mounted.current) {
+          return;
+        }
+        if (code === 'already_friends') {
+          setRelation(item.user_id, 'friend');
+        } else if (code === 'friend_request_exists') {
+          setRelation(item.user_id, 'outgoing_request');
+        }
+        reloadSocial();
+        throw error;
+      }
+    });
+  };
+
+  const acceptExisting = (item: PlayerSearchResult) => {
+    void runRowAction(item.user_id, 'accept', async (value) => {
+      const requestId = await resolveIncomingId(item.user_id);
+      if (!requestId) {
+        if (mounted.current) {
+          setRowErrors((current) => ({
+            ...current,
+            [item.user_id]: friendErrorCopy('friendship_not_found'),
+          }));
+        }
+        reloadSocial();
+        return;
+      }
+      try {
+        await api.social.acceptFriend(value, requestId);
+        if (!mounted.current) {
+          return;
+        }
+        setRelation(item.user_id, 'friend');
+        setNotice({ tone: 'green', text: 'Pedido aceito. Agora vocês são amigos.' });
+        reloadSocial();
+      } catch (error) {
+        if (apiErrorCode(error) === 'friendship_not_found') {
+          if (mounted.current) {
+            setRelation(item.user_id, 'none');
+          }
+          reloadSocial();
+        }
+        throw error;
+      }
+    });
+  };
+
+  const declineExisting = (item: PlayerSearchResult) => {
+    void runRowAction(item.user_id, 'decline', async (value) => {
+      const requestId = await resolveIncomingId(item.user_id);
+      if (!requestId) {
+        if (mounted.current) {
+          setRowErrors((current) => ({
+            ...current,
+            [item.user_id]: friendErrorCopy('friendship_not_found'),
+          }));
+        }
+        reloadSocial();
+        return;
+      }
+      await api.social.declineFriendRequest(value, requestId);
+      if (!mounted.current) {
+        return;
+      }
+      setRelation(item.user_id, 'none');
+      setNotice({ tone: 'blue', text: 'Pedido recusado.' });
+      reloadSocial();
+    });
+  };
+
+  const isBusy = (userId: string, action: string) =>
+    busy?.userId === userId && busy.action === action;
+
   return (
     <Page title="Adicionar amigo">
       <Txt variant="lead">
-        Procure pelo nome de exibição e pela tag. O telefone nunca é usado como busca.
+        Procure pelo nome de exibição, pela tag, ou pelos dois. O telefone nunca é usado como busca.
       </Txt>
-      <Input
-        value={query}
-        onChangeText={setQuery}
-        placeholder="nome#tag"
-        maxLength={60}
-        autoCorrect={false}
-      />
-      <Btn tone="primary" icon="search" onPress={search}>
-        Buscar jogador
+      <Row top gap={10}>
+        <View style={{ flex: 1.4, minWidth: 0 }}>
+          <Field label="Nome">
+            <Input
+              value={name}
+              onChangeText={setName}
+              placeholder="NOME"
+              maxLength={60}
+              autoCapitalize="characters"
+              autoCorrect={false}
+              returnKeyType="search"
+              onSubmitEditing={() => void runSearch()}
+            />
+          </Field>
+        </View>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Field label="Tag">
+            <InputPrefix
+              input={
+                <Input
+                  value={tag}
+                  onChangeText={(value) =>
+                    setTag(
+                      value
+                        .replace(/[^A-Za-z0-9]/g, '')
+                        .slice(0, 12)
+                        .toUpperCase(),
+                    )
+                  }
+                  maxLength={12}
+                  autoCapitalize="characters"
+                  autoCorrect={false}
+                  placeholder="TAG"
+                  returnKeyType="search"
+                  onSubmitEditing={() => void runSearch()}
+                  style={{ borderWidth: 0, borderRadius: 0, minHeight: 50 }}
+                />
+              }
+            >
+              #
+            </InputPrefix>
+          </Field>
+        </View>
+      </Row>
+      <Btn
+        tone="primary"
+        icon="search"
+        onPress={() => void runSearch()}
+        disabled={status === 'loading'}
+      >
+        Buscar
       </Btn>
-      {searched ? (
-        <Notice tone="blue" icon="search">
-          {`Nenhum jogador encontrado para "${query.trim()}". Confira o nome#tag ou peça a tag ao jogador.`}
+      {notice ? (
+        <Notice
+          tone={notice.tone}
+          icon={
+            notice.tone === 'green'
+              ? 'check'
+              : notice.tone === 'red' || notice.tone === 'orange'
+                ? 'alert'
+                : 'info'
+          }
+        >
+          {notice.text}
         </Notice>
-      ) : (
+      ) : null}
+      {status === 'idle' ? (
         <Card tone="flat">
-          <Txt variant="tiny">Digite nome#tag para buscar jogadores.</Txt>
+          <Txt variant="tiny">Digite o nome, a tag, ou os dois para buscar jogadores.</Txt>
         </Card>
-      )}
+      ) : null}
+      {status === 'loading' ? <LoadingState label="Buscando jogadores." variant="list" /> : null}
+      {status === 'error' ? (
+        <View style={{ gap: 8 }}>
+          <Notice tone="orange" icon="alert">
+            {searchError}
+          </Notice>
+          <Btn tone="primary" onPress={() => void runSearch()}>
+            Tentar novamente
+          </Btn>
+        </View>
+      ) : null}
+      {status === 'ready' && results.length === 0 ? (
+        <EmptyState
+          title="Nenhum jogador encontrado"
+          text={`Não encontramos ninguém para "${searchedQuery}". Confira o nome e a tag.`}
+        />
+      ) : null}
+      {status === 'ready' && results.length > 0 ? (
+        <CardList>
+          {results.map((item, index) => {
+            const action = friendActionFor(item.relation);
+            const rowBusy = busy?.userId === item.user_id;
+            return (
+              <ListRow key={item.user_id} last={index === results.length - 1}>
+                <IdentityBadge
+                  size={34}
+                  identity={identityFromSeed(item.user_id)}
+                  palette={palette}
+                />
+                <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
+                  <Text
+                    numberOfLines={2}
+                    style={{ fontSize: 14, lineHeight: 19, fontWeight: '800', color: palette.ink }}
+                  >
+                    {playerHandle(item.display_name, item.tag)}
+                  </Text>
+                  {rowErrors[item.user_id] ? (
+                    <Txt variant="tiny" color="red">
+                      {rowErrors[item.user_id]}
+                    </Txt>
+                  ) : null}
+                  {action === 'accept' ? (
+                    <BtnRow>
+                      <Btn
+                        tone="primary"
+                        small
+                        disabled={!!rowBusy}
+                        onPress={() => acceptExisting(item)}
+                      >
+                        {isBusy(item.user_id, 'accept') ? 'Aceitando.' : 'Aceitar'}
+                      </Btn>
+                      <Btn
+                        tone="ghost"
+                        small
+                        disabled={!!rowBusy}
+                        onPress={() => declineExisting(item)}
+                      >
+                        {isBusy(item.user_id, 'decline') ? 'Recusando.' : 'Recusar'}
+                      </Btn>
+                    </BtnRow>
+                  ) : null}
+                </View>
+                {action === 'accept' ? null : (
+                  <Btn
+                    tone={action === 'add' ? 'primary' : 'ghost'}
+                    small
+                    block={false}
+                    disabled={action !== 'add' || rowBusy}
+                    onPress={() => addFriend(item)}
+                  >
+                    {action === 'add'
+                      ? isBusy(item.user_id, 'add')
+                        ? 'Enviando.'
+                        : 'Adicionar'
+                      : action === 'sent'
+                        ? 'Enviado'
+                        : 'Amigo'}
+                  </Btn>
+                )}
+              </ListRow>
+            );
+          })}
+        </CardList>
+      ) : null}
     </Page>
   );
 }
@@ -507,10 +1191,46 @@ function AddFriend() {
 function ClanProfile() {
   const nav = useNav();
   const { palette } = useTheme();
-  const { clan, clanMembers, clanMessages, loadClan } = useApp();
+  const { clan, clanMembers, clanMessages, loadClan, session } = useApp();
+  const token = session?.accessToken ?? null;
+  const clanId = clan?.id ?? null;
+  const canManageRequests = isAdminRole(clan?.my_role);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [retryTick, setRetryTick] = useState(0);
+  const [requestsInfo, setRequestsInfo] = useState<{
+    clanId: string;
+    count: number | null;
+    failed: boolean;
+  } | null>(null);
+  const [requestsTick, setRequestsTick] = useState(0);
+
+  useEffect(() => {
+    if (!token || !clanId || !canManageRequests) {
+      return;
+    }
+    let active = true;
+    api.clans
+      .requests(token, clanId, 'pending')
+      .then((response) => {
+        if (active) {
+          setRequestsInfo({ clanId, count: response.requests.length, failed: false });
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setRequestsInfo({ clanId, count: null, failed: true });
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [token, clanId, canManageRequests, requestsTick]);
+
+  useScreenFocus('clan', () => {
+    setRequestsTick((value) => value + 1);
+  });
+
   useEffect(() => {
     let active = true;
     loadClan()
@@ -584,6 +1304,40 @@ function ClanProfile() {
   }
   const lastMessage = clanMessages.length ? clanMessages[clanMessages.length - 1] : null;
   const roster = clanMembers.slice(0, 4);
+  const requestsInfoForClan = requestsInfo?.clanId === clanId ? requestsInfo : null;
+  const pendingRequests = requestsInfoForClan?.count ?? null;
+  const requestsFailed = !!requestsInfoForClan?.failed;
+  const requestSub = requestsFailed
+    ? 'Não foi possível contar os pedidos agora'
+    : pendingRequests === null
+      ? 'Pedidos de entrada do clã'
+      : pendingRequests === 0
+        ? 'Nenhum pedido pendente'
+        : `${pendingRequests} ${pendingRequests === 1 ? 'pedido pendente' : 'pedidos pendentes'}`;
+  const rows = [
+    ...(canManageRequests
+      ? [
+          {
+            icon: 'user' as const,
+            title: 'Pedidos de entrada',
+            sub: requestSub,
+            go: 'clan-requests',
+          },
+        ]
+      : []),
+    {
+      icon: 'users' as const,
+      title: 'Membros e cargos',
+      sub: `${clanMembers.length} ${clanMembers.length === 1 ? 'membro' : 'membros'}`,
+      go: 'clan-members',
+    },
+    {
+      icon: 'gear' as const,
+      title: 'Configurações do clã',
+      sub: 'Editar nome, descrição e entrada',
+      go: 'clan-settings',
+    },
+  ];
   return (
     <Page
       brandHeader
@@ -779,6 +1533,21 @@ function ClanProfile() {
         </View>
       </View>
 
+      <CardList>
+        {rows.map((item, index, all) => (
+          <ListRow key={item.title} last={index === all.length - 1} onPress={() => nav.go(item.go)}>
+            <ListIcon icon={item.icon} />
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
+                {item.title}
+              </Text>
+              <Text style={{ fontSize: 13, color: palette.muted }}>{item.sub}</Text>
+            </View>
+            <Text style={{ color: palette.muted }}>›</Text>
+          </ListRow>
+        ))}
+      </CardList>
+
       <View style={{ gap: 12 }}>
         <SectionTitle right={<Muted>{`${clanMembers.length} membros`}</Muted>}>
           Vestiário
@@ -920,24 +1689,11 @@ function ClanProfile() {
   );
 }
 
-function joinErrorMessage(code: string): string {
-  const map: Record<string, string> = {
-    already_member: 'Você já é membro deste clã.',
-    already_in_clan: 'Você já está em outro clã. Saia do atual antes de entrar em outro.',
-    clan_full: 'Clã cheio. Volte quando abrir uma vaga.',
-    clan_cooldown: 'Você saiu de um clã há menos de 7 dias. Tente novamente mais tarde.',
-    clan_closed: 'Este clã não aceita novas entradas.',
-    not_found: 'Clã não encontrado. Atualize a lista.',
-    network_unavailable: 'Sem conexão. Tente novamente.',
-    request_timeout: 'A conexão demorou demais. Tente novamente.',
-  };
-  return map[code] ?? 'Não foi possível entrar no clã. Tente novamente.';
-}
-
 type ClanOpenFilter = 'all' | 'open' | 'closed';
 
 function ClanDiscovery() {
   const nav = useNav();
+  const { palette } = useTheme();
   const { session, clan: myClan, loadClan } = useApp();
   const token = session?.accessToken ?? null;
   const [query, setQuery] = useState('');
@@ -952,8 +1708,17 @@ function ClanDiscovery() {
   const [joinError, setJoinError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [retryTick, setRetryTick] = useState(0);
+  const [myRequests, setMyRequests] = useState<{
+    status: 'ready' | 'error';
+    requests: MyClanRequest[];
+  } | null>(null);
+  const [requestsTick, setRequestsTick] = useState(0);
+  const [cancelBusyId, setCancelBusyId] = useState<string | null>(null);
+  const [requestError, setRequestError] = useState('');
   const requestSeq = useRef(0);
+  const requestsSeq = useRef(0);
   const joinLock = useRef<string | null>(null);
+  const cancelLock = useRef<string | null>(null);
   const mounted = useRef(true);
 
   useEffect(() => {
@@ -997,6 +1762,32 @@ function ClanDiscovery() {
       });
   }, [token, appliedQuery, openFilter, withSlots, requestKey]);
 
+  useEffect(() => {
+    if (!token) {
+      return;
+    }
+    const run = ++requestsSeq.current;
+    api.clans
+      .myRequests(token, 'pending')
+      .then((response) => {
+        if (run !== requestsSeq.current) {
+          return;
+        }
+        setMyRequests({ status: 'ready', requests: response.requests });
+      })
+      .catch(() => {
+        if (run !== requestsSeq.current) {
+          return;
+        }
+        setMyRequests({ status: 'error', requests: [] });
+      });
+  }, [token, requestsTick]);
+
+  useScreenFocus('clan-discovery', () => {
+    setRetryTick((value) => value + 1);
+    setRequestsTick((value) => value + 1);
+  });
+
   const joinNow = useCallback(
     async (target: Clan) => {
       if (!token || joinLock.current) {
@@ -1006,7 +1797,15 @@ function ClanDiscovery() {
       setBusyId(target.id);
       setJoinError(null);
       try {
-        await api.clans.join(token, target.id);
+        const result = await api.clans.join(token, target.id);
+        if (result.status === 'pending') {
+          if (mounted.current) {
+            setJoinError('Este clã passou a exigir aprovação. Abra o clã para enviar o pedido.');
+            setRequestsTick((value) => value + 1);
+            setRetryTick((value) => value + 1);
+          }
+          return;
+        }
         try {
           await loadClan();
         } catch {
@@ -1021,7 +1820,7 @@ function ClanDiscovery() {
         if (!mounted.current) {
           return;
         }
-        setJoinError(joinErrorMessage(apiErrorCode(error)));
+        setJoinError(clanRequestErrorCopy(apiErrorCode(error)));
         if (apiErrorCode(error) === 'already_member') {
           loadClan().catch(() => {
             // O clã já existe no contexto; abrir a tela refaz a leitura.
@@ -1037,9 +1836,48 @@ function ClanDiscovery() {
     [token, loadClan, nav],
   );
 
+  const cancelMyRequest = useCallback(
+    async (request: MyClanRequest) => {
+      if (!token || cancelLock.current) {
+        return;
+      }
+      cancelLock.current = request.id;
+      setCancelBusyId(request.id);
+      setRequestError('');
+      try {
+        await api.clans.cancelRequest(token, request.clan_id, request.id);
+        if (!mounted.current) {
+          return;
+        }
+        nav.toast('Pedido cancelado.');
+        setRequestsTick((value) => value + 1);
+        setRetryTick((value) => value + 1);
+      } catch (error) {
+        if (!mounted.current) {
+          return;
+        }
+        const code = apiErrorCode(error);
+        setRequestError(clanRequestErrorCopy(code));
+        if (code === 'not_found' || code === 'request_not_pending') {
+          setRequestsTick((value) => value + 1);
+          setRetryTick((value) => value + 1);
+        }
+      } finally {
+        cancelLock.current = null;
+        if (mounted.current) {
+          setCancelBusyId(null);
+        }
+      }
+    },
+    [token, nav],
+  );
+
   const searching = status === 'loading';
   const empty = status === 'ready' && clans.length === 0;
   const hasFilters = appliedQuery.length > 0 || openFilter !== 'all' || withSlots;
+  const pendingRequests = myRequests?.status === 'ready' ? myRequests.requests : [];
+  const requestsLoading = myRequests === null;
+  const requestsError = myRequests?.status === 'error';
   const clearFilters = () => {
     setQuery('');
     setAppliedQuery('');
@@ -1117,6 +1955,52 @@ function ClanDiscovery() {
       </ChipRow>
       <Txt variant="tiny">Filtro por esporte ainda não disponível.</Txt>
 
+      <View style={{ gap: 8 }}>
+        <Txt variant="h3">Meus pedidos</Txt>
+        {requestsLoading ? (
+          <Txt variant="tiny">Carregando seus pedidos…</Txt>
+        ) : requestsError ? (
+          <View style={{ gap: 6 }}>
+            <Txt variant="tiny">Não foi possível carregar seus pedidos.</Txt>
+            <TextBtn onPress={() => setRequestsTick((value) => value + 1)}>
+              Tentar novamente
+            </TextBtn>
+          </View>
+        ) : pendingRequests.length === 0 ? (
+          <Txt variant="tiny">Nenhum pedido pendente.</Txt>
+        ) : (
+          <CardList>
+            {pendingRequests.map((request, index) => (
+              <ListRow key={request.id} last={index === pendingRequests.length - 1}>
+                <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+                  <Text
+                    numberOfLines={2}
+                    style={{ fontSize: 14, lineHeight: 19, fontWeight: '800', color: palette.ink }}
+                  >
+                    {playerHandle(request.clan_name, request.clan_tag)}
+                  </Text>
+                  <Txt variant="tiny">{`Enviado em ${shortDateTime(request.created_at)}`}</Txt>
+                </View>
+                <Btn
+                  tone="ghost"
+                  small
+                  block={false}
+                  disabled={cancelBusyId === request.id}
+                  onPress={() => void cancelMyRequest(request)}
+                >
+                  {cancelBusyId === request.id ? 'Cancelando.' : 'Cancelar'}
+                </Btn>
+              </ListRow>
+            ))}
+          </CardList>
+        )}
+        {requestError ? (
+          <Txt variant="tiny" color="red">
+            {requestError}
+          </Txt>
+        ) : null}
+      </View>
+
       {joinError ? (
         <View style={{ gap: 6 }}>
           <Notice tone="orange" icon="alert">
@@ -1154,25 +2038,20 @@ function ClanDiscovery() {
             const full = clan.members >= clan.max_members;
             const policy = clan.join_policy;
             const busy = busyId === clan.id;
-            let actionLabel = 'Solicitar';
-            let actionTone: 'primary' | 'ghost' = 'ghost';
+            const cardAction = clanCardAction({
+              is_member: isMine,
+              my_request: clan.my_request,
+              join_policy: policy,
+              full,
+            });
+            const actionTone: 'primary' | 'ghost' =
+              cardAction === 'open' || cardAction === 'join' ? 'primary' : 'ghost';
             let action: (() => void) | null = null;
-            if (isMine) {
-              actionLabel = 'Abrir';
-              actionTone = 'primary';
+            if (cardAction === 'open') {
               action = () => nav.replace('clan');
-            } else if (full) {
-              actionLabel = 'Cheio';
-              action = null;
-            } else if (policy === 'closed') {
-              actionLabel = 'Fechado';
-              action = null;
-            } else if (policy === 'open') {
-              actionLabel = busy ? 'Entrando…' : 'Entrar';
-              actionTone = 'primary';
+            } else if (cardAction === 'join') {
               action = () => void joinNow(clan);
-            } else {
-              actionLabel = 'Solicitar';
+            } else if (cardAction === 'request' || cardAction === 'resend') {
               action = () => nav.go('clan-join', { clanId: clan.id });
             }
             return (
@@ -1185,6 +2064,9 @@ function ClanDiscovery() {
                       {joinPolicyLabel(policy)}
                     </Badge>
                     {isMine ? <Badge tone="green">Seu clã</Badge> : null}
+                    {clan.my_request?.status === 'pending' ? (
+                      <Badge tone="blue">Pedido pendente</Badge>
+                    ) : null}
                   </Row>
                   <Txt variant="tiny">
                     {clan.members}/{clan.max_members}
@@ -1196,13 +2078,11 @@ function ClanDiscovery() {
                 <Txt variant="tiny">{displayClanTag(clan.tag)}</Txt>
                 <Row between style={{ marginTop: 12 }}>
                   <Txt variant="tiny" style={{ flexShrink: 1 }}>
-                    {isMine
-                      ? 'Você já participa deste clã'
-                      : full
-                        ? 'Sem vaga'
-                        : policy === 'closed'
-                          ? 'Não aceita entradas'
-                          : `${Math.max(0, clan.max_members - clan.members)} vagas`}
+                    {clanCardHint({
+                      action: cardAction,
+                      myRequestStatus: clan.my_request?.status,
+                      vacancies: clan.max_members - clan.members,
+                    })}
                   </Txt>
                   <Btn
                     tone={actionTone}
@@ -1211,7 +2091,7 @@ function ClanDiscovery() {
                     disabled={action === null || busy}
                     onPress={action ?? undefined}
                   >
-                    {actionLabel}
+                    {clanCardActionLabel(cardAction, busy)}
                   </Btn>
                 </Row>
               </Card>
@@ -1429,7 +2309,7 @@ function ClanJoin() {
   const [loadError, setLoadError] = useState('Não foi possível carregar o clã.');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
-  const [pending, setPending] = useState(false);
+  const [joinResult, setJoinResult] = useState<ClanJoinResult | null>(null);
   const [failure, setFailure] = useState<JoinFailure | null>(null);
   const [retryTick, setRetryTick] = useState(0);
   const submitLock = useRef(false);
@@ -1483,6 +2363,9 @@ function ClanJoin() {
   const isClosed = detail?.join_policy === 'closed';
   const canAsk = !!detail && !isMine && !isFull && !isClosed;
   const approval = detail?.join_policy === 'approval';
+  const joinStep = clanJoinState(detail?.my_request, joinResult);
+  const priorRequest =
+    detail?.my_request?.status === 'rejected' || detail?.my_request?.status === 'cancelled';
 
   const submit = async () => {
     if (!detail || !token || submitLock.current) {
@@ -1507,33 +2390,26 @@ function ClanJoin() {
         }
         return;
       }
-      setPending(true);
+      setJoinResult(result);
     } catch (error) {
       if (!mounted.current) {
         return;
       }
       const code = apiErrorCode(error);
       if (code === 'already_member') {
-        setFailure({ text: 'Você já é membro deste clã.', action: 'open' });
+        setFailure({ text: clanRequestErrorCopy(code), action: 'open' });
       } else if (code === 'already_in_clan') {
-        setFailure({
-          text: 'Você já está em outro clã. Saia do atual antes de entrar em outro.',
-        });
+        setFailure({ text: clanRequestErrorCopy(code) });
       } else if (code === 'clan_full') {
-        setFailure({ text: 'Clã cheio. Volte quando abrir uma vaga.', action: 'refresh' });
+        setFailure({ text: clanRequestErrorCopy(code), action: 'refresh' });
       } else if (code === 'clan_cooldown') {
-        setFailure({
-          text: 'Você saiu de um clã há menos de 7 dias. Tente novamente mais tarde.',
-        });
+        setFailure({ text: clanRequestErrorCopy(code) });
       } else if (code === 'clan_closed') {
-        setFailure({
-          text: 'Este clã não aceita mais entradas.',
-          action: 'refresh',
-        });
+        setFailure({ text: clanRequestErrorCopy(code), action: 'refresh' });
       } else if (code === 'not_found') {
-        setFailure({ text: 'Este clã não existe mais.', action: 'back' });
+        setFailure({ text: clanRequestErrorCopy(code), action: 'back' });
       } else {
-        setFailure({ text: joinErrorMessage(code) });
+        setFailure({ text: clanRequestErrorCopy(code) });
       }
     } finally {
       submitLock.current = false;
@@ -1634,7 +2510,7 @@ function ClanJoin() {
     );
   }
 
-  if (pending) {
+  if (joinStep === 'pending') {
     return (
       <Page title={detail.name}>
         <StateScreen
@@ -1754,10 +2630,350 @@ function ClanJoin() {
             </View>
           ) : null}
           <Btn tone="primary" onPress={submit} disabled={busy || !canAsk}>
-            {busy ? 'Enviando…' : approval ? 'Solicitar entrada' : 'Entrar no clã'}
+            {busy
+              ? 'Enviando…'
+              : approval
+                ? priorRequest
+                  ? 'Solicitar de novo'
+                  : 'Solicitar entrada'
+                : 'Entrar no clã'}
           </Btn>
         </>
       )}
+    </Page>
+  );
+}
+
+type ClanRequestTab = 'pending' | 'history';
+
+function ClanRequests() {
+  const nav = useNav();
+  const { palette } = useTheme();
+  const { clan, clanMembers, session, loadClan } = useApp();
+  const token = session?.accessToken ?? null;
+  const [tab, setTab] = useState<ClanRequestTab>('pending');
+  const [data, setData] = useState<{
+    key: string;
+    status: 'ready' | 'error';
+    requests: ClanJoinRequestRow[];
+  } | null>(null);
+  const [retryTick, setRetryTick] = useState(0);
+  const [busy, setBusy] = useState<{ id: string; approve: boolean } | null>(null);
+  const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
+  const [notice, setNotice] = useState<{ tone: 'orange' | 'blue'; text: string } | null>(null);
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const [noteOpen, setNoteOpen] = useState<Record<string, boolean>>({});
+  const [forbidden, setForbidden] = useState(false);
+  const mutationLock = useRef(false);
+  const mounted = useRef(true);
+  const requestSeq = useRef(0);
+  const clanId = clan?.id ?? null;
+  const canManage = isAdminRole(clan?.my_role) && !forbidden;
+  const listKey = `${clanId ?? 'none'}|${tab}|${retryTick}`;
+  const rows = data?.key === listKey && data.status === 'ready' ? data.requests : [];
+  const status: 'loading' | 'ready' | 'error' = data?.key === listKey ? data.status : 'loading';
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!token || !clanId || !canManage) {
+      return;
+    }
+    const run = ++requestSeq.current;
+    api.clans
+      .requests(token, clanId, tab)
+      .then((response) => {
+        if (run !== requestSeq.current) {
+          return;
+        }
+        setData({ key: listKey, status: 'ready', requests: response.requests });
+      })
+      .catch(() => {
+        if (run !== requestSeq.current) {
+          return;
+        }
+        setData({ key: listKey, status: 'error', requests: [] });
+      });
+  }, [token, clanId, tab, listKey, canManage]);
+
+  const clearRowError = (id: string) => {
+    setRowErrors((current) => {
+      if (!(id in current)) {
+        return current;
+      }
+      const next = { ...current };
+      delete next[id];
+      return next;
+    });
+  };
+
+  const decide = async (request: ClanJoinRequestRow, approve: boolean) => {
+    if (!token || !clanId || mutationLock.current) {
+      return;
+    }
+    mutationLock.current = true;
+    setBusy({ id: request.id, approve });
+    setNotice(null);
+    clearRowError(request.id);
+    try {
+      await api.clans.decideRequest(token, clanId, request.id, approve, notes[request.id]);
+      if (!mounted.current) {
+        return;
+      }
+      setNotes((current) => {
+        const next = { ...current };
+        delete next[request.id];
+        return next;
+      });
+      setNoteOpen((current) => {
+        const next = { ...current };
+        delete next[request.id];
+        return next;
+      });
+      nav.toast(approve ? 'Pedido aprovado.' : 'Pedido recusado.');
+      if (approve) {
+        loadClan().catch(() => {
+          // A lista já recarrega; a contagem volta a ser lida ao abrir o clã.
+        });
+      }
+      setRetryTick((value) => value + 1);
+    } catch (error) {
+      if (!mounted.current) {
+        return;
+      }
+      const code = apiErrorCode(error);
+      if (code === 'request_not_pending') {
+        setNotice({ tone: 'orange', text: clanRequestErrorCopy(code) });
+        setRetryTick((value) => value + 1);
+      } else if (
+        code === 'admin_required' ||
+        code === 'owner_required' ||
+        code === 'not_a_member'
+      ) {
+        setForbidden(true);
+        setNotice({ tone: 'orange', text: clanRequestErrorCopy(code) });
+      } else {
+        setRowErrors((current) => ({
+          ...current,
+          [request.id]: clanRequestErrorCopy(code),
+        }));
+      }
+    } finally {
+      mutationLock.current = false;
+      if (mounted.current) {
+        setBusy(null);
+      }
+    }
+  };
+
+  if (!clan) {
+    return (
+      <Page title="Pedidos de entrada">
+        <EmptyState
+          title="Você não está em um clã"
+          text="Entre em um clã para acompanhar os pedidos de entrada."
+          actions={
+            <Btn tone="primary" go="clan-discovery">
+              Descobrir clãs
+            </Btn>
+          }
+        />
+      </Page>
+    );
+  }
+
+  if (!canManage) {
+    return (
+      <Page title="Pedidos de entrada" sub={clan.name}>
+        <StateScreen
+          icon="shield"
+          title="Sem permissão para ver pedidos"
+          text={notice?.text ?? 'Só o Dono e os Oficiais podem ver os pedidos de entrada.'}
+          actions={
+            <Btn tone="ghost" back>
+              Voltar
+            </Btn>
+          }
+        />
+      </Page>
+    );
+  }
+
+  const deciderLabel = (request: ClanJoinRequestRow): string => {
+    if (!request.decided_by) {
+      return 'Não informado';
+    }
+    if (request.decided_by === session?.userId) {
+      return 'Você';
+    }
+    const member = clanMembers.find((item) => item.user_id === request.decided_by);
+    return member ? playerHandle(member.display_name, member.tag) : 'Liderança do clã';
+  };
+
+  return (
+    <Page title="Pedidos de entrada" sub={clan.name}>
+      <Seg>
+        <SegBtn
+          on={tab === 'pending'}
+          onPress={() => {
+            setTab('pending');
+            setNotice(null);
+          }}
+        >
+          {`Pendentes${tab === 'pending' && status === 'ready' && rows.length > 0 ? ` (${rows.length})` : ''}`}
+        </SegBtn>
+        <SegBtn
+          on={tab === 'history'}
+          onPress={() => {
+            setTab('history');
+            setNotice(null);
+          }}
+        >
+          Histórico
+        </SegBtn>
+      </Seg>
+      <SegContent value={tab}>
+        {notice ? (
+          <Notice tone={notice.tone} icon="alert">
+            {notice.text}
+          </Notice>
+        ) : null}
+
+        {status === 'loading' ? (
+          <LoadingState label="Buscando pedidos." variant="list" />
+        ) : status === 'error' ? (
+          <StateScreen
+            icon="wifi-off"
+            title="Não foi possível carregar os pedidos"
+            text="Verifique a conexão e tente novamente."
+            actions={
+              <Btn tone="primary" onPress={() => setRetryTick((value) => value + 1)}>
+                Tentar novamente
+              </Btn>
+            }
+          />
+        ) : rows.length === 0 ? (
+          <EmptyState
+            title={tab === 'pending' ? 'Nenhum pedido pendente' : 'Nenhum pedido no histórico'}
+            text={
+              tab === 'pending'
+                ? 'Quando alguém pedir entrada, o pedido aparece aqui.'
+                : 'Aprovações e recusas aparecem aqui.'
+            }
+          />
+        ) : (
+          <CardList>
+            {rows.map((request, index) => {
+              const requestBusy = busy?.id === request.id;
+              const note = notes[request.id] ?? '';
+              const showNote = !!noteOpen[request.id] || note.length > 0;
+              const rowError = rowErrors[request.id];
+              return (
+                <ListRow key={request.id} last={index === rows.length - 1}>
+                  <IdentityBadge
+                    size={34}
+                    identity={identityFromSeed(request.user_id)}
+                    palette={palette}
+                  />
+                  <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
+                    <Text
+                      numberOfLines={2}
+                      style={{
+                        fontSize: 14,
+                        lineHeight: 19,
+                        fontWeight: '800',
+                        color: palette.ink,
+                      }}
+                    >
+                      {playerHandle(request.display_name, request.tag)}
+                    </Text>
+                    <Txt variant="tiny">{`Pedido em ${shortDateTime(request.created_at)}`}</Txt>
+                    {request.message ? <Txt variant="sub">{request.message}</Txt> : null}
+                    {tab === 'history' ? (
+                      <>
+                        <Badge
+                          tone={
+                            request.status === 'approved'
+                              ? 'green'
+                              : request.status === 'rejected'
+                                ? 'red'
+                                : request.status === 'cancelled'
+                                  ? 'orange'
+                                  : 'blue'
+                          }
+                        >
+                          {clanRequestStatusLabel(request.status)}
+                        </Badge>
+                        <Txt variant="tiny">
+                          {request.decided_at
+                            ? `Decidido em ${shortDateTime(request.decided_at)}`
+                            : 'Decisão sem data registrada'}
+                        </Txt>
+                        <Txt variant="tiny">{`Por ${deciderLabel(request)}`}</Txt>
+                        {request.decision_note ? (
+                          <Txt variant="sub">{`Nota: ${request.decision_note}`}</Txt>
+                        ) : null}
+                      </>
+                    ) : (
+                      <>
+                        {showNote ? (
+                          <Input
+                            value={note}
+                            onChangeText={(value) =>
+                              setNotes((current) => ({ ...current, [request.id]: value }))
+                            }
+                            placeholder="Nota (opcional)"
+                            maxLength={200}
+                          />
+                        ) : null}
+                        <TextBtn
+                          muted
+                          onPress={() =>
+                            setNoteOpen((current) => ({
+                              ...current,
+                              [request.id]: !current[request.id],
+                            }))
+                          }
+                        >
+                          {showNote ? 'Ocultar nota' : 'Incluir nota'}
+                        </TextBtn>
+                        {rowError ? (
+                          <Txt variant="tiny" color="red">
+                            {rowError}
+                          </Txt>
+                        ) : null}
+                        <BtnRow>
+                          <Btn
+                            tone="primary"
+                            small
+                            disabled={!!busy}
+                            onPress={() => void decide(request, true)}
+                          >
+                            {requestBusy && busy?.approve ? 'Aprovando.' : 'Aprovar'}
+                          </Btn>
+                          <Btn
+                            tone="ghost"
+                            small
+                            disabled={!!busy}
+                            onPress={() => void decide(request, false)}
+                          >
+                            {requestBusy && busy && !busy.approve ? 'Recusando.' : 'Recusar'}
+                          </Btn>
+                        </BtnRow>
+                      </>
+                    )}
+                  </View>
+                </ListRow>
+              );
+            })}
+          </CardList>
+        )}
+      </SegContent>
     </Page>
   );
 }
@@ -2136,7 +3352,7 @@ function ClanPolicyOption({
   disabled: boolean;
   onPress: () => void;
 }) {
-  const { palette, dark } = useTheme();
+  const { palette } = useTheme();
   return (
     <Pressable
       accessibilityRole="radio"
@@ -2170,9 +3386,7 @@ function ClanPolicyOption({
           justifyContent: 'center',
         }}
       >
-        {selected ? (
-          <Icon name="check" size={14} color={dark ? palette.brandInk : palette.ink} />
-        ) : null}
+        {selected ? <Icon name="check" size={14} color={palette.brandInk} /> : null}
       </View>
       <View style={{ flex: 1 }}>
         <Text style={{ fontSize: 14, lineHeight: 18, fontWeight: '800', color: palette.ink }}>
@@ -4113,7 +5327,9 @@ function Notifications() {
   const [inviteErrors, setInviteErrors] = useState<Record<string, string>>({});
   const [inviteBlocks, setInviteBlocks] = useState<Record<string, ClanInviteBlock>>({});
   const [joined, setJoined] = useState<{ id: string; clanName: string }[]>([]);
+  const [refreshing, setRefreshing] = useState(false);
   const inviteLock = useRef<string | null>(null);
+  const refreshingLock = useRef(false);
   const mounted = useRef(true);
   const actionsLocked = inviteBusy !== null;
 
@@ -4175,6 +5391,27 @@ function Notifications() {
       setFailed(feed.status === 'rejected');
       setLoading(false);
     });
+  };
+
+  // Pull-to-refresh mantém a lista atual na tela enquanto busca; só o indicador
+  // nativo aparece. Em falha, o conteúdo anterior continua visível.
+  const refresh = async () => {
+    if (refreshingLock.current) {
+      return;
+    }
+    refreshingLock.current = true;
+    setRefreshing(true);
+    try {
+      const [feed] = await Promise.allSettled([loadNotifications(), loadInvites()]);
+      if (mounted.current) {
+        setFailed(feed.status === 'rejected');
+      }
+    } finally {
+      refreshingLock.current = false;
+      if (mounted.current) {
+        setRefreshing(false);
+      }
+    }
   };
 
   const clearInviteState = (inviteId: string) => {
@@ -4363,6 +5600,12 @@ function Notifications() {
       nav.go('lobby-detail', matchId ? { matchId } : undefined);
       return;
     }
+    // Fallback para `kind`/`data` conhecidos que não caíram nas regras acima
+    // (ex.: `friend_accepted`). `notifications` é a própria central: não navega.
+    const route = notificationRouteFor({ ...data, kind: item.kind });
+    if (route && route.screen !== 'notifications') {
+      nav.go(route.screen, Object.keys(route.params).length ? route.params : undefined);
+    }
   };
 
   if (loading) {
@@ -4392,7 +5635,17 @@ function Notifications() {
 
   if (!notifications.length && !invites.length && !joined.length && !invitesFailed && !failed) {
     return (
-      <Page title="Notificações">
+      <Page
+        title="Notificações"
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => void refresh()}
+            tintColor={palette.ink}
+            colors={[palette.ink]}
+          />
+        }
+      >
         <EmptyState
           title="Nenhuma notificação"
           text="Prazos, reservas, convites e resultados aparecem aqui."
@@ -4405,6 +5658,14 @@ function Notifications() {
     <Page
       title="Notificações"
       sub={unreadNotifications > 0 ? `${unreadNotifications} não lidas` : 'Tudo em dia'}
+      refreshControl={
+        <RefreshControl
+          refreshing={refreshing}
+          onRefresh={() => void refresh()}
+          tintColor={palette.ink}
+          colors={[palette.ink]}
+        />
+      }
     >
       <Row between>
         <Txt variant="h3">Convites de clã{invites.length > 0 ? ` (${invites.length})` : ''}</Txt>
@@ -4548,7 +5809,6 @@ function Notifications() {
                   <View style={{ flex: 1 }}>
                     <Row between>
                       <Text
-                        numberOfLines={2}
                         style={{ flex: 1, fontSize: 14, fontWeight: '800', color: palette.ink }}
                       >
                         {item.title}
@@ -5259,13 +6519,6 @@ function BlockUser() {
   );
 }
 
-type PendingClanInvite = {
-  id: string;
-  userId: string;
-  name: string;
-  createdAt: string;
-};
-
 function ClanInvite() {
   const nav = useNav();
   const { palette } = useTheme();
@@ -5277,16 +6530,20 @@ function ClanInvite() {
   const [sendingIds, setSendingIds] = useState<Record<string, boolean>>({});
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
   const [rowBlocks, setRowBlocks] = useState<Record<string, string>>({});
-  const [pending, setPending] = useState<PendingClanInvite[]>([]);
+  const [pending, setPending] = useState<ClanInviteData[]>([]);
+  const [pendingStatus, setPendingStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [pendingTick, setPendingTick] = useState(0);
+  const [sentTo, setSentTo] = useState<Record<string, true>>({});
+  const [inviteByUser, setInviteByUser] = useState<Record<string, string>>({});
   const [cancelBusy, setCancelBusy] = useState<string | null>(null);
   const [cancelErrors, setCancelErrors] = useState<Record<string, string>>({});
   const sendingRef = useRef<Set<string>>(new Set());
   const cancelLock = useRef<string | null>(null);
+  const pendingSeq = useRef(0);
   const mounted = useRef(true);
   const canInvite = isAdminRole(clan?.my_role);
   const isFull = !!clan && clan.members >= clan.max_members;
   const memberIds = new Set(clanMembers.map((member) => member.user_id));
-  const pendingIds = new Set(pending.map((invite) => invite.userId));
   const nameOf = (friend: { display_name: string | null }) =>
     friend.display_name?.trim() || 'Jogador';
 
@@ -5319,6 +6576,41 @@ function ClanInvite() {
     };
   }, [loadSocial, friends.length]);
 
+  useEffect(() => {
+    if (!token || !clan || !canInvite) {
+      return;
+    }
+    let active = true;
+    const run = ++pendingSeq.current;
+    api.clans
+      .invites(token, clan.id, 'pending')
+      .then((response) => {
+        if (!active || run !== pendingSeq.current) {
+          return;
+        }
+        setPending(response.invites);
+        setPendingStatus('ready');
+      })
+      .catch(() => {
+        if (!active || run !== pendingSeq.current) {
+          return;
+        }
+        setPendingStatus('error');
+      });
+    return () => {
+      active = false;
+    };
+  }, [token, clan, canInvite, pendingTick]);
+
+  useScreenFocus('clan-invite', () => {
+    setPendingTick((value) => value + 1);
+  });
+
+  const reloadPending = () => {
+    setPendingStatus('loading');
+    setPendingTick((value) => value + 1);
+  };
+
   const clearRow = (userId: string) => {
     setRowErrors((current) => {
       const next = { ...current };
@@ -5338,7 +6630,7 @@ function ClanInvite() {
     }
     if (
       memberIds.has(friend.user_id) ||
-      pendingIds.has(friend.user_id) ||
+      sentTo[friend.user_id] ||
       sendingRef.current.has(friend.user_id)
     ) {
       return;
@@ -5351,35 +6643,32 @@ function ClanInvite() {
       if (!mounted.current) {
         return;
       }
-      setPending((current) => [
-        {
-          id: created.id,
-          userId: friend.user_id,
-          name: nameOf(friend),
-          createdAt: created.created_at,
-        },
-        ...current.filter((item) => item.userId !== friend.user_id),
-      ]);
+      setSentTo((current) => ({ ...current, [friend.user_id]: true }));
+      setInviteByUser((current) => ({ ...current, [friend.user_id]: created.id }));
       AccessibilityInfo.announceForAccessibility('Convite enviado');
+      setPendingTick((value) => value + 1);
     } catch (cause) {
       if (!mounted.current) {
         return;
       }
       const code = apiErrorCode(cause);
+      if (code === 'already_invited') {
+        setSentTo((current) => ({ ...current, [friend.user_id]: true }));
+        setPendingTick((value) => value + 1);
+        return;
+      }
       const block =
         code === 'not_friends'
           ? 'Só é possível convidar amigos.'
           : code === 'blocked'
             ? 'Não é possível convidar esta pessoa.'
-            : code === 'already_invited'
-              ? 'Este convite já foi enviado.'
-              : code === 'already_member'
-                ? 'Essa pessoa já está no clã.'
-                : code === 'clan_full'
-                  ? 'O clã está cheio.'
-                  : code === 'cannot_invite_self'
-                    ? 'Você não pode convidar a si mesmo.'
-                    : null;
+            : code === 'already_member'
+              ? 'Essa pessoa já está no clã.'
+              : code === 'clan_full'
+                ? 'O clã está cheio.'
+                : code === 'cannot_invite_self'
+                  ? 'Você não pode convidar a si mesmo.'
+                  : null;
       if (block) {
         setRowBlocks((current) => ({ ...current, [friend.user_id]: block }));
       } else {
@@ -5400,7 +6689,33 @@ function ClanInvite() {
     }
   };
 
-  const cancel = async (invite: PendingClanInvite) => {
+  const inviteeLabel = (invite: ClanInviteData): string => {
+    if (invite.invitee_display_name?.trim()) {
+      return playerHandle(invite.invitee_display_name, invite.invitee_tag);
+    }
+    const userId = Object.keys(inviteByUser).find((key) => inviteByUser[key] === invite.id);
+    const friend = userId ? friends.find((item) => item.user_id === userId) : null;
+    return friend ? playerHandle(friend.display_name, friend.tag) : 'Convite pendente';
+  };
+
+  const forgetInviteUser = (inviteId: string) => {
+    const userId = Object.keys(inviteByUser).find((key) => inviteByUser[key] === inviteId);
+    if (!userId) {
+      return;
+    }
+    setInviteByUser((current) => {
+      const next = { ...current };
+      delete next[userId];
+      return next;
+    });
+    setSentTo((current) => {
+      const next = { ...current };
+      delete next[userId];
+      return next;
+    });
+  };
+
+  const cancel = async (invite: ClanInviteData) => {
     if (!clan || !token || cancelLock.current) {
       return;
     }
@@ -5417,6 +6732,8 @@ function ClanInvite() {
         return;
       }
       setPending((current) => current.filter((item) => item.id !== invite.id));
+      forgetInviteUser(invite.id);
+      setPendingTick((value) => value + 1);
       AccessibilityInfo.announceForAccessibility('Convite cancelado');
     } catch (cause) {
       if (!mounted.current) {
@@ -5430,6 +6747,7 @@ function ClanInvite() {
         code === 'invite_expired'
       ) {
         setPending((current) => current.filter((item) => item.id !== invite.id));
+        forgetInviteUser(invite.id);
       } else {
         setCancelErrors((current) => ({
           ...current,
@@ -5553,7 +6871,7 @@ function ClanInvite() {
           {matching.map((friend, index) => {
             const name = nameOf(friend);
             const isMember = memberIds.has(friend.user_id);
-            const isPending = pendingIds.has(friend.user_id);
+            const isPending = !!sentTo[friend.user_id] || !!inviteByUser[friend.user_id];
             const block = rowBlocks[friend.user_id];
             const rowError = rowErrors[friend.user_id];
             const sending = !!sendingIds[friend.user_id];
@@ -5604,7 +6922,12 @@ function ClanInvite() {
         </CardList>
       )}
 
-      {pending.length > 0 ? (
+      {pendingStatus === 'error' ? (
+        <View style={{ gap: 6 }}>
+          <Txt variant="tiny">Não foi possível carregar os convites pendentes.</Txt>
+          <TextBtn onPress={reloadPending}>Tentar novamente</TextBtn>
+        </View>
+      ) : pending.length > 0 ? (
         <>
           <Txt variant="h3">Convites pendentes</Txt>
           <CardList>
@@ -5623,9 +6946,13 @@ function ClanInvite() {
                         color: palette.ink,
                       }}
                     >
-                      {invite.name}
+                      {inviteeLabel(invite)}
                     </Text>
-                    <Txt variant="tiny">{`${shortDateTime(invite.createdAt)} · vale por 7 dias`}</Txt>
+                    <Txt variant="tiny">
+                      {`${shortDateTime(invite.created_at)} · ${
+                        inviteExpiryLabel(invite.expires_at) ?? 'vale por 7 dias'
+                      }`}
+                    </Txt>
                     {cancelError ? (
                       <Txt variant="tiny" color="red">
                         {cancelError}
@@ -5639,7 +6966,7 @@ function ClanInvite() {
                     disabled={busy}
                     onPress={() => void cancel(invite)}
                   >
-                    {busy ? 'Cancelando.' : 'Cancelar'}
+                    {busy ? 'Cancelando.' : 'Cancelar convite'}
                   </Btn>
                 </ListRow>
               );
@@ -5687,6 +7014,7 @@ export const socialScreens: ScreenDef[] = [
   { id: 'clan-discovery', tab: 'social', render: () => <ClanDiscovery /> },
   { id: 'clan-create', tab: 'social', render: () => <ClanCreate /> },
   { id: 'clan-join', tab: 'social', render: () => <ClanJoin /> },
+  { id: 'clan-requests', tab: 'social', render: () => <ClanRequests /> },
   { id: 'clan-members', tab: 'social', render: () => <ClanMembers /> },
   { id: 'clan-settings', tab: 'social', render: () => <ClanSettings /> },
   { id: 'clan-chat', tab: 'social', render: () => <ClanChat /> },

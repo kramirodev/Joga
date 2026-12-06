@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
   AccessibilityInfo,
   AppState,
@@ -6,17 +6,32 @@ import {
   FlatList,
   Pressable,
   ScrollView,
-  View,
   useWindowDimensions,
+  View,
 } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
 import * as Location from 'expo-location';
 
 import { api, ApiError, describeApiError } from '../api/client';
 import { subscribeLobby, subscribeRealtime } from '../api/realtime';
-import type { MatchSummary, VisualIdentity, VisualItem } from '../api/types';
+import type { MatchSummary, PublicPlayer, VisualIdentity, VisualItem } from '../api/types';
 import { useApp } from '../state/app';
 import { useNav, useTheme } from '../state/context';
+import {
+  avatarTargetFor,
+  canRequestFriendship,
+  equippedBadgeNames,
+  equippedBadges,
+  friendSearchPrefill,
+  profileClanName,
+  profileTagForCard,
+  profileTagLabel,
+  publicCardFields,
+  publicProfileStatus,
+  publicProfileStatusLabel,
+} from '../state/profileState';
 import { consumePendingQueueIntent } from '../state/queueIntent';
+import { friendErrorCopy } from '../state/socialState';
 import { useActiveInterval } from '../state/useActiveInterval';
 import { IdentityBadge } from '../ui/IdentityBadge';
 import { ChatEmoteBody, ChatEmotePicker } from '../ui/ChatEmotePicker';
@@ -42,6 +57,7 @@ import {
   IconBtn,
   Input,
   Kv,
+  ListIcon,
   ListRow,
   LoadingState,
   Notice,
@@ -75,12 +91,15 @@ import {
   WEEKDAY_NAMES,
 } from '../ui/datetime';
 import { Text } from '../ui/text';
+import { tierLabel } from '../ui/TierEmblem';
+import { CardShareSheet, StoryShareCard } from '../ui/CardShareSheet';
+import { ProfileCard, type ProfileCardData } from '../ui/ProfileCard';
 import type { ScreenDef } from './types';
 import { QueueScreen, QueueSearch } from './queue';
 import { Icon } from '../ui/icons';
 
 const TICKET_PURCHASE_DISABLED_TEXT =
-  'A compra de ingressos está desativada nesta versão do JOGA. Seus ingressos atuais continuam válidos e podem ser usados normalmente nas reservas.';
+  'A compra de pacotes está desativada. A assinatura do Passe JOGA substitui os pacotes de ingressos; seus ingressos e o crédito legado continuam válidos.';
 
 function toastError(nav: { toast: (message: string) => void }, error: unknown) {
   if (error instanceof ApiError) {
@@ -226,14 +245,28 @@ function Home() {
             pointerEvents="none"
             style={{
               position: 'absolute',
-              top: 1,
-              right: 1,
-              width: 8,
-              height: 8,
-              borderRadius: 4,
+              top: -3,
+              right: -3,
+              minWidth: 18,
+              height: 18,
+              borderRadius: 9,
+              paddingHorizontal: 4,
               backgroundColor: palette.lime,
+              alignItems: 'center',
+              justifyContent: 'center',
             }}
-          />
+          >
+            <Text
+              style={{
+                color: palette.brandInk,
+                fontSize: 10,
+                fontWeight: '900',
+                fontVariant: ['tabular-nums'],
+              }}
+            >
+              {unreadNotifications > 9 ? '9+' : unreadNotifications}
+            </Text>
+          </View>
         ) : null}
       </View>
     </View>
@@ -1428,6 +1461,11 @@ function LobbyFull() {
   );
 }
 
+/** Rótulo de temporada do cartão (trimestre corrente), igual no próprio perfil e na prévia pública. */
+function seasonLabelFor(date: Date = new Date()): string {
+  return `T${Math.floor(date.getMonth() / 3) + 1} ${date.getFullYear()}`;
+}
+
 function ProfileMe() {
   const nav = useNav();
   const { palette, dark } = useTheme();
@@ -1445,9 +1483,13 @@ function ProfileMe() {
     badges,
     visual,
     wallet,
+    hydrated,
   } = useApp();
   const { width } = useWindowDimensions();
   const identitySize = width < 360 ? 78 : 92;
+  const [shareOpen, setShareOpen] = useState(false);
+  const captureTarget = useRef<ComponentRef<typeof View>>(null);
+  const storyTarget = useRef<ComponentRef<typeof View>>(null);
   const formatId = primaryFormatId;
   useEffect(() => {
     if (formatId) {
@@ -1462,7 +1504,9 @@ function ProfileMe() {
   }, [loadSeason]);
   const rating = formatId ? ratings[formatId] : undefined;
   const name = profile?.display_name ?? onboarding.displayName ?? 'Jogador';
-  const personalClan = clan?.name ?? 'Sem clã';
+  // O clã vem do estado global: já está disponível no primeiro frame em que o
+  // perfil renderiza e não depende de uma segunda chamada ou de scroll.
+  const personalClan = profileClanName(clan?.name, hydrated);
   const level = progress?.level ?? 0;
   const matches = stats?.totals.matches ?? 0;
   const wins = stats?.totals.wins ?? 0;
@@ -1482,9 +1526,55 @@ function ProfileMe() {
     : rating
       ? divisionLabel(rating.division)
       : '—';
-  const tag = profile?.user_id ? profile.user_id.slice(0, 4).toUpperCase() : '----';
-  const now = new Date();
-  const seasonLabel = `T${Math.floor(now.getMonth() / 3) + 1} ${now.getFullYear()}`;
+  const tag = profileTagForCard(profile?.tag);
+  const seasonLabel = seasonLabelFor();
+  const qualifier = rating && !rating.provisional ? division.toUpperCase() : 'PROVISÓRIO';
+  const record = stats?.totals.matches ?? 0;
+  const highlightBadges = equippedBadges(badges);
+  const cardData: ProfileCardData = {
+    name,
+    tag,
+    clanName: personalClan,
+    tier: progress ? tierLabel(progress.tier) : null,
+    level: progress?.level ?? null,
+    qualifier,
+    seasonLabel,
+    record,
+    winstreak: progress?.streak.current ?? null,
+    badges: equippedBadgeNames(badges),
+    visual,
+  };
+  const openPublicProfile = () => {
+    if (!profile) {
+      nav.toast('Seu perfil ainda está carregando.');
+      return;
+    }
+    nav.go('profile-other', {
+      userId: profile.user_id,
+      name,
+      tag: profile.tag,
+      self: true,
+    });
+  };
+  const openEditor = () => {
+    const target = avatarTargetFor('me');
+    if (target) {
+      nav.go(target);
+    }
+  };
+  const copyValue = async (value: string | null | undefined, label: string) => {
+    const clean = value?.trim();
+    if (!clean) {
+      nav.toast(`Sem ${label.toLowerCase()} para copiar ainda.`);
+      return;
+    }
+    try {
+      await Clipboard.setStringAsync(clean);
+      nav.toast(`${label} copiado.`);
+    } catch {
+      nav.toast('Não foi possível copiar agora.');
+    }
+  };
   const seasonEndsAt = progress?.season?.ends_at ?? null;
   const [seasonNow, setSeasonNow] = useState(() => Date.now());
 
@@ -1526,448 +1616,723 @@ function ProfileMe() {
   const seasonLine = seasonCountdown?.short ?? `${seasonLabel} · reseta na virada`;
   const seasonA11y = seasonCountdown?.long ?? `${seasonLabel}, reseta na virada`;
   return (
-    <Page
-      brandHeader
-      rightNode={
-        <View style={{ flexDirection: 'row', gap: 8 }}>
-          <IconBtn icon="share" label="Compartilhar perfil" modal="share" />
-          <IconBtn icon="gear" label="Configurações" go="settings" />
-        </View>
-      }
-    >
-      <View style={{ backgroundColor: palette.surface2, borderRadius: 24, padding: 20, gap: 18 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+    <>
+      {shareOpen ? (
+        <>
           <View
+            ref={captureTarget}
+            collapsable={false}
+            pointerEvents="none"
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
             style={{
-              width: identitySize + 20,
-              height: identitySize + 20,
-              borderRadius: (identitySize + 20) / 2,
-              borderWidth: 2,
-              borderStyle: 'dashed',
-              borderColor: palette.ink,
-              alignItems: 'center',
-              justifyContent: 'center',
+              position: 'absolute',
+              left: 0,
+              top: 0,
+              width: 360,
+              height: 480,
+              backgroundColor: palette.bg,
             }}
           >
-            <IdentityBadge size={identitySize} identity={visual} palette={palette} />
-            <View
+            <ProfileCard data={cardData} imageMode width={360} height={480} />
+          </View>
+          <View
+            ref={storyTarget}
+            collapsable={false}
+            pointerEvents="none"
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+            style={{ position: 'absolute', left: 0, top: 0 }}
+          >
+            <StoryShareCard data={cardData} />
+          </View>
+        </>
+      ) : null}
+      <Page
+        brandHeader
+        rightNode={
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <IconBtn icon="eye" label="Ver como outro jogador" onPress={openPublicProfile} />
+            <IconBtn icon="share" label="Compartilhar cartão" onPress={() => setShareOpen(true)} />
+            <IconBtn icon="gear" label="Configurações" go="settings" />
+          </View>
+        }
+      >
+        <View style={{ backgroundColor: palette.surface2, borderRadius: 24, padding: 20, gap: 18 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+            <Pressable
+              onPress={openEditor}
+              accessibilityRole="button"
+              accessibilityLabel="Editar avatar"
               style={{
-                position: 'absolute',
-                bottom: -4,
-                paddingHorizontal: 8,
-                paddingVertical: 2,
-                borderRadius: 999,
-                backgroundColor: palette.ink,
+                width: identitySize + 20,
+                height: identitySize + 20,
+                borderRadius: (identitySize + 20) / 2,
+                borderWidth: 2,
+                borderStyle: 'dashed',
+                borderColor: palette.ink,
+                alignItems: 'center',
+                justifyContent: 'center',
               }}
             >
-              <Text
+              <IdentityBadge size={identitySize} identity={visual} palette={palette} />
+              <View
                 style={{
-                  fontSize: 9,
-                  lineHeight: 13,
-                  fontWeight: '800',
-                  letterSpacing: 0.8,
-                  textTransform: 'uppercase',
-                  color: dark ? palette.bg : palette.onInk,
+                  position: 'absolute',
+                  bottom: -4,
+                  paddingHorizontal: 8,
+                  paddingVertical: 2,
+                  borderRadius: 999,
+                  backgroundColor: palette.ink,
                 }}
               >
-                {division}
+                <Text
+                  style={{
+                    fontSize: 9,
+                    lineHeight: 13,
+                    fontWeight: '800',
+                    letterSpacing: 0.8,
+                    textTransform: 'uppercase',
+                    color: dark ? palette.bg : palette.onInk,
+                  }}
+                >
+                  {division}
+                </Text>
+              </View>
+            </Pressable>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Kicker>{division}</Kicker>
+              <Text
+                numberOfLines={2}
+                adjustsFontSizeToFit
+                minimumFontScale={0.72}
+                maxFontSizeMultiplier={1.1}
+                style={{
+                  fontFamily: displayFamily,
+                  fontSize: 44,
+                  lineHeight: 42,
+                  letterSpacing: -0.9,
+                  textTransform: 'uppercase',
+                  color: palette.ink,
+                  marginTop: 4,
+                  includeFontPadding: false,
+                }}
+              >
+                {name}
+              </Text>
+              <Text
+                numberOfLines={2}
+                style={{
+                  fontSize: 14,
+                  lineHeight: 20,
+                  fontWeight: '500',
+                  color: palette.muted,
+                  marginTop: 2,
+                }}
+              >
+                {`#${tag} · Nível ${level} · ${personalClan}`}
               </Text>
             </View>
           </View>
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Kicker>{division}</Kicker>
-            <Text
-              numberOfLines={2}
-              adjustsFontSizeToFit
-              minimumFontScale={0.72}
-              maxFontSizeMultiplier={1.1}
-              style={{
-                fontFamily: displayFamily,
-                fontSize: 44,
-                lineHeight: 42,
-                letterSpacing: -0.9,
-                textTransform: 'uppercase',
-                color: palette.ink,
-                marginTop: 4,
-                includeFontPadding: false,
-              }}
+
+          <View
+            style={{
+              borderTopWidth: 1,
+              borderTopColor: palette.line,
+              paddingTop: 14,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 16,
+            }}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <Text
+                style={{
+                  fontFamily: displayFamily,
+                  fontSize: 32,
+                  lineHeight: 34,
+                  color: palette.ink,
+                  fontVariant: ['tabular-nums'],
+                }}
+              >
+                {progress?.streak.current ?? 0}
+              </Text>
+              <View>
+                <Text
+                  style={{
+                    fontSize: 11,
+                    lineHeight: 15,
+                    fontWeight: '800',
+                    letterSpacing: 0.6,
+                    textTransform: 'uppercase',
+                    color: palette.ink,
+                  }}
+                >
+                  Win streak
+                </Text>
+                <Text style={{ fontSize: 12, lineHeight: 16, color: palette.muted }}>
+                  vitórias seguidas
+                </Text>
+              </View>
+            </View>
+            <View style={{ alignItems: 'flex-end', gap: 2 }}>
+              <Text
+                style={{
+                  fontSize: 13,
+                  lineHeight: 17,
+                  fontWeight: '800',
+                  color: palette.ink,
+                  fontVariant: ['tabular-nums'],
+                }}
+              >
+                {`Check-in ${presence}`}
+              </Text>
+              <Text style={{ fontSize: 12, lineHeight: 16, color: palette.muted }}>
+                {wallet ? `${wallet.balance} ingressos na carteira` : 'Carteira indisponível'}
+              </Text>
+            </View>
+          </View>
+
+          {highlightBadges.length ? (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+              {highlightBadges.map((badge) => (
+                <Badge key={badge.badge_id} tone={badge.kind === 'founder' ? 'default' : 'lime'}>
+                  {badge.name.toUpperCase()}
+                </Badge>
+              ))}
+            </View>
+          ) : null}
+
+          <Pressable
+            onPress={() => nav.go('badges')}
+            accessibilityRole="button"
+            style={({ pressed }) => ({
+              borderTopWidth: 1,
+              borderTopColor: palette.line,
+              paddingTop: 12,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
+              opacity: pressed ? 0.7 : 1,
+            })}
+          >
+            <View
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1, minWidth: 0 }}
             >
-              {name}
-            </Text>
+              <Icon name="shield" size={16} color={palette.ink} />
+              <Text
+                numberOfLines={1}
+                style={{ fontSize: 12.5, lineHeight: 17, fontWeight: '700', color: palette.ink }}
+              >
+                {`${badges.length} ${badges.length === 1 ? 'insígnia conquistada' : 'insígnias conquistadas'}`}
+              </Text>
+            </View>
+            <Text style={{ fontSize: 12, lineHeight: 16, color: palette.muted }}>Ver todas →</Text>
+          </Pressable>
+
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
+            }}
+          >
+            <Btn small block={false} tone="primary" go="profile-edit">
+              Editar perfil
+            </Btn>
             <Text
-              numberOfLines={2}
+              accessibilityLabel={seasonA11y}
+              numberOfLines={1}
               style={{
-                fontSize: 14,
-                lineHeight: 20,
-                fontWeight: '500',
+                flexShrink: 1,
+                fontSize: 12,
+                lineHeight: 16,
+                fontWeight: '600',
                 color: palette.muted,
-                marginTop: 2,
+                textAlign: 'right',
+                fontVariant: ['tabular-nums'],
               }}
             >
-              {`#${tag} · Nível ${level} · ${personalClan}`}
+              {seasonLine}
             </Text>
           </View>
         </View>
 
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12 }}>
+          <Pressable
+            onPress={() => void copyValue(profile?.display_name, 'Nome')}
+            accessibilityRole="button"
+            style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1, paddingVertical: 4 })}
+          >
+            <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: '700', color: palette.ink }}>
+              Copiar nome
+            </Text>
+          </Pressable>
+          <Pressable
+            onPress={() => void copyValue(profile?.tag, 'Tag')}
+            accessibilityRole="button"
+            style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1, paddingVertical: 4 })}
+          >
+            <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: '700', color: palette.ink }}>
+              Copiar tag
+            </Text>
+          </Pressable>
+        </View>
+
         <View
           style={{
-            borderTopWidth: 1,
-            borderTopColor: palette.line,
-            paddingTop: 14,
             flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 16,
+            borderTopWidth: 1,
+            borderBottomWidth: 1,
+            borderColor: palette.line,
+            paddingVertical: 12,
           }}
         >
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-            <Text
+          {[
+            { value: matches, label: 'Partidas' },
+            { value: presence, label: 'Presença' },
+            { value: matches ? `${Math.round((wins / matches) * 100)}%` : '—', label: 'Vitórias' },
+          ].map((item, index) => (
+            <View
+              key={item.label}
               style={{
-                fontFamily: displayFamily,
-                fontSize: 32,
-                lineHeight: 34,
-                color: palette.ink,
-                fontVariant: ['tabular-nums'],
+                flex: 1,
+                alignItems: 'center',
+                gap: 2,
+                borderLeftWidth: index === 0 ? 0 : 1,
+                borderLeftColor: palette.line,
+                paddingHorizontal: 8,
               }}
             >
-              {progress?.streak.current ?? 0}
-            </Text>
-            <View>
               <Text
+                numberOfLines={1}
+                adjustsFontSizeToFit
                 style={{
-                  fontSize: 11,
-                  lineHeight: 15,
-                  fontWeight: '800',
-                  letterSpacing: 0.6,
-                  textTransform: 'uppercase',
+                  fontFamily: displayFamily,
+                  fontSize: 26,
+                  lineHeight: 28,
                   color: palette.ink,
+                  fontVariant: ['tabular-nums'],
                 }}
               >
-                Win streak
+                {item.value}
               </Text>
               <Text style={{ fontSize: 12, lineHeight: 16, color: palette.muted }}>
-                vitórias seguidas
+                {item.label}
               </Text>
             </View>
-          </View>
-          <View style={{ alignItems: 'flex-end', gap: 2 }}>
+          ))}
+        </View>
+
+        <View style={{ borderBottomWidth: 1, borderBottomColor: palette.line }}>
+          <Pressable
+            onPress={() => nav.go('sports')}
+            accessibilityRole="button"
+            accessibilityLabel="Editar modalidades"
+            style={({ pressed }) => ({
+              paddingVertical: 12,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
+              opacity: pressed ? 0.7 : 1,
+            })}
+          >
+            <Text style={{ fontSize: 12.5, lineHeight: 17, color: palette.muted }}>
+              Modalidades
+            </Text>
             <Text
+              numberOfLines={1}
               style={{
-                fontSize: 13,
-                lineHeight: 17,
-                fontWeight: '800',
+                flexShrink: 1,
+                fontSize: 13.5,
+                lineHeight: 18,
+                fontWeight: '700',
                 color: palette.ink,
-                fontVariant: ['tabular-nums'],
+                textAlign: 'right',
               }}
             >
-              {`Check-in ${presence}`}
+              {sports.length
+                ? sports.map((sport) => sport.format_name).join(' · ')
+                : 'Nenhuma modalidade cadastrada'}
             </Text>
-            <Text style={{ fontSize: 12, lineHeight: 16, color: palette.muted }}>
-              {wallet ? `${wallet.balance} ingressos na carteira` : 'Carteira indisponível'}
+          </Pressable>
+          <Pressable
+            onPress={() => nav.go('availability')}
+            accessibilityRole="button"
+            accessibilityLabel="Editar disponibilidade"
+            style={({ pressed }) => ({
+              paddingVertical: 12,
+              borderTopWidth: 1,
+              borderTopColor: palette.line,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
+              opacity: pressed ? 0.7 : 1,
+            })}
+          >
+            <Text style={{ fontSize: 12.5, lineHeight: 17, color: palette.muted }}>
+              Disponibilidade
             </Text>
-          </View>
+            <Text
+              numberOfLines={1}
+              style={{
+                flexShrink: 1,
+                fontSize: 13.5,
+                lineHeight: 18,
+                fontWeight: '700',
+                color: palette.ink,
+                textAlign: 'right',
+              }}
+            >
+              {availability}
+            </Text>
+          </Pressable>
+        </View>
+
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          {[
+            { label: 'Carteira', go: 'wallet' },
+            { label: 'Estatísticas', go: 'stats' },
+            { label: 'Evolução', go: 'stats-evolution' },
+            { label: 'Quadras', go: 'stats-venues' },
+            { label: 'Passaporte', go: 'stats-passport' },
+            { label: 'Horários', go: 'stats-times' },
+            { label: 'Reservas', go: 'booking-history' },
+            { label: 'Clã', go: 'clan' },
+            { label: 'Ranking', go: 'ranking' },
+            { label: 'Personalização', go: 'customization' },
+            { label: 'Configurações', go: 'settings' },
+          ].map((item) => (
+            <Pressable
+              key={item.label}
+              onPress={() => nav.go(item.go)}
+              accessibilityRole="button"
+              style={({ pressed }) => ({
+                paddingHorizontal: 14,
+                paddingVertical: 9,
+                borderRadius: 999,
+                backgroundColor: palette.surface2,
+                opacity: pressed ? 0.8 : 1,
+              })}
+            >
+              <Text
+                style={{ fontSize: 12.5, lineHeight: 15, fontWeight: '600', color: palette.ink }}
+              >
+                {item.label}
+              </Text>
+            </Pressable>
+          ))}
         </View>
 
         <Pressable
           onPress={() => nav.go('badges')}
           accessibilityRole="button"
-          style={({ pressed }) => ({
-            borderTopWidth: 1,
-            borderTopColor: palette.line,
-            paddingTop: 12,
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 12,
-            opacity: pressed ? 0.7 : 1,
-          })}
+          style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1, alignSelf: 'flex-start' })}
         >
-          <View
-            style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1, minWidth: 0 }}
-          >
-            <Icon name="shield" size={16} color={palette.ink} />
-            <Text
-              numberOfLines={1}
-              style={{ fontSize: 12.5, lineHeight: 17, fontWeight: '700', color: palette.ink }}
-            >
-              {`${badges.length} ${badges.length === 1 ? 'insígnia conquistada' : 'insígnias conquistadas'}`}
-            </Text>
-          </View>
-          <Text style={{ fontSize: 12, lineHeight: 16, color: palette.muted }}>Ver todas →</Text>
+          <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: '700', color: palette.muted }}>
+            {badges.some((badge) => badge.kind === 'medal')
+              ? 'Medalhas e insígnias →'
+              : 'Nenhuma medalha ainda · ver insígnias →'}
+          </Text>
         </Pressable>
-
-        <View
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 12,
-          }}
-        >
-          <Btn small block={false} tone="primary" go="profile-edit">
-            Editar perfil
-          </Btn>
-          <Text
-            accessibilityLabel={seasonA11y}
-            numberOfLines={1}
-            style={{
-              flexShrink: 1,
-              fontSize: 12,
-              lineHeight: 16,
-              fontWeight: '600',
-              color: palette.muted,
-              textAlign: 'right',
-              fontVariant: ['tabular-nums'],
-            }}
-          >
-            {seasonLine}
-          </Text>
-        </View>
-      </View>
-
-      <View
-        style={{
-          flexDirection: 'row',
-          borderTopWidth: 1,
-          borderBottomWidth: 1,
-          borderColor: palette.line,
-          paddingVertical: 12,
-        }}
-      >
-        {[
-          { value: matches, label: 'Partidas' },
-          { value: presence, label: 'Presença' },
-          { value: matches ? `${Math.round((wins / matches) * 100)}%` : '—', label: 'Vitórias' },
-        ].map((item, index) => (
-          <View
-            key={item.label}
-            style={{
-              flex: 1,
-              alignItems: 'center',
-              gap: 2,
-              borderLeftWidth: index === 0 ? 0 : 1,
-              borderLeftColor: palette.line,
-              paddingHorizontal: 8,
-            }}
-          >
-            <Text
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              style={{
-                fontFamily: displayFamily,
-                fontSize: 26,
-                lineHeight: 28,
-                color: palette.ink,
-                fontVariant: ['tabular-nums'],
-              }}
-            >
-              {item.value}
-            </Text>
-            <Text style={{ fontSize: 12, lineHeight: 16, color: palette.muted }}>{item.label}</Text>
-          </View>
-        ))}
-      </View>
-
-      <View style={{ borderBottomWidth: 1, borderBottomColor: palette.line }}>
-        <View
-          style={{
-            paddingVertical: 12,
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 12,
-          }}
-        >
-          <Text style={{ fontSize: 12.5, lineHeight: 17, color: palette.muted }}>Modalidades</Text>
-          <Text
-            numberOfLines={1}
-            style={{
-              flexShrink: 1,
-              fontSize: 13.5,
-              lineHeight: 18,
-              fontWeight: '700',
-              color: palette.ink,
-              textAlign: 'right',
-            }}
-          >
-            {sports.length
-              ? sports.map((sport) => sport.format_name).join(' · ')
-              : 'Nenhuma modalidade cadastrada'}
-          </Text>
-        </View>
-        <View
-          style={{
-            paddingVertical: 12,
-            borderTopWidth: 1,
-            borderTopColor: palette.line,
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 12,
-          }}
-        >
-          <Text style={{ fontSize: 12.5, lineHeight: 17, color: palette.muted }}>
-            Disponibilidade
-          </Text>
-          <Text
-            numberOfLines={1}
-            style={{
-              flexShrink: 1,
-              fontSize: 13.5,
-              lineHeight: 18,
-              fontWeight: '700',
-              color: palette.ink,
-              textAlign: 'right',
-            }}
-          >
-            {availability}
-          </Text>
-        </View>
-      </View>
-
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-        {[
-          { label: 'Carteira', go: 'wallet' },
-          { label: 'Estatísticas', go: 'stats' },
-          { label: 'Reservas', go: 'booking-history' },
-          { label: 'Clã', go: 'clan' },
-          { label: 'Ranking', go: 'ranking' },
-        ].map((item) => (
-          <Pressable
-            key={item.label}
-            onPress={() => nav.go(item.go)}
-            accessibilityRole="button"
-            style={({ pressed }) => ({
-              paddingHorizontal: 14,
-              paddingVertical: 9,
-              borderRadius: 999,
-              backgroundColor: palette.surface2,
-              opacity: pressed ? 0.8 : 1,
-            })}
-          >
-            <Text style={{ fontSize: 12.5, lineHeight: 15, fontWeight: '600', color: palette.ink }}>
-              {item.label}
-            </Text>
-          </Pressable>
-        ))}
-      </View>
-
-      <Pressable
-        onPress={() => nav.go('badges')}
-        accessibilityRole="button"
-        style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1, alignSelf: 'flex-start' })}
-      >
-        <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: '700', color: palette.muted }}>
-          {badges.some((badge) => badge.kind === 'medal')
-            ? 'Medalhas e insígnias →'
-            : 'Nenhuma medalha ainda · ver insígnias →'}
-        </Text>
-      </Pressable>
-    </Page>
+      </Page>
+      <CardShareSheet
+        visible={shareOpen}
+        data={cardData}
+        captureTarget={captureTarget}
+        storyTarget={storyTarget}
+        onClose={() => setShareOpen(false)}
+      />
+    </>
   );
 }
 
 function ProfileOther() {
   const nav = useNav();
-  const { palette } = useTheme();
-  const { matches } = useApp();
-  const name = typeof nav.params.name === 'string' ? nav.params.name : 'Jogador';
+  const { themeId } = useTheme();
+  const {
+    profile,
+    clan,
+    session,
+    loadSocial,
+    matches,
+    hydrated,
+    visual,
+    progress,
+    ratings,
+    stats,
+    badges,
+    primaryFormatId,
+  } = useApp();
+  const token = session?.accessToken ?? null;
   const userId = typeof nav.params.userId === 'string' ? nav.params.userId : '';
-  const tag = userId ? userId.slice(0, 4).toUpperCase() : '----';
+  const seedName = typeof nav.params.name === 'string' ? nav.params.name : '';
+  const seedTag = typeof nav.params.tag === 'string' ? nav.params.tag : '';
+  // O olhinho abre o próprio perfil; a rota também serve o perfil de terceiros.
+  const isSelf = nav.params.self === true || (!!userId && userId === session?.userId);
+  const [player, setPlayer] = useState<PublicPlayer | null>(null);
+  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>(isSelf ? 'ready' : 'loading');
+  const [errorCode, setErrorCode] = useState('');
+  const [relation, setRelation] = useState<string | null>(isSelf ? 'none' : null);
+  const [friendBusy, setFriendBusy] = useState(false);
+  const [friendError, setFriendError] = useState('');
+  const [friendNotice, setFriendNotice] = useState('');
+
+  const loadPlayer = useCallback(async () => {
+    if (isSelf) {
+      setStatus('ready');
+      return;
+    }
+    if (!token || !userId) {
+      setErrorCode('user_not_found');
+      setStatus('error');
+      return;
+    }
+    setStatus('loading');
+    setErrorCode('');
+    try {
+      const result = await api.users.get(token, userId);
+      setPlayer(result);
+      setRelation(result.relation);
+      setStatus('ready');
+    } catch (error) {
+      setErrorCode(error instanceof ApiError ? error.code : '');
+      setStatus('error');
+    }
+  }, [isSelf, token, userId]);
+
+  useEffect(() => {
+    // Carga única do perfil público; o estado só muda quando a resposta chega.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void loadPlayer();
+  }, [loadPlayer]);
+
+  const reloadSocial = useCallback(() => {
+    void loadSocial().catch(() => undefined);
+  }, [loadSocial]);
+
+  if (!isSelf && status === 'loading') {
+    return (
+      <Page title="Perfil do jogador">
+        <LoadingState label="Abrindo o perfil." variant="social" />
+      </Page>
+    );
+  }
+
+  if (!isSelf && status === 'error') {
+    const notFound = errorCode === 'user_not_found';
+    return (
+      <Page title="Perfil do jogador">
+        <StateScreen
+          icon={notFound ? 'user' : 'wifi-off'}
+          title={notFound ? 'Jogador não encontrado' : 'Não foi possível abrir o perfil'}
+          text={
+            notFound
+              ? 'Esta conta não está disponível para outros jogadores.'
+              : 'Verifique a conexão e tente de novo.'
+          }
+          actions={
+            notFound ? (
+              <Btn tone="ghost" back>
+                Voltar
+              </Btn>
+            ) : (
+              <Btn tone="primary" onPress={() => void loadPlayer()}>
+                Tentar novamente
+              </Btn>
+            )
+          }
+        />
+      </Page>
+    );
+  }
+
+  const name =
+    (isSelf ? profile?.display_name : player?.display_name)?.trim() || seedName.trim() || 'Jogador';
+  const tag = isSelf ? profile?.tag : (player?.tag ?? seedTag);
+  const tagLabel = profileTagLabel(tag);
+  const publicClan = isSelf ? clan : player?.clan;
+  const clanName = isSelf
+    ? profileClanName(clan?.name, hydrated)
+    : profileClanName(player?.clan?.name, status === 'ready');
+  const publicStatus = publicProfileStatus(isSelf, relation);
+  const showAddFriend = canRequestFriendship(isSelf, relation);
+  const publicCard = publicCardFields(player);
+  const selfRating = primaryFormatId ? ratings[primaryFormatId] : undefined;
+  const selfQualifier =
+    selfRating && !selfRating.provisional
+      ? divisionLabel(selfRating.division).toUpperCase()
+      : 'PROVISÓRIO';
+  const cardData: ProfileCardData = {
+    name,
+    tag: profileTagForCard(tag),
+    clanName,
+    tier: isSelf ? (progress ? tierLabel(progress.tier) : null) : publicCard.tier,
+    level: isSelf ? (progress?.level ?? null) : publicCard.level,
+    qualifier: isSelf ? selfQualifier : publicCard.qualifier,
+    seasonLabel: isSelf ? seasonLabelFor() : publicCard.seasonLabel,
+    record: isSelf ? (stats?.totals.matches ?? 0) : publicCard.record,
+    winstreak: isSelf ? (progress?.streak.current ?? null) : publicCard.winstreak,
+    badges: isSelf ? equippedBadgeNames(badges) : publicCard.badges,
+    visual: isSelf ? visual : publicCard.visual,
+  };
+  const cardThemeId = isSelf ? themeId : publicCard.themeId;
+  const openEditor = () => {
+    const target = avatarTargetFor('me');
+    if (target) {
+      nav.go(target);
+    }
+  };
+
+  const copyValue = async (value: string | null | undefined, label: string) => {
+    const clean = value?.trim();
+    if (!clean) {
+      nav.toast(`Sem ${label.toLowerCase()} para copiar ainda.`);
+      return;
+    }
+    try {
+      await Clipboard.setStringAsync(clean);
+      nav.toast(`${label} copiado.`);
+    } catch {
+      nav.toast('Não foi possível copiar agora.');
+    }
+  };
+
+  const useInSearch = () => {
+    const prefill = friendSearchPrefill(name, tag);
+    if (!prefill.name && !prefill.tag) {
+      nav.toast('Ainda não há nome ou tag para buscar.');
+      return;
+    }
+    nav.go('add-friend', prefill);
+  };
+
+  const addFriend = async () => {
+    if (!token || !player || !showAddFriend || friendBusy) {
+      return;
+    }
+    setFriendBusy(true);
+    setFriendError('');
+    setFriendNotice('');
+    try {
+      await api.social.requestFriend(token, player.user_id);
+      setRelation('outgoing_request');
+      setFriendNotice('Pedido de amizade enviado.');
+      reloadSocial();
+    } catch (error) {
+      const code = error instanceof ApiError ? error.code : '';
+      if (code === 'incoming_friend_request') {
+        setRelation('incoming_request');
+      } else if (code === 'already_friends') {
+        setRelation('friend');
+      } else if (code === 'friend_request_exists') {
+        setRelation('outgoing_request');
+      }
+      setFriendError(friendErrorCopy(code));
+      reloadSocial();
+    } finally {
+      setFriendBusy(false);
+    }
+  };
+
   return (
-    <Page title="Perfil do jogador">
-      <Card>
-        <Row style={{ gap: 14 }}>
-          <IdentityBadge size={112} identity={identityFromSeed(userId || name)} palette={palette} />
-          <View style={{ flex: 1 }}>
-            <Txt variant="h1" style={{ fontSize: 26 }}>
-              {name}
-            </Txt>
-            <Txt variant="tiny">#{tag}</Txt>
-            <View style={{ flexDirection: 'row', gap: 6, marginTop: 7 }}>
-              <Badge>PERFIL PÚBLICO</Badge>
-            </View>
-          </View>
-        </Row>
-        <Row
-          between
-          style={{
-            marginTop: 14,
-            paddingTop: 12,
-            borderTopWidth: 1.5,
-            borderTopColor: palette.line,
-          }}
-        >
-          <View>
-            <Txt variant="label">Divisão</Txt>
-            <Txt variant="h3">—</Txt>
-          </View>
-          <View style={{ alignItems: 'flex-end' }}>
-            <Txt variant="label">Nível</Txt>
-            <Txt variant="h3">—</Txt>
-          </View>
-        </Row>
-      </Card>
-      <View style={{ flexDirection: 'row', gap: 8 }}>
-        <Card style={{ flex: 1 }} padding={12}>
-          <Txt variant="num" align="center" style={{ fontSize: 24 }}>
-            —
-          </Txt>
-          <Txt variant="tiny" align="center">
-            partidas
-          </Txt>
-        </Card>
-        <Card style={{ flex: 1 }} padding={12}>
-          <Txt variant="num" align="center" style={{ fontSize: 24 }}>
-            —
-          </Txt>
-          <Txt variant="tiny" align="center">
-            vitórias
-          </Txt>
-        </Card>
-        <Card style={{ flex: 1 }} padding={12}>
-          <Txt variant="num" align="center" style={{ fontSize: 24 }}>
-            —
-          </Txt>
-          <Txt variant="tiny" align="center">
-            sequência
-          </Txt>
-        </Card>
-      </View>
+    <Page title={isSelf ? 'Seu perfil público' : 'Perfil do jogador'}>
+      {isSelf ? (
+        <Notice tone="blue" icon="eye">
+          É assim que outros jogadores veem seu perfil.
+        </Notice>
+      ) : null}
+      <ProfileCard
+        data={cardData}
+        themeId={cardThemeId}
+        avatarLabel={isSelf ? 'Editar perfil' : undefined}
+        onPressAvatar={isSelf ? openEditor : undefined}
+      />
+      <Row between>
+        <Badge>{publicProfileStatusLabel(publicStatus)}</Badge>
+        {publicClan?.tag && clanName !== 'Sem clã' && clanName !== '—' ? (
+          <Txt variant="tiny">{profileTagLabel(publicClan.tag)}</Txt>
+        ) : (
+          <View />
+        )}
+      </Row>
+
+      {friendNotice ? (
+        <Notice tone="green" icon="check">
+          {friendNotice}
+        </Notice>
+      ) : null}
+      {friendError ? (
+        <Notice tone="orange" icon="alert">
+          {friendError}
+        </Notice>
+      ) : null}
+
+      {showAddFriend ? (
+        <Btn tone="primary" icon="plus" disabled={friendBusy} onPress={() => void addFriend()}>
+          {friendBusy ? 'Enviando pedido.' : 'Adicionar amigo'}
+        </Btn>
+      ) : null}
+
       <Card>
         <Row between>
-          <Txt variant="h3">Conquistas</Txt>
-          <Txt variant="tiny">públicas</Txt>
+          <Txt variant="h3">Nome e tag</Txt>
+          <Txt variant="tiny">copiar ou usar na busca</Txt>
         </Row>
-        <Txt variant="tiny" style={{ marginTop: 8 }}>
-          Sem conquistas públicas.
-        </Txt>
+        <BtnRow>
+          <Btn tone="ghost" icon="copy" small onPress={() => void copyValue(name, 'Nome')}>
+            Copiar nome
+          </Btn>
+          <Btn
+            tone="ghost"
+            icon="copy"
+            small
+            onPress={() => void copyValue(tagLabel === '—' ? '' : tagLabel, 'Tag')}
+          >
+            Copiar tag
+          </Btn>
+        </BtnRow>
+        {!isSelf ? (
+          <View style={{ marginTop: 8 }}>
+            <Btn tone="ghost" icon="search" onPress={useInSearch}>
+              Usar na busca de amigos
+            </Btn>
+          </View>
+        ) : null}
       </Card>
-      <BtnRow>
-        <Btn tone="primary" go="lobby-invite">
-          Convidar
-        </Btn>
-        <Btn tone="ghost" go="add-friend">
-          Adicionar amigo
-        </Btn>
-      </BtnRow>
-      <BtnRow>
-        <Btn tone="ghost" modal="block">
-          Bloquear
-        </Btn>
-        <Btn
-          tone="ghost"
-          onPress={() =>
-            nav.go('report-profile', {
-              userId,
-              name,
-              lobbyId: matches.find((match) => match.lobby_id)?.lobby_id,
-            })
-          }
-        >
-          Denunciar
-        </Btn>
-      </BtnRow>
+
+      {!isSelf ? (
+        <>
+          <BtnRow>
+            <Btn tone="primary" go="lobby-invite">
+              Convidar
+            </Btn>
+          </BtnRow>
+          <BtnRow>
+            <Btn tone="ghost" modal="block">
+              Bloquear
+            </Btn>
+            <Btn
+              tone="ghost"
+              onPress={() =>
+                nav.go('report-profile', {
+                  userId,
+                  name,
+                  lobbyId: matches.find((match) => match.lobby_id)?.lobby_id,
+                })
+              }
+            >
+              Denunciar
+            </Btn>
+          </BtnRow>
+        </>
+      ) : null}
+
       <Notice tone="blue" icon="shield">
         Telefone, e-mail e localização exata não aparecem para outros jogadores.
       </Notice>
@@ -1999,25 +2364,33 @@ function ProfileEdit() {
   return (
     <Page title="Editar perfil">
       <Row style={{ gap: 14 }}>
-        <IdentityBadge size={86} identity={visual} palette={palette} />
+        <Pressable
+          onPress={() => {
+            const target = avatarTargetFor('edit');
+            if (target) {
+              nav.go(target);
+            }
+          }}
+          accessibilityRole="button"
+          accessibilityLabel="Editar identidade"
+          hitSlop={8}
+          style={({ pressed }) => ({ opacity: pressed ? 0.82 : 1 })}
+        >
+          <IdentityBadge size={86} identity={visual} palette={palette} />
+        </Pressable>
         <View style={{ flex: 1 }}>
           <Txt variant="h3">Identidade</Txt>
           <Txt variant="tiny">Ícone, moldura e destaque do catálogo · sem upload</Txt>
-          <View style={{ marginTop: 6 }}>
-            <Btn tone="ghost" small block={false} go="identity-editor">
-              Escolher ícone
-            </Btn>
-          </View>
+          <Txt variant="tiny" style={{ marginTop: 6 }}>
+            Toque no ícone para trocar.
+          </Txt>
         </View>
       </Row>
       <Field label="Nome de exibição">
         <Input value={name} onChangeText={setName} maxLength={60} placeholder="Seu nome" />
       </Field>
       <Field label="Tag">
-        <Input
-          defaultValue={profile?.user_id ? `#${profile.user_id.slice(0, 4).toUpperCase()}` : ''}
-          editable={false}
-        />
+        <Input defaultValue={profile?.tag ? profileTagLabel(profile.tag) : ''} editable={false} />
       </Field>
       <Field label="Bio">
         <Input
@@ -2065,7 +2438,7 @@ function ProfileEdit() {
           },
         ].map((item, index, all) => (
           <ListRow key={item.title} last={index === all.length - 1} onPress={() => nav.go(item.go)}>
-            <IconBtn icon={item.icon} label={item.title} plain go={item.go} />
+            <ListIcon icon={item.icon} />
             <View style={{ flex: 1 }}>
               <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
                 {item.title}

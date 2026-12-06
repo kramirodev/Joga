@@ -484,9 +484,95 @@ def post_pass_refund(
     )
 
 
+def post_catalog_v2_sale(
+    session: Session,
+    *,
+    reference_id: uuid.UUID,
+    ref_type: str,
+    amount_cents: int,
+    now: datetime | None = None,
+) -> None:
+    """Venda do catálogo v2: caixa entra como receita diferida."""
+
+    if amount_cents <= 0:
+        return
+    service = LedgerService(session)
+    service.post(
+        kind="catalog_v2_sale",
+        ref_type=ref_type,
+        ref_id=reference_id,
+        idempotency_key=f"catalog_v2:{reference_id}:sale",
+        postings=[
+            LedgerPosting(_account(service, PSP_CLEARING, "asset"), "D", amount_cents),
+            LedgerPosting(
+                _account(service, PASS_DEFERRED_REVENUE, "liability"),
+                "C",
+                amount_cents,
+            ),
+        ],
+        occurred_at=now,
+    )
+
+
+def post_catalog_v2_delivery(
+    session: Session,
+    *,
+    reference_id: uuid.UUID,
+    ref_type: str,
+    period_index: int,
+    amount_cents: int,
+    now: datetime | None = None,
+) -> None:
+    """Disponibilização do ciclo/mês reconhece a receita diferida."""
+
+    if amount_cents <= 0:
+        return
+    service = LedgerService(session)
+    service.post(
+        kind="catalog_v2_delivery",
+        ref_type=ref_type,
+        ref_id=reference_id,
+        idempotency_key=f"catalog_v2:{reference_id}:period:{period_index}",
+        postings=[
+            LedgerPosting(_account(service, PASS_DEFERRED_REVENUE, "liability"), "D", amount_cents),
+            LedgerPosting(_account(service, PASS_REVENUE, "revenue"), "C", amount_cents),
+        ],
+        occurred_at=now,
+    )
+
+
+def post_catalog_v2_refund(
+    session: Session,
+    *,
+    reference_id: uuid.UUID,
+    ref_type: str,
+    amount_cents: int,
+    now: datetime | None = None,
+) -> None:
+    """Estorno do catálogo v2: devolve o valor líquido do caixa."""
+
+    if amount_cents <= 0:
+        return
+    service = LedgerService(session)
+    service.post(
+        kind="catalog_v2_refund",
+        ref_type=ref_type,
+        ref_id=reference_id,
+        idempotency_key=f"catalog_v2:{reference_id}:refund",
+        postings=[
+            LedgerPosting(_account(service, PASS_DEFERRED_REVENUE, "liability"), "D", amount_cents),
+            LedgerPosting(_account(service, PSP_CLEARING, "asset"), "C", amount_cents),
+        ],
+        occurred_at=now,
+    )
+
+
 __all__ = [
     "post_booking_confirmed",
     "post_booking_refund",
+    "post_catalog_v2_delivery",
+    "post_catalog_v2_refund",
+    "post_catalog_v2_sale",
     "post_credit_purchase",
     "post_pass_month",
     "post_pass_sale",

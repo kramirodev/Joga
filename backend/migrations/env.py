@@ -7,9 +7,12 @@ from app.core.config import get_settings
 from app.infrastructure.database.base import Base
 from app.modules.avatar import models as avatar_models  # noqa: F401
 from app.modules.bookings import models as bookings_models  # noqa: F401
+from app.modules.catalog_v2 import models as catalog_v2_models  # noqa: F401
 from app.modules.chat import models as chat_models  # noqa: F401
 from app.modules.clans import models as clans_models  # noqa: F401
+from app.modules.closed_lobbies import models as closed_lobbies_models  # noqa: F401
 from app.modules.email import models as email_models  # noqa: F401
+from app.modules.finance import models as finance_models  # noqa: F401
 from app.modules.fiscal import models as fiscal_models  # noqa: F401
 from app.modules.geo import models as geo_models  # noqa: F401
 from app.modules.idempotency import models as idempotency_models  # noqa: F401
@@ -20,6 +23,7 @@ from app.modules.matches import models as matches_models  # noqa: F401
 from app.modules.matchmaking import models as matchmaking_models  # noqa: F401
 from app.modules.moderation import models as moderation_models  # noqa: F401
 from app.modules.notifications import models as notifications_models  # noqa: F401
+from app.modules.observability import models as observability_models  # noqa: F401
 from app.modules.organizations import models as organizations_models  # noqa: F401
 from app.modules.outbox import models as outbox_models  # noqa: F401
 from app.modules.passes import models as passes_models  # noqa: F401

@@ -455,6 +455,14 @@ export const ICONS: Record<string, IconChild[]> = {
       },
     },
   ],
+  crown: [
+    {
+      tag: 'path',
+      attrs: {
+        d: 'M4 18h16l1-9-5 3-4-6-4 6-5-3z',
+      },
+    },
+  ],
   medal: [
     {
       tag: 'circle',
@@ -522,6 +530,14 @@ export const ICONS: Record<string, IconChild[]> = {
       tag: 'path',
       attrs: {
         d: 'M4 7h16M4 12h16M4 17h16',
+      },
+    },
+  ],
+  flame: [
+    {
+      tag: 'path',
+      attrs: {
+        d: 'M12 2s5 4.5 5 9a5 5 0 0 1-10 0c0-2.2 1.2-3.7 2.5-5 .2 1.6 1 2.5 2 2.5 1.2 0 2-1.1 2-2.6C13.5 4.3 12.7 3 12 2z',
       },
     },
   ],

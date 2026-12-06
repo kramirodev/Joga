@@ -1,5 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type ElementRef } from 'react';
-import { Platform, Image, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import {
+  Platform,
+  Image,
+  Linking,
+  Pressable,
+  TextInput,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import * as Location from 'expo-location';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -24,6 +32,7 @@ import {
   IconBtn,
   Input,
   InputPrefix,
+  ListIcon,
   ListRow,
   Notice,
   Page,
@@ -115,8 +124,16 @@ function Welcome() {
   const nav = useNav();
   const { setAuth } = useApp();
   const insets = useSafeAreaInsets();
-  const { palette } = useTheme();
+  const { palette, dark } = useTheme();
   const bottomInset = insets.bottom || 24;
+  const { width, height } = useWindowDimensions();
+  // Recorte "cover" com object-center explícito. O RN não expõe
+  // object-position; calcular a escala evita o recorte agressivo que cortava
+  // a composição JOGA + silhueta em telas altas.
+  const artRatio = 1376 / 768;
+  const artWidth = Math.max(width, height / artRatio);
+  const artHeight = artWidth * artRatio;
+  const scrimColor = dark ? palette.bg : '#111111';
   const authArt = require('../../assets/editorial/auth.png');
   const startSignup = (method: 'signup-email' | 'signup-phone') => {
     setAuth({ purpose: 'registration' });
@@ -124,8 +141,19 @@ function Welcome() {
   };
   const emailPrimary = authConfig.signupMethod !== 'phone';
   return (
-    <View style={{ flex: 1, backgroundColor: '#111111' }}>
-      <Image source={authArt} style={StyleSheet.absoluteFill} resizeMode="cover" />
+    <View style={{ flex: 1, backgroundColor: scrimColor, overflow: 'hidden' }}>
+      <Image
+        source={authArt}
+        resizeMode="cover"
+        accessibilityIgnoresInvertColors
+        style={{
+          position: 'absolute',
+          left: (width - artWidth) / 2,
+          top: (height - artHeight) / 2,
+          width: artWidth,
+          height: artHeight,
+        }}
+      />
       <View
         pointerEvents="none"
         style={{
@@ -134,10 +162,10 @@ function Welcome() {
           left: 0,
           right: 0,
           height: 130,
-          backgroundColor: 'rgba(17,17,17,0.45)',
+          backgroundColor: dark ? 'rgba(14,14,16,0.7)' : 'rgba(17,17,17,0.55)',
         }}
       />
-      <BottomScrim height={560} />
+      <BottomScrim height={Math.round(height * 0.58)} color={scrimColor} />
       <View
         style={{
           flex: 1,
@@ -946,6 +974,19 @@ function Login() {
   const nav = useNav();
   const { setAuth, setSession, loadProfile } = useApp();
   const [busy, setBusy] = useState(false);
+  const webUrl = process.env.EXPO_PUBLIC_WEB_URL?.trim() ?? '';
+
+  const openVenuePanel = async () => {
+    if (!webUrl) {
+      nav.toast('O painel das quadras estará disponível em breve.');
+      return;
+    }
+    try {
+      await Linking.openURL(webUrl);
+    } catch {
+      nav.toast('Não foi possível abrir o painel agora.');
+    }
+  };
 
   const enterWithPasskey = async () => {
     if (busy) {
@@ -1005,6 +1046,14 @@ function Login() {
           Entrar com telefone
         </Btn>
       ) : null}
+      <TextBtn
+        muted
+        onPress={() => void openVenuePanel()}
+        accessibilityRole="link"
+        accessibilityLabel="Abrir o painel das quadras no navegador"
+      >
+        Você é uma quadra? Entrar por aqui.
+      </TextBtn>
       <TextBtn go="forgot-password" muted>
         Esqueci minha senha
       </TextBtn>
@@ -1063,7 +1112,7 @@ function Recovery() {
             last={index === items.length - 1}
           >
             <View style={{ width: 46, alignItems: 'center' }}>
-              <IconBtn icon={item.icon} label={item.title} plain go={item.go} />
+              <ListIcon icon={item.icon} />
             </View>
             <View style={{ flex: 1 }}>
               <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>

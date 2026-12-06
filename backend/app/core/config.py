@@ -46,6 +46,27 @@ class Settings(BaseSettings):
     max_request_body_bytes: int = Field(default=1_000_000, ge=1024, le=10_000_000)
     log_level: str = "INFO"
 
+    # Observabilidade (ADR 0078). ``observability_enabled`` liga a persistência
+    # de eventos operacionais em ``log_events``; o log de acesso em stdout
+    # continua independente. A amostragem só vale para 2xx: 4xx/5xx, lentas e
+    # erros são sempre persistidos.
+    observability_enabled: bool = True
+    log_http_success_sample_rate: float = Field(default=0.1, ge=0.0, le=1.0)
+    log_retention_days: int = Field(default=30, ge=1, le=730)
+    log_security_retention_days: int = Field(default=180, ge=30, le=3650)
+    log_async_queue_size: int = Field(default=10_000, ge=100, le=100_000)
+    log_stacktraces: bool = True
+    log_max_export_rows: int = Field(default=20_000, ge=100, le=100_000)
+
+    # Ingestão de erros do cliente (Fase 3). O painel/app envia lotes pequenos
+    # antes ou depois do login; o limite é por IP e os alertas são derivados
+    # dos próprios eventos, sem canal externo de notificação.
+    client_events_rate_limit_per_minute: int = Field(default=30, ge=1, le=600)
+    observability_alert_login_failures: int = Field(default=20, ge=1)
+    observability_alert_server_errors: int = Field(default=10, ge=1)
+    observability_alert_failed_jobs: int = Field(default=1, ge=1)
+    observability_alert_client_errors: int = Field(default=10, ge=1)
+
     # Allowlist do header Host (TrustedHostMiddleware). Lista extra separada por
     # vírgula, sem esquema, porta ou curinga. RENDER_EXTERNAL_HOSTNAME, quando
     # presente, entra na allowlist porque o Render é a origem pública do demo.
@@ -289,6 +310,17 @@ class Settings(BaseSettings):
     # mas abrir compra exige decisão operacional explícita.
     ticket_purchase_enabled: bool = False
 
+    # Catálogo v2 (ADR 0079): 3 planos mensais 20/40/70 e passe de temporada
+    # separado, com preço por meio/parcelamento e reembolso proporcional.
+    # Desligada por padrão: enquanto falsa, o piloto da ADR 0070 não muda.
+    catalog_v2_enabled: bool = False
+    # Reembolso proporcional ao não usado (ADR 0079 §6) é decisão do dono e é
+    # reversível por configuração. Só alcançável com ``catalog_v2_enabled``.
+    catalog_v2_refund_enabled: bool = True
+    # URL de retorno do Checkout Pro do cartão. Vazio mantém o preference sem
+    # ``back_urls`` em ambiente local/teste.
+    catalog_v2_card_back_url: str | None = Field(default=None, max_length=500)
+
     # Organização da plataforma que possui as quadras públicas. Não aparece em
     # listagens de estabelecimentos e é operada por platform_admin sem vínculo.
     platform_org_slug: str = Field(default="joga-publico", min_length=2, max_length=60)
@@ -367,6 +399,15 @@ class Settings(BaseSettings):
     # Apenas para desenvolvimento local: fixa o OTP para facilitar testes no app.
     # Nunca usar em ambiente compartilhado/produção.
     dev_fixed_otp: str | None = Field(default=None, pattern=r"^\d{6}$")
+
+    @field_validator("log_level")
+    @classmethod
+    def validate_log_level(cls, value: str) -> str:
+        """Recusa nível de log desconhecido no boot."""
+        normalized = value.strip().upper()
+        if normalized not in {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}:
+            raise ValueError("JOGA_LOG_LEVEL deve ser DEBUG, INFO, WARNING, ERROR ou CRITICAL")
+        return normalized
 
     @field_validator("dev_fixed_otp", mode="before")
     @classmethod

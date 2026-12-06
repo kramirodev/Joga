@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -21,54 +21,40 @@ from app.modules.matchmaking.service import (
     DuplicateSelection,
     InvalidCourtPreference,
     InvalidFormat,
-    InvalidLevelOverride,
     InvalidMode,
-    LevelNotApplicableForRanked,
     MatchmakingService,
+    ProfileSportRequired,
     RankedRestricted,
     RegionRequired,
-    SportProfileRequired,
 )
 
 router = APIRouter(prefix="/matchmaking", tags=["matchmaking"])
 
 Mode = Literal["casual", "ranked"]
-Level = Literal["beginner", "intermediate", "advanced"]
 DEFAULT_MODES: list[Mode] = ["casual"]
 
 
 class EnqueueRequest(BaseModel):
     format_id: UUID
-    # Validado no serviço para devolver ``422 invalid_court_preference`` com o
-    # mesmo ``detail.code`` do PUT e do item de ``selections[]``.
-    court_preference: str | None = None
     mode: Mode = "casual"
-
-
-class QueueLevelOverride(BaseModel):
-    """Nível explícito para uma combinação ``format_id × mode`` da seleção."""
-
-    format_id: UUID
-    mode: Mode
-    level: Level
+    # Validado no serviço para devolver ``422 invalid_court_preference`` com o
+    # mesmo ``detail.code`` do PUT e do item de ``selections[]``. ``level`` no
+    # corpo continua ignorado: o nível vem do perfil.
+    court_preference: str | None = None
 
 
 class QueueSelection(BaseModel):
     """Par explícito ``format_id × mode`` da seleção da fila.
 
-    ``level`` é opcional e só se aplica a ``mode="casual"``: quando presente,
-    vale para esse par e substitui o nível do perfil; quando ausente, usa o
-    nível atual do perfil esportivo. Em ``mode="ranked"`` o campo é rejeitado,
-    porque ranqueada pareia por MMR e divisão por rating.
-
-    ``court_preference`` é opcional e vale **só para este par**: quando
-    presente, vence o ``court_preference`` global do corpo e é gravado no
-    perfil do formato (ADR 0067).
+    ``level`` continua aceito por compatibilidade e é ignorado: o nível vem
+    sempre do perfil esportivo. ``court_preference`` vale **só para este par**
+    e, quando presente, vence o ``court_preference`` global do corpo e é
+    gravado no perfil do formato (ADR 0067).
     """
 
     format_id: UUID
     mode: Mode
-    level: Level | None = None
+    level: str | None = None
     court_preference: str | None = None
 
 
@@ -77,13 +63,16 @@ class QueueReplaceRequest(BaseModel):
 
     Duas formas, mutuamente exclusivas:
 
-    - legado: ``formats × modes`` (produto cartesiano), com ``levels`` opcional;
+    - legado: ``formats × modes`` (produto cartesiano);
     - explícito: ``selections``, lista de pares, sem produto cartesiano.
+
+    ``levels`` é legado aceito e ignorado (o nível vem do perfil). O
+    ``court_preference`` global vale para os pares que não informarem o seu.
     """
 
     formats: list[UUID] = Field(default_factory=list, max_length=20)
     modes: list[Mode] = Field(default_factory=lambda: list(DEFAULT_MODES), max_length=2)
-    levels: list[QueueLevelOverride] = Field(default_factory=list, max_length=40)
+    levels: list[dict[str, Any]] = Field(default_factory=list, max_length=40)
     selections: list[QueueSelection] | None = Field(default=None, max_length=40)
     court_preference: str | None = None
 
@@ -93,15 +82,6 @@ class QueueReplaceRequest(BaseModel):
         """Deduplica antes dos limites, para repetição não virar 422."""
         if isinstance(value, list):
             return list(dict.fromkeys(value))
-        return value
-
-    @field_validator("levels")
-    @classmethod
-    def _unique_levels(cls, value: list[QueueLevelOverride]) -> list[QueueLevelOverride]:
-        """Rejeita override duplicado: a combinação precisa ser inequívoca."""
-        keys = [(item.format_id, item.mode) for item in value]
-        if len(keys) != len(set(keys)):
-            raise ValueError("override de nível duplicado para formato e modo")
         return value
 
 
@@ -191,7 +171,12 @@ def enqueue(
     session: Annotated[Session, Depends(get_session)],
     service: Annotated[MatchmakingService, Depends(get_matchmaking_service)],
 ) -> QueueEntryResponse:
-    """Entra na fila casual ou ranqueada do formato escolhido."""
+    """Entra na fila casual ou ranqueada do formato escolhido.
+
+    O nível vem sempre do perfil esportivo do formato. A quadra da entrada
+    pode ser informada no corpo e vence a preferência do perfil; sem ela, vale
+    o perfil. Sem perfil, a entrada é recusada.
+    """
     try:
         entry = service.enqueue(
             current.user_id,
@@ -206,8 +191,8 @@ def enqueue(
         raise _error(status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid_court_preference") from None
     except InvalidFormat:
         raise _error(status.HTTP_400_BAD_REQUEST, "invalid_format") from None
-    except SportProfileRequired:
-        raise _error(status.HTTP_409_CONFLICT, "sport_profile_required") from None
+    except ProfileSportRequired:
+        raise _error(status.HTTP_409_CONFLICT, "profile_sport_required") from None
     except RegionRequired:
         raise _error(status.HTTP_409_CONFLICT, "region_required") from None
     except AlreadyQueued:
@@ -250,10 +235,11 @@ def replace_queue(
     seleção com as entradas ``waiting`` do usuário: par que permanece mantém a
     mesma linha (``id`` e ``created_at`` estáveis, então o tempo de espera não
     reinicia), par novo é criado e par removido é cancelado. Lista vazia cancela
-    todas.
+    todas. O nível vem do perfil; a quadra do par vence o global, que vence o
+    perfil.
     """
     has_explicit_selection = payload.selections is not None
-    if has_explicit_selection and payload.model_fields_set & {"formats", "modes", "levels"}:
+    if has_explicit_selection and payload.model_fields_set & {"formats", "modes"}:
         raise _error(status.HTTP_422_UNPROCESSABLE_CONTENT, "ambiguous_queue_selection")
 
     try:
@@ -267,11 +253,6 @@ def replace_queue(
                     for item in payload.selections
                     if item.court_preference is not None
                 },
-                levels={
-                    (item.format_id, item.mode): item.level
-                    for item in payload.selections
-                    if item.level is not None
-                },
             )
         else:
             service.replace(
@@ -279,32 +260,23 @@ def replace_queue(
                 payload.formats,
                 payload.modes,
                 court_preference=payload.court_preference,
-                levels={(item.format_id, item.mode): item.level for item in payload.levels},
             )
         session.commit()
     except DuplicateSelection:
         session.rollback()
         raise _error(status.HTTP_422_UNPROCESSABLE_CONTENT, "duplicate_queue_selection") from None
-    except LevelNotApplicableForRanked:
+    except InvalidCourtPreference:
         session.rollback()
-        raise _error(
-            status.HTTP_422_UNPROCESSABLE_CONTENT, "level_not_applicable_for_ranked"
-        ) from None
+        raise _error(status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid_court_preference") from None
     except InvalidMode:
         session.rollback()
         raise _error(status.HTTP_400_BAD_REQUEST, "invalid_mode") from None
     except InvalidFormat:
         session.rollback()
         raise _error(status.HTTP_400_BAD_REQUEST, "invalid_format") from None
-    except InvalidLevelOverride:
+    except ProfileSportRequired:
         session.rollback()
-        raise _error(status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid_level_override") from None
-    except InvalidCourtPreference:
-        session.rollback()
-        raise _error(status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid_court_preference") from None
-    except SportProfileRequired:
-        session.rollback()
-        raise _error(status.HTTP_409_CONFLICT, "sport_profile_required") from None
+        raise _error(status.HTTP_409_CONFLICT, "profile_sport_required") from None
     except RegionRequired:
         session.rollback()
         raise _error(status.HTTP_409_CONFLICT, "region_required") from None

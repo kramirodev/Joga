@@ -3,6 +3,7 @@ import { useFonts } from 'expo-font';
 import { StatusBar as ExpoStatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
+  AccessibilityInfo,
   Animated,
   Appearance,
   BackHandler,
@@ -16,6 +17,7 @@ import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-cont
 import { fontScaleFactor } from './src/accessibility';
 import { authConfig } from './src/auth/config';
 import { AppProvider, useApp } from './src/state/app';
+import { queueMatchDestination } from './src/state/queueRouting';
 import {
   createStackEntry,
   sameParams,
@@ -35,12 +37,21 @@ import { emailScreens } from './src/screens/email';
 import { coreScreens } from './src/screens/core';
 import { venueScreens } from './src/screens/venues';
 import { walletScreens } from './src/screens/wallet';
+import { catalogScreens } from './src/screens/catalog';
 import { seasonScreens } from './src/screens/season';
 import { statsScreens } from './src/screens/stats';
 import { socialScreens } from './src/screens/social';
 import { systemScreens } from './src/screens/system';
 import type { ScreenDef } from './src/screens/types';
 import { api, ApiError } from './src/api/client';
+import {
+  configureNotifications,
+  registerForPushNotificationsAsync,
+  routeColdStartNotification,
+  scheduleLocalTestNotification,
+  setNotificationNavigator,
+  subscribeToNotificationResponses,
+} from './src/notifications';
 import {
   Badge,
   Btn,
@@ -71,7 +82,7 @@ import {
   useReducedMotion,
   useSystemReducedMotion,
 } from './src/ui/motion';
-import { dark, light } from './src/ui/theme';
+import { themeById } from './src/ui/themes';
 import { Icon } from './src/ui/icons';
 
 // Mantém o splash nativo até fontes e sessão estarem prontas, para não haver
@@ -84,6 +95,7 @@ const ALL_SCREENS: ScreenDef[] = [
   ...coreScreens,
   ...venueScreens,
   ...walletScreens,
+  ...catalogScreens,
   ...seasonScreens,
   ...statsScreens,
   ...socialScreens,
@@ -355,8 +367,8 @@ function SheetActions({
 
 function useAppTheme() {
   const app = useApp();
-  const palette = app.dark ? dark : light;
-  return { palette, dark: app.dark };
+  const theme = themeById(app.themeId);
+  return { palette: theme.palette, dark: theme.dark };
 }
 
 type TabStacks = Record<TabKey, StackEntry[]>;
@@ -373,33 +385,10 @@ function createStacks(signedIn: boolean): TabStacks {
   };
 }
 
-/** Rotas de compra de ingressos mantidas no código, mas sem caminho alcançável. */
-const PURCHASE_ROUTES = new Set(['store', 'checkout-package', 'buy-3']);
-
 /** Telas que não devem aparecer duas vezes na mesma pilha com os mesmos params. */
 const SINGLETON_ROUTES = new Set(['queue-search', 'queue', 'venues', 'lobby-detail']);
 
-function PurchaseUnavailable() {
-  return (
-    <Page title="Ingressos">
-      <StateScreen
-        icon="wallet"
-        title="Compra de ingressos indisponível"
-        text="A compra de ingressos está desativada nesta versão do JOGA. Seus ingressos atuais continuam válidos e podem ser usados normalmente nas reservas."
-        actions={
-          <Btn tone="primary" back>
-            Voltar
-          </Btn>
-        }
-      />
-    </Page>
-  );
-}
-
 function ScreenLayer({ entry }: { entry: StackEntry }) {
-  if (PURCHASE_ROUTES.has(entry.id)) {
-    return <PurchaseUnavailable />;
-  }
   const def = REGISTRY[entry.id] ?? REGISTRY.welcome;
   return <View style={{ flex: 1 }}>{def.render({ params: entry.params })}</View>;
 }
@@ -736,9 +725,11 @@ function Shell() {
   const tabRef = useRef<TabKey>(tab);
   const phaseRef = useRef<ScreenPhase>('idle');
   const transitionId = useRef(0);
+  /** Lobby já levado ao usuário pela precedência global; nunca repete. */
+  const handledMatchLobby = useRef<string | null>(null);
   const [phase, setPhase] = useState<ScreenPhase>('idle');
   const [motion, setMotion] = useState<ScreenMotion>('push');
-  const palette = app.dark ? dark : light;
+  const palette = themeById(app.themeId).palette;
   const systemReducedMotion = useSystemReducedMotion();
   const reducedMotion = combineReducedMotion(app.accessibility.reducedMotion, systemReducedMotion);
   const { width: screenWidth } = useWindowDimensions();
@@ -986,8 +977,63 @@ function Shell() {
     return () => subscription.remove();
   }, [modal, canGoBack, nav]);
 
+  // Notificações: handler, canal e token uma única vez por boot. Nada disto
+  // bloqueia a abertura do app nem pede permissão em loop (o pedido é
+  // memorizado em `notifications.ts`).
+  useEffect(() => {
+    configureNotifications();
+    void registerForPushNotificationsAsync();
+    void scheduleLocalTestNotification().catch(() => undefined);
+  }, []);
+
+  // Ponto único de navegação do toque na notificação. `reset` porque o destino
+  // pode viver em outra aba (ex.: `friends`); sem sessão, nada acontece.
+  useEffect(() => {
+    setNotificationNavigator((route) => {
+      if (!app.ready || !signedIn) {
+        return;
+      }
+      nav.reset(route.screen, route.params);
+    });
+    return () => setNotificationNavigator(null);
+  }, [app.ready, nav, signedIn]);
+
+  useEffect(() => {
+    const subscription = subscribeToNotificationResponses();
+    return () => subscription.remove();
+  }, []);
+
+  // Toque que abriu o app (cold start): a resposta já foi capturada antes do
+  // listener ao vivo e é entregue uma única vez, quando sessão e navegação
+  // existem. Sem resposta pendente, não navega.
+  useEffect(() => {
+    if (!app.ready || !signedIn) {
+      return;
+    }
+    routeColdStartNotification();
+  }, [app.ready, signedIn]);
+
+  // Precedência global da fila: uma partida encontrada tira o usuário de
+  // qualquer tela de perfil (próprio, público/"olhinho" ou edição) uma única
+  // vez. `nav.replace` preserva o match e não empilha navegação dupla; o
+  // `QueueIndicator` continua sendo a saída manual nas demais telas.
+  useEffect(() => {
+    if (!app.ready || !signedIn || app.suspended || app.updateRequired) {
+      return;
+    }
+    const target = queueMatchDestination(current.id, app.matchedEntry, handledMatchLobby.current);
+    if (!target) {
+      return;
+    }
+    handledMatchLobby.current = target.params.lobbyId;
+    AccessibilityInfo.announceForAccessibility('Partida encontrada.');
+    nav.replace(target.screen, target.params);
+  }, [app.matchedEntry, app.ready, app.suspended, app.updateRequired, current.id, nav, signedIn]);
+
   const theme = useMemo(
     () => ({
+      themeId: app.themeId,
+      setTheme: app.setTheme,
       palette,
       dark: app.dark,
       setDark: app.setDark,
@@ -996,7 +1042,16 @@ function Shell() {
       reducedMotion,
       contentBottomInset,
     }),
-    [palette, app.dark, app.setDark, app.accessibility, reducedMotion, contentBottomInset],
+    [
+      palette,
+      app.themeId,
+      app.setTheme,
+      app.dark,
+      app.setDark,
+      app.accessibility,
+      reducedMotion,
+      contentBottomInset,
+    ],
   );
 
   const confirmModal = () => {

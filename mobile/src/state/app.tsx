@@ -14,6 +14,7 @@ import { AppState, Appearance } from 'react-native';
 import {
   api,
   ApiError,
+  setCurrentTokenProvider,
   setRefreshHandler,
   setSessionExpiredHandler,
   setSuspensionHandler,
@@ -31,12 +32,13 @@ import {
 import type {
   Availability,
   Badge,
-  Band,
+  BillingCatalog,
   Booking,
   Clan,
   ClanMember,
   ClanMessage,
   Friend,
+  FriendRequest,
   LobbyInvite,
   MatchSummary,
   Mission,
@@ -54,7 +56,6 @@ import type {
   QueueSelectionPayload,
   Sport,
   Stats,
-  TicketPack,
   Track,
   Wallet,
   Venue,
@@ -76,6 +77,7 @@ import {
   normalizeIdentity,
   visualUpdatePayload,
 } from '../ui/identity';
+import { themeById, type ThemeId } from '../ui/themes';
 import {
   applyNetworkFailure,
   cancelOutcome,
@@ -95,6 +97,13 @@ import {
   type QueueSnapshot,
 } from './queueState';
 import { useQueueWatcher } from './queueWatcher';
+import {
+  loadThemeId,
+  loadThemeUploadPending,
+  saveThemeId,
+  saveThemeUploadPending,
+} from './themePreference';
+import { decideThemeSync } from './themeSync';
 
 export type OnboardingState = {
   formats: string[];
@@ -117,6 +126,9 @@ type AppValue = {
   ready: boolean;
   hydrated: boolean;
   session: Session | null;
+  /** Tema escolhido; a paleta e `dark` derivam dele. */
+  themeId: ThemeId;
+  setTheme: (themeId: ThemeId) => void;
   dark: boolean;
   setDark: (value: boolean) => void;
   auth: AuthState;
@@ -138,12 +150,18 @@ type AppValue = {
   queueReconnecting: boolean;
   queueNotice: string | null;
   ratings: Record<string, MyRating>;
-  packs: TicketPack[];
   pass: PassSubscription | null;
   passPlans: PassPlan[];
-  bands: Band[];
+  billingCatalog: BillingCatalog | null;
+  /** `/me/catalog` respondeu 404: a carteira mantém a UI legada. */
+  billingLegacy: boolean;
   venues: Venue[];
   friends: Friend[];
+  friendRequestsIncoming: FriendRequest[];
+  friendRequestsOutgoing: FriendRequest[];
+  blocks: Friend[];
+  /** Seções sociais que falharam na última carga (`friends`, `incoming`...). */
+  socialFailures: string[];
   invites: LobbyInvite[];
   clan: Clan | null;
   clanMembers: ClanMember[];
@@ -180,8 +198,8 @@ type AppValue = {
   replaceQueue: (payload: QueueSelectionPayload) => Promise<QueueReplaceOutcome>;
   cancelQueue: () => Promise<QueueCancelOutcome>;
   clearQueueNotice: () => void;
-  loadStore: () => Promise<void>;
   loadPass: () => Promise<void>;
+  loadBillingCatalog: () => Promise<BillingCatalog | null>;
   loadSocial: () => Promise<void>;
   loadClan: () => Promise<void>;
   loadClanMessages: (clanId: string) => Promise<ClanMessage[]>;
@@ -230,7 +248,24 @@ export function AppProvider({ children }: PropsWithChildren) {
   const [hydratedToken, setHydratedToken] = useState<string | null>(null);
   const [session, setSessionState] = useState<Session | null>(null);
   const sessionRef = useRef<Session | null>(null);
-  const [dark, setDark] = useState(() => Appearance.getColorScheme() === 'dark');
+  const [themeId, setThemeId] = useState<ThemeId>(
+    () => themeById(Appearance.getColorScheme() === 'dark' ? 'escuro' : 'claro').id,
+  );
+  /** Preferência lida do aparelho; `ready` evita leituras duplicadas do SecureStore. */
+  const themeLocalRef = useRef<{ ready: boolean; themeId: ThemeId | null }>({
+    ready: false,
+    themeId: null,
+  });
+  const themeLoadRef = useRef<Promise<{ themeId: ThemeId | null; pending: boolean }> | null>(null);
+  /** Último PUT `/me/theme` falhou: reenviar antes de aceitar o servidor. */
+  const themePendingRef = useRef(false);
+  /** Um sync por vez; chamadas concorrentes de `loadProfile` não duplicam o PUT. */
+  const themeSyncingRef = useRef(false);
+  /** O servidor já decidiu o tema: o valor do aparelho não deve sobrescrevê-lo. */
+  const themeServerDecidedRef = useRef(false);
+  /** Trocas feitas pela UI; um GET em voo não pode sobrescrever a escolha mais nova. */
+  const themeUserEditRef = useRef(0);
+  const dark = themeById(themeId).dark;
   const [auth, setAuthState] = useState<AuthState>(initialAuth);
   const [onboarding, setOnboardingState] = useState<OnboardingState>(initialOnboarding);
   const [catalog, setCatalog] = useState<Sport[]>([]);
@@ -246,12 +281,17 @@ export function AppProvider({ children }: PropsWithChildren) {
   const [queueReconnecting, setQueueReconnecting] = useState(false);
   const [queueNotice, setQueueNotice] = useState<string | null>(null);
   const [ratings, setRatings] = useState<Record<string, MyRating>>({});
-  const [packs, setPacks] = useState<TicketPack[]>([]);
   const [pass, setPass] = useState<PassSubscription | null>(null);
   const [passPlans, setPassPlans] = useState<PassPlan[]>([]);
-  const [bands, setBands] = useState<Band[]>([]);
+  /** Catálogo v2; `billingLegacy` só fica true quando a rota responde 404. */
+  const [billingCatalog, setBillingCatalog] = useState<BillingCatalog | null>(null);
+  const [billingLegacy, setBillingLegacy] = useState(false);
   const [venues, setVenues] = useState<Venue[]>([]);
   const [friends, setFriends] = useState<Friend[]>([]);
+  const [friendRequestsIncoming, setFriendRequestsIncoming] = useState<FriendRequest[]>([]);
+  const [friendRequestsOutgoing, setFriendRequestsOutgoing] = useState<FriendRequest[]>([]);
+  const [blocks, setBlocks] = useState<Friend[]>([]);
+  const [socialFailures, setSocialFailures] = useState<string[]>([]);
   const [invites, setInvites] = useState<LobbyInvite[]>([]);
   const [clan, setClan] = useState<Clan | null>(null);
   const [clanMembers, setClanMembers] = useState<ClanMember[]>([]);
@@ -275,6 +315,7 @@ export function AppProvider({ children }: PropsWithChildren) {
   const [confirmedVisual, setConfirmedVisual] = useState<VisualIdentityResponse | null>(null);
   const queueSnapshotRef = useRef<QueueSnapshot>(emptySnapshot());
   const queueRevisionRef = useRef(0);
+  const socialRevisionRef = useRef(0);
 
   const token = session?.accessToken ?? null;
 
@@ -528,9 +569,10 @@ export function AppProvider({ children }: PropsWithChildren) {
     setMatches([]);
     setQueue([], null);
     setRatings({});
-    setPacks([]);
     setPass(null);
     setPassPlans([]);
+    setBillingCatalog(null);
+    setBillingLegacy(false);
     setVenues([]);
     setFriends([]);
     setInvites([]);
@@ -603,14 +645,99 @@ export function AppProvider({ children }: PropsWithChildren) {
     return result.sports;
   }, []);
 
+  /** Lê a preferência local uma única vez e memoriza também a pendência de PUT. */
+  const ensureThemeLocal = useCallback(async () => {
+    if (themeLocalRef.current.ready) {
+      return;
+    }
+    if (!themeLoadRef.current) {
+      themeLoadRef.current = Promise.all([loadThemeId(), loadThemeUploadPending()]).then(
+        ([stored, pending]) => ({ themeId: stored, pending }),
+      );
+    }
+    const { themeId: stored, pending } = await themeLoadRef.current;
+    if (themeLocalRef.current.ready) {
+      // A UI trocou o tema enquanto o armazenamento respondia: a escolha nova manda.
+      return;
+    }
+    themeLocalRef.current = { ready: true, themeId: stored };
+    themePendingRef.current = pending;
+  }, []);
+
+  /**
+   * Aplica a política de `themeSync.ts` depois de `GET /me/profile`. Aplicar o
+   * tema do servidor usa `setThemeId` direto: `setTheme` faria PUT e criaria loop.
+   * `editAtStart` descarta uma resposta antiga se a UI trocou o tema no meio.
+   */
+  const syncThemeFromServer = useCallback(
+    async (serverThemeId: string | null, editAtStart = 0) => {
+      if (!token || themeSyncingRef.current) {
+        return;
+      }
+      themeSyncingRef.current = true;
+      try {
+        await ensureThemeLocal();
+        const decision = decideThemeSync({
+          serverThemeId,
+          localThemeId: themeLocalRef.current.themeId,
+          pendingUpload: themePendingRef.current,
+        });
+        const staleResponse = editAtStart !== themeUserEditRef.current;
+        if (decision.kind === 'apply') {
+          // A escolha do usuário já foi aplicada e enviada pelo `setTheme`.
+          if (staleResponse) {
+            return;
+          }
+          themeServerDecidedRef.current = true;
+          themeLocalRef.current = { ready: true, themeId: decision.themeId };
+          setThemeId(decision.themeId);
+          void saveThemeId(decision.themeId);
+          return;
+        }
+        if (decision.kind === 'upload') {
+          if (staleResponse) {
+            return;
+          }
+          themeServerDecidedRef.current = true;
+          setThemeId(decision.themeId);
+          try {
+            await api.profile.updateTheme(token, decision.themeId);
+            // Outra troca durante o PUT é responsabilidade do PUT dela.
+            if (themeLocalRef.current.themeId === decision.themeId) {
+              themePendingRef.current = false;
+              await saveThemeUploadPending(false);
+            }
+          } catch (error) {
+            // A troca local permanece; a marca faz a próxima abertura/login reenviar.
+            themePendingRef.current = true;
+            await saveThemeUploadPending(true);
+            if (__DEV__) {
+              console.warn('PUT /me/theme falhou; tema local será reenviado', error);
+            }
+          }
+        }
+      } catch (error) {
+        // Falha inesperada não pode derrubar o carregamento do perfil.
+        if (__DEV__) {
+          console.warn('Sincronização do tema indisponível', error);
+        }
+      } finally {
+        themeSyncingRef.current = false;
+      }
+    },
+    [token, ensureThemeLocal],
+  );
+
   const loadProfile = useCallback(async () => {
     if (!token) {
       return null;
     }
+    const editAtStart = themeUserEditRef.current;
     const result = await api.profile.me(token);
     setProfile(result);
+    await syncThemeFromServer(result.theme_id ?? null, editAtStart);
     return result;
-  }, [token]);
+  }, [token, syncThemeFromServer]);
 
   const loadWallet = useCallback(async () => {
     if (!token) {
@@ -646,22 +773,6 @@ export function AppProvider({ children }: PropsWithChildren) {
     return result.matches;
   }, [token]);
 
-  const loadStore = useCallback(async () => {
-    if (!token) {
-      return;
-    }
-    const [packResult, bandResult, passPlansResult, passResult] = await Promise.all([
-      api.tickets.packs(token),
-      api.pricing.bands(token),
-      api.passes.plans(token),
-      api.passes.get(token),
-    ]);
-    setPacks(packResult.packs);
-    setBands(bandResult.bands);
-    setPassPlans(passPlansResult.plans);
-    setPass(passResult.subscription);
-  }, [token]);
-
   const loadPass = useCallback(async () => {
     if (!token) {
       return;
@@ -671,16 +782,75 @@ export function AppProvider({ children }: PropsWithChildren) {
     setPass(current.subscription);
   }, [token]);
 
+  const loadBillingCatalog = useCallback(async () => {
+    if (!token) {
+      return null;
+    }
+    try {
+      const result = await api.billing.catalog(token);
+      setBillingCatalog(result);
+      setBillingLegacy(false);
+      return result;
+    } catch (error) {
+      // Só o 404 desliga o catálogo v2. Rede/5xx mantêm o erro visível para
+      // a tela oferecer nova tentativa em vez de trocar de contrato sozinha.
+      if (error instanceof ApiError && error.status === 404) {
+        setBillingCatalog(null);
+        setBillingLegacy(true);
+        return null;
+      }
+      throw error;
+    }
+  }, [token]);
+
   const loadSocial = useCallback(async () => {
     if (!token) {
       return;
     }
-    const [friendResult, inviteResult] = await Promise.all([
-      api.social.friends(token),
-      api.social.invites(token),
-    ]);
-    setFriends(friendResult.friends);
-    setInvites(inviteResult.invites);
+    // Uma resposta antiga (boot, foreground, foco de tela) não pode sobrescrever
+    // o resultado de uma recarga disparada depois de uma mutação.
+    const revision = ++socialRevisionRef.current;
+    // Paralelo tolerante: uma rota que falha não impede as outras de atualizar
+    // a tela e não derruba as listas já carregadas. A seção afetada fica em
+    // `socialFailures` para a tela avisar sem esconder o que está bom.
+    const [friendResult, incomingResult, outgoingResult, blockResult, inviteResult] =
+      await Promise.allSettled([
+        api.social.friends(token),
+        api.social.friendRequests(token, 'incoming'),
+        api.social.friendRequests(token, 'outgoing'),
+        api.social.blocks(token),
+        api.social.invites(token),
+      ]);
+    if (revision !== socialRevisionRef.current) {
+      return;
+    }
+    const failures: string[] = [];
+    if (friendResult.status === 'fulfilled') {
+      setFriends(friendResult.value.friends);
+    } else {
+      failures.push('friends');
+    }
+    if (incomingResult.status === 'fulfilled') {
+      setFriendRequestsIncoming(incomingResult.value.requests);
+    } else {
+      failures.push('incoming');
+    }
+    if (outgoingResult.status === 'fulfilled') {
+      setFriendRequestsOutgoing(outgoingResult.value.requests);
+    } else {
+      failures.push('outgoing');
+    }
+    if (blockResult.status === 'fulfilled') {
+      setBlocks(blockResult.value.blocks);
+    } else {
+      failures.push('blocks');
+    }
+    if (inviteResult.status === 'fulfilled') {
+      setInvites(inviteResult.value.invites);
+    } else {
+      failures.push('invites');
+    }
+    setSocialFailures(failures);
   }, [token]);
 
   const loadClan = useCallback(async () => {
@@ -939,6 +1109,8 @@ export function AppProvider({ children }: PropsWithChildren) {
       loadNotifications(),
       loadModerationActions(),
       loadEmail(),
+      loadSocial(),
+      loadClan(),
     ]);
     if (catalog.length === 0) {
       await loadCatalog().catch(() => []);
@@ -953,6 +1125,8 @@ export function AppProvider({ children }: PropsWithChildren) {
     loadNotifications,
     loadModerationActions,
     loadEmail,
+    loadSocial,
+    loadClan,
     catalog.length,
     loadCatalog,
   ]);
@@ -1021,9 +1195,79 @@ export function AppProvider({ children }: PropsWithChildren) {
     await saveAccessibility(preferences);
   }, []);
 
+  // Preferência do aparelho antes da sincronização: sem sessão ela é a única fonte.
+  useEffect(() => {
+    let active = true;
+    ensureThemeLocal()
+      .then(() => {
+        if (!active || themeServerDecidedRef.current) {
+          return;
+        }
+        const stored = themeLocalRef.current.themeId;
+        if (stored) {
+          setThemeId(stored);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [ensureThemeLocal]);
+
+  const setTheme = useCallback(
+    (next: ThemeId) => {
+      themeUserEditRef.current += 1;
+      setThemeId(next);
+      themeLocalRef.current = { ready: true, themeId: next };
+      // A gravação é best-effort: tema em memória vale mesmo sem SecureStore.
+      void saveThemeId(next);
+      if (!token) {
+        // Sem sessão só há o aparelho; o login faz a primeira sincronização.
+        return;
+      }
+      void (async () => {
+        try {
+          await api.profile.updateTheme(token, next);
+          // Uma troca mais nova tem o próprio PUT; não limpe a pendência dela.
+          if (themeLocalRef.current.themeId === next) {
+            themePendingRef.current = false;
+            await saveThemeUploadPending(false);
+          }
+        } catch (error) {
+          themePendingRef.current = true;
+          await saveThemeUploadPending(true);
+          if (__DEV__) {
+            console.warn('PUT /me/theme falhou; tema aplicado só neste aparelho', error);
+          }
+        }
+      })();
+    },
+    [token],
+  );
+
+  /** Compatibilidade com as telas atuais: claro/escuro mapeiam para os ids. */
+  const setDark = useCallback(
+    (value: boolean) => {
+      setTheme(value ? 'escuro' : 'claro');
+    },
+    [setTheme],
+  );
+
   useEffect(() => {
     sessionRef.current = session;
   }, [session]);
+
+  // O cliente confere o token atual antes de renovar. Um 401 de um token já
+  // rotacionado apenas repete a chamada com o token novo; sem isso, cada
+  // requisição em voo dispara outra rotação e revoga a sessão em cascata.
+  useLayoutEffect(() => {
+    if (!token) {
+      setCurrentTokenProvider(null);
+      return;
+    }
+    setCurrentTokenProvider(() => sessionRef.current?.accessToken ?? null);
+    return () => setCurrentTokenProvider(null);
+  }, [token]);
 
   // Layout effect: o handler de refresh precisa existir antes de qualquer
   // efeito passivo que dispare chamadas autenticadas (ex.: `/me/visual`).
@@ -1239,6 +1483,8 @@ export function AppProvider({ children }: PropsWithChildren) {
       ready,
       hydrated,
       session,
+      themeId,
+      setTheme,
       dark,
       setDark,
       auth,
@@ -1258,12 +1504,16 @@ export function AppProvider({ children }: PropsWithChildren) {
       queueReconnecting: queueReconnecting && queue.length > 0,
       queueNotice,
       ratings,
-      packs,
       pass,
       passPlans,
-      bands,
+      billingCatalog,
+      billingLegacy,
       venues,
       friends,
+      friendRequestsIncoming,
+      friendRequestsOutgoing,
+      blocks,
+      socialFailures,
       invites,
       clan,
       clanMembers,
@@ -1299,8 +1549,8 @@ export function AppProvider({ children }: PropsWithChildren) {
       replaceQueue,
       cancelQueue,
       clearQueueNotice,
-      loadStore,
       loadPass,
+      loadBillingCatalog,
       loadSocial,
       loadClan,
       loadClanMessages,
@@ -1326,7 +1576,10 @@ export function AppProvider({ children }: PropsWithChildren) {
       ready,
       hydrated,
       session,
+      themeId,
       dark,
+      setTheme,
+      setDark,
       auth,
       setAuth,
       onboarding,
@@ -1344,12 +1597,16 @@ export function AppProvider({ children }: PropsWithChildren) {
       queueReconnecting,
       queueNotice,
       ratings,
-      packs,
       pass,
       passPlans,
-      bands,
+      billingCatalog,
+      billingLegacy,
       venues,
       friends,
+      friendRequestsIncoming,
+      friendRequestsOutgoing,
+      blocks,
+      socialFailures,
       invites,
       clan,
       clanMembers,
@@ -1381,8 +1638,8 @@ export function AppProvider({ children }: PropsWithChildren) {
       replaceQueue,
       cancelQueue,
       clearQueueNotice,
-      loadStore,
       loadPass,
+      loadBillingCatalog,
       loadSocial,
       loadClan,
       loadClanMessages,

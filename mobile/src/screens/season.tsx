@@ -24,7 +24,8 @@ import {
   TextBtn,
   Txt,
 } from '../ui/kit';
-import { number } from '../ui/datetime';
+import { cents, number } from '../ui/datetime';
+import { catalogStatusLabel } from '../ui/catalog';
 import { Kicker, Muted, ScreenHero, SectionTitle } from '../ui/editorial';
 import { displayFamily } from '../ui/theme';
 import { Icon } from '../ui/icons';
@@ -102,7 +103,12 @@ function Season() {
   const { progress, xp, level, maxXp, percent, days, loaded, failed, retry, missions, track } =
     useSeasonData();
   const { palette } = useTheme();
-  const { badges } = useApp();
+  const { badges, billingCatalog, loadBillingCatalog } = useApp();
+  useEffect(() => {
+    if (!billingCatalog) {
+      loadBillingCatalog().catch(() => undefined);
+    }
+  }, [billingCatalog, loadBillingCatalog]);
   const seasonCode = progress?.season.code ?? '2026-Q4';
   if (!loaded) {
     return (
@@ -275,6 +281,25 @@ function Season() {
           </View>
         </View>
       </View>
+
+      {billingCatalog?.season_pass ? (
+        <Card tone="blue" onPress={() => nav.go('season-pass')}>
+          <Row between>
+            <Txt variant="h3">Passe de temporada</Txt>
+            <Badge tone="blue">
+              {billingCatalog.current_season_pass
+                ? catalogStatusLabel(billingCatalog.current_season_pass.status)
+                : 'OPCIONAL'}
+            </Badge>
+          </Row>
+          <Txt variant="tiny" style={{ marginTop: 4 }}>
+            Recompensas da temporada e benefícios do passe, em um pagamento só.
+          </Txt>
+          <Txt variant="tiny" style={{ marginTop: 3 }}>
+            Pix {cents(billingCatalog.season_pass.pix_cents)}
+          </Txt>
+        </Card>
+      ) : null}
 
       <View style={{ gap: 10 }}>
         <SectionTitle
@@ -1046,7 +1071,7 @@ function Badges() {
   }));
   const equipped = badgeNames.filter((item) => item.equipped);
   return (
-    <Page title="Insígnias e medalhas">
+    <Page title="Insígnias">
       <Card>
         <Row between>
           <Txt variant="h3">Equipadas</Txt>
@@ -1100,15 +1125,6 @@ function Badges() {
             <Txt variant="tiny">Nenhuma insígnia ainda.</Txt>
           )}
         </View>
-      </Card>
-      <Card>
-        <Row between>
-          <Txt variant="h3">Medalhas</Txt>
-          <Badge tone="blue">0</Badge>
-        </Row>
-        <Txt variant="tiny" style={{ marginTop: 8 }}>
-          Nenhuma medalha ainda.
-        </Txt>
       </Card>
       <Btn tone="ghost" go="inventory">
         Equipar insígnia

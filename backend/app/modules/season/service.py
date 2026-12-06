@@ -16,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.modules.finance.events import record_event
 from app.modules.identity.clock import ensure_utc, utcnow
 from app.modules.season.models import (
     Badge,
@@ -393,6 +394,21 @@ def claim_level(
             expires_at=ensure_utc(season.ends_at),
         )
 
+    record_event(
+        session,
+        "claim.granted",
+        user_id=user_id,
+        ref_type="season",
+        ref_id=season.id,
+        metadata={
+            "season": season.code,
+            "track": row.track,
+            "level": level,
+            "item_code": row.item_code,
+            "free_tickets": row.free_tickets,
+        },
+        dedupe_key=f"claim.granted:{user_id}:{season.id}:{level}",
+    )
     session.flush()
     return claim, row.item_code, row.free_tickets
 
