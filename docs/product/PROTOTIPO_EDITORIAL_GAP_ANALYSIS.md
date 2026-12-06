@@ -1,5 +1,5 @@
 ---
-title: Protótipo editorial — aderência ao app e lacunas
+title: Protótipo editorial — aderência bidirecional entre visual e app
 status: IMPLEMENTED
 domain: product
 verified_against: working-tree
@@ -20,168 +20,113 @@ adr_refs: []
 supersedes: []
 ---
 
-# Protótipo editorial — o que foi implementado e o que não existe no app
+# Protótipo editorial — o que existe de cada lado
 
-Este documento fecha a rodada de implementação visual do protótipo
-`prototypes/joga-editorial-product-redesign` no app mobile. O escopo foi **mobile**,
-temas claro e escuro. O painel web do protótipo não foi tocado.
+Este documento compara o protótipo `prototypes/joga-editorial-product-redesign` com o
+app mobile **depois do merge da `main`** (catálogo v2, fila multi-entrada, roteamento de
+fila, profile state, card share, temas e pedidos/bloqueios de amigos). Ele é
+**bidirecional** de propósito:
 
-Regra aplicada: **funcionalidade existente foi preservada**, mesmo quando o protótipo não
-a mostra. Onde o protótipo mostra um dado que o app não possui, a tela usa o dado real e
-o texto foi escrito para não inventar número, placar, ELO ou preço.
+1. **Está no visual e não está no app** — o protótipo inventou, ou antecipou, algo que a
+   API/UI real ainda não tem. A decisão nunca é inventar dado: é implementar depois,
+   remover ou substituir por um equivalente real.
+2. **Está no app e não está no visual** — funcionalidade real que o protótipo não desenha.
+   A função é preservada e a decisão diz **onde ela entra na composição** com o design
+   system.
 
-## 1. Telas do protótipo implementadas
+Regra aplicada no merge: `ours` (editorial) define a camada visual; `theirs` (`main`)
+define funcionalidade, rotas, estados e contratos. Nenhum dos dois lados foi apagado por
+inteiro. Quando um bloco da `main` não tem equivalente no protótipo, ele foi mantido com
+`Page`/`Card`/`Btn`/`Badge`/`Txt` do design system.
 
-| Protótipo | Tela do app (`id`) | Situação |
-|---|---|---|
-| `0-auth-criar-conta` | `welcome` | Implementada com foto full-bleed, scrim e métodos reais de cadastro; enquadramento da imagem a corrigir |
-| `1-jogar-home` | `home` | Implementada com herói, próxima partida, atalhos, missão e XP |
-| `1-jogar-buscar-partida` | `queue` (passo 1) | Implementada com herói, grade de formatos, quadra, região e resumo |
-| `2-partidas-lista` | `matches` | Implementada com herói, abas e linha do tempo |
-| `2-partidas-detalhe` | `match-detail` | Implementada com resultado, times, presença e escalação |
-| `3-temporada-visao-geral` | `season` | Implementada com nível gigante, progresso, missões e rodapé |
-| `3-temporada-passe-de-elite-20-recompensas` | `season-track` | Implementada com herói, progresso e trilha vertical |
-| `4-social-amigos` / `variante-2` | `friends` | Implementada com foto, navegação da comunidade e lista; arte pendente de troca para a variante 2 |
-| `4-social-meu-cla` | `clan` | Implementada com ficha do clã, troféus, vestiário e membros |
-| `4-social-ranking` | `ranking` | Implementada com herói, cartões “Você/Seu clã”, abas Jogadores/Clãs |
-| `5-perfil-jogador` | `profile-me` | Implementada com anel de divisão, métricas, estatísticas e atalhos |
-| `5-perfil-ingressos-carteira` | `wallet` | Implementada com herói de saldo, passe, lotes e atalhos |
+## 1. ESTÁ NO VISUAL E NÃO ESTÁ NO APP
 
-As variantes `4-social-amigos` e `4-social-amigos-variante-2` foram unificadas na mesma
-tela com uma única rota `friends`. Decisão de handoff: usar a **variante 2** como arte de
-referência (três atletas de costas no banco). O tema escuro ainda precisa de um recorte
-escuro dessa cena; ver `docs/development/HANDOFF_EDITORIAL_MOBILE.md` §5.2.
+| Tela | Elemento | Direção | Status | Decisão | Dono |
+|---|---|---|---|---|---|
+| Home / Partidas / Detalhe | Nome da quadra (“Ibirapuera · Quadra 02”), formato (“3×3 Basquete”) e preço (“2 ingressos”) por partida | Protótipo → app | PENDING | Implementar depois de o contrato de `MatchSummary` expor `venue_name`, `format_id` e `ticket_cost`; até lá usar data/hora, estado e participantes reais | Backend + Produto |
+| Home / Partidas | “4 / 6 confirmados” e “5/6 vagas” | Protótipo → app | PENDING | Expor `max_participants`/`capacity` no resumo; hoje a UI mostra “X / Y confirmados” com o total real de participantes | Backend |
+| Detalhe da partida | Placar “21 × 16” e “+5 pontos de saldo” | Protótipo → app | PENDING | Criar contrato de placar por time se o produto quiser placar; hoje o herói mostra VITÓRIA/DERROTA/EMPATE de `final_result` | Backend + Produto |
+| Detalhe da partida | “+24 / −18 ELO” por partida | Protótipo → app | NOT_APPLICABLE | ELO por partida é decisão de produto não exposta; manter ELO oculto | Produto |
+| Detalhe | “Placar validado por ambos os capitães” | Protótipo → app | PENDING | Traduzir `captain_confirmations_visible`/agregado quando o resultado estiver aberto; não afirmar validação sem o dado | Backend + Mobile |
+| Perfil | “6 insígnias conquistadas · 4 a conquistar” | Protótipo → app | PENDING | Expor o total do catálogo de insígnias; hoje a tela mostra apenas `badges.length` e o atalho “Ver todas” | Backend |
+| Perfil | “São Paulo · SP” como identidade pública | Protótipo → app | PENDING | Só exibir `region.city/state` com opt-in explícito; hoje o rodapé usa a temporada | Produto + Mobile |
+| Ranking | “1.480 ELO” e “▲ +2 posições” | Protótipo → app | NOT_APPLICABLE | ELO bruto continua oculto; se houver variação, expor `position_delta` no contrato | Produto + Backend |
+| Ranking | “4V seguidas” no cartão do jogador | Protótipo → app | PENDING | Expor `win_streak` no ranking (hoje o cartão usa posição, divisão e partidas) | Backend |
+| Ranking / Clã | Aba “Clãs” com posição e ELO de clã | Protótipo → app | IMPLEMENTED | Aba usa `GET /clans/ranking` real; unidade é troféus, sem ELO de clã | Mobile |
+| Clã | “5 vitórias seguidas”, “Clã Verificado”, “Invicto em Casa” | Protótipo → app | PENDING | Criar selos/streak de clã no backend antes de exibir; a ficha real mostra troféus, membros, tag e política | Backend + Produto |
+| Clã | “3 solicitações” no resumo | Protótipo → app | IMPLEMENTED | `GET /clans/{id}/requests` foi ligado e a linha “Pedidos de entrada” mostra a contagem real (ou “indisponível”) | Mobile + Backend |
+| Social | “Solicitações (2)” e “Bloqueados (1)” com listas | Protótipo → app | IMPLEMENTED | Merge trouxe as abas reais com aceitar/recusar/cancelar/remover/desbloquear | Mobile |
+| Social | “Convidar” em cada amigo | Protótipo → app | PENDING | Não existe convite direto nesta tela; o convite acontece no lobby. Manter “Ver perfil” até criar seleção de lobby | Produto + Mobile |
+| Temporada | “Temporada 04 · Nível 14 · 14/30 · 82%” | Protótipo → app | IMPLEMENTED | Nível, XP e tamanho da trilha vêm do servidor; o protótipo desenha 20, o app desenha `track.levels.length` | Mobile |
+| Passe de Elite | “20 recompensas” e itens fixos (Troféu Prata, Coroa de Divisão etc.) | Protótipo → app | PENDING | A trilha real é dinâmica (30 níveis no seed atual); decidir 20 × 30 e alinhar protótipo, backend e cópia | Produto + Backend |
+| Passe de Elite | “Ativar Passe de Elite” como compra única | Protótipo → app | PENDING | Hoje o CTA leva ao Passe JOGA (assinatura) e vira “Gerenciar passe” quando ativo; decidir se são o mesmo produto | Produto |
+| Carteira | “Franquia mensal / Comprados / Grátis (missão)” | Protótipo → app | IMPLEMENTED | Lotes reais com `source`, `remaining`, `expires_at`; novas assinaturas do catálogo v2 também aparecem | Mobile |
+| Carteira | “Status: Plano Grátis / Assine para liberar a faixa completa” | Protótipo → app | IMPLEMENTED | Cartão de assinatura usa catálogo/legado real e estado de falha honesto | Mobile |
+| Entrada | “Flag telefone” e “Simular vazio” | Protótipo → app | NOT_APPLICABLE | São controles de revisão do protótipo; o app usa flags de build | Produto |
+| Entrada | Versão clara da foto de criar conta com tipografia JOGA atrás da silhueta | Protótipo → app | IMPLEMENTED | `auth.png` (768×1376) com cover central explícito, scrim de 58% e topo escurecido; o mesmo asset do protótipo | Mobile |
+| Social | Variante 2 (três atletas no banco) | Protótipo → app | IMPLEMENTED | Arte `socialAlt` light e dark; o dark é um tratamento P&B da mesma cena, sem marca | Mobile |
+| Cabeçalho | “Atualizado · 15s” | Protótipo → app | PENDING | Mostrar horário real da última atualização quando o estado existir; hoje o cabeçalho não promete atualização | Mobile |
+| Home | “Missão da semana” com barra e CTA de resgate | Protótipo → app | IMPLEMENTED | Linha de missão usa `mission.progress/target` e `xp_reward` reais | Mobile |
+| Global | Fundo com foto full-bleed atrás do herói em todas as telas | Protótipo → app | NOT_APPLICABLE | Cada arte tem enquadramento próprio; `ScreenHero` limita a arte à direita para não cobrir texto | Design + Mobile |
 
-## 2. Sistema visual implementado
+## 2. ESTÁ NO APP E NÃO ESTÁ NO VISUAL
 
-- **Paleta** em `mobile/src/ui/theme.ts`:
-  - claro: `#FFFFFF` de fundo, `#F5F5F7` de superfície suave, `#171717` de tinta,
-    `#59595E` de texto secundário, `#ECECEE` de divisor, `#C62828` de marca.
-  - escuro: `#0E0E10` de fundo, `#1A1A1F` de superfície suave, `#F5F5F7` de tinta,
-    `#A1A1AA` de texto secundário, `#27272D` de divisor, `#C62828` de preenchimento e
-    `#EF4444` de texto de marca.
-- **Tipografia**: Anton para display/números e Plus Jakarta Sans para corpo, carregadas
-  localmente via `expo-font` (`mobile/assets/fonts/`). Escalas do protótipo viraram os
-  variants `display`, `h1`, `h1xl`, `h2`, `num`, `label` etc.
-- **Componentes**: cards suaves sem contorno, botões-pílula, chips suaves, badges-pílula,
-  seletor segmentado com “pílula” branca e barra de progresso de 8 px.
-- **Navegação**: a tab bar passou a ser um dock flutuante com borda e sombra, ícone ativo
-  vermelho.
-- **Cabeçalho**: `Page` ganhou `brandHeader` (wordmark JOGA + ponto vermelho, ações
-  circulares e voltar à direita) e `footer` (CTA fixo fora do scroll).
-- **Artes**: os PNGs do protótipo foram copiados para `mobile/assets/editorial/` em
-  `light/` e `dark/`, com recorte próprio por tema. O scrim inferior usa gradiente SVG real.
-- **Testes**: `src/ui/theme.test.mjs` foi atualizado para a nova paleta e mantém as
-  verificações de contraste de texto, foco e preenchimento de marca.
+| Tela | Elemento | Direção | Status | Decisão | Dono |
+|---|---|---|---|---|---|
+| Entrada | Preview de quadra + “Encontre sua próxima partida” + bullets do welcome antigo | App → visual | NOT_APPLICABLE | O herói editorial (foto + CRIE SUA CONTA) substitui o bloco de marketing; as ações reais (e-mail/telefone, termos, login, passkey) foram mantidas | Mobile |
+| Entrada | Login por e-mail, código, senha, esqueci/redefinir, passkey, telefone, termos | App → visual | IMPLEMENTED (herdado) | Herda `Page`, `Card`, `Field`, `Btn`, `Notice`; revisão linha a linha fica para a etapa 5.5 do handoff | Mobile |
+| Entrada | Onboarding 1–3 (esporte, nível, quadra) | App → visual | IMPLEMENTED (herdado) | Fluxo preservado com `Chip`, `Seg`, `Progress`; falta o passe de composição editorial | Mobile |
+| Fila | Passo 2 (casual/ranqueada, nível e quadra por formato) | App → visual | IMPLEMENTED | Continua depois do passo 1 editorial; resumo “Serão enviadas” e aviso de zero buscas preservados | Mobile |
+| Fila | Múltiplas buscas simultâneas e continuidade (“busca ativa continua/cancela”) | App → visual | IMPLEMENTED | Lista compacta abaixo do resumo, com contagem real e texto de continuidade da `main` | Mobile |
+| Fila | Buscas ativas / `queue-search` | App → visual | IMPLEMENTED (herdado) | Rota preservada; usa cards e chips do design system | Mobile |
+| Fila | Lobby encontrado, detalhe, T1, chat, convites, votação, cancelado/cheio | App → visual | IMPLEMENTED (herdado) | Rotas e estados preservados; telas de foco usam `immersive` e herdam o dock | Mobile |
+| Quadras | Descoberta, filtros, detalhe, reserva, T1/T2/T3, Pix, check-in, substitutos, disputa | App → visual | IMPLEMENTED (herdado) | Nenhuma rota removida; herdaram tokens e componentes | Mobile |
+| Temporada | Passe de temporada do catálogo v2 (preço Pix/cartão, status) | App → visual | IMPLEMENTED | Cartão “Passe de temporada” inserido na visão geral, entre o herói e as missões, com `catalogStatusLabel` e `cents` | Mobile |
+| Temporada | Missões detalhadas, streak, insígnias, inventário, resgate, bloqueios, retrospectiva | App → visual | IMPLEMENTED (herdado) | Todas as rotas continuam; a visão geral linka missões, streak, insígnias e estatísticas | Mobile |
+| Social | Pedidos recebidos/enviados, bloqueios e remoção de amigo | App → visual | IMPLEMENTED | Abas “Amigos / Solicitações / Bloqueados” com `Seg`, linhas com avatar, erro por linha e ações reais | Mobile |
+| Social | `ClanRequests` (pedidos de entrada do clã) | App → visual | IMPLEMENTED | Linha “Pedidos de entrada” na ficha do clã (só admin), com contagem/estado de falha; rota `clan-requests` preservada | Mobile |
+| Social | Descobrir/criar clã, entrar, membros/cargos, configurações, chat, convite, cheio | App → visual | IMPLEMENTED (herdado) | Rotas preservadas; ficha do clã usa herói editorial + `CardList` para membros/configurações | Mobile |
+| Perfil | Card compartilhável (`CardShareSheet`, story) | App → visual | IMPLEMENTED | Ícone de compartilhar monta `ProfileCard` 360×480 + story e abre a sheet; captura oculta fora do layout | Mobile |
+| Perfil | “Ver como outro jogador”, copiar nome/tag, destaques do cartão | App → visual | IMPLEMENTED | Olho no header, “Copiar nome/tag” sob a ficha e insígnias em destaque no cartão | Mobile |
+| Perfil | Evolução, quadras, passaporte, horários, personalização | App → visual | IMPLEMENTED | Entraram como chips de navegação abaixo das estatísticas | Mobile |
+| Perfil | Modalidades e disponibilidade editáveis | App → visual | IMPLEMENTED | As duas linhas viraram `Pressable` para `sports` e `availability` | Mobile |
+| Carteira | Assinatura do catálogo v2 e assinatura legada | App → visual | IMPLEMENTED | `CatalogSubscriptionCard` / `LegacySubscriptionCard` inseridos abaixo do cartão de passe; falha de catálogo tem card “INDISPONÍVEL” | Mobile |
+| Carteira | Extrato com origem e sinal (+/−) | App → visual | IMPLEMENTED | Seção “Extrato” com `SourceBadge` (legado, devolução, grátis, cortesia, assinatura) | Mobile |
+| Carteira | Custo por formato, reservas, checkout Pix, e-mail, estorno | App → visual | IMPLEMENTED (herdado) | Atalhos e rotas preservados; herdaram `Page`/`Card`/`Btn` | Mobile |
+| Sistema | Configurações, acessibilidade, segurança, privacidade, LGPD, suporte, offline/403 | App → visual | IMPLEMENTED (herdado) | Nenhuma rota removida; falta passe visual dedicado | Mobile |
+| Global | Pull-to-refresh em listas | App → visual | IMPLEMENTED | `Page` ganhou `refreshControl` além de `brandHeader`/`footer`; o indicador não esconde conteúdo | Mobile |
+| Global | Tema escuro por preferência + temas de arte | App → visual | IMPLEMENTED | `themePreference`/`themeSync` e `useEditorialArt` escolhem arte por tema; tokens escuros reauditados | Mobile |
 
-Validação executada nesta rodada:
+## 3. Conflitos de intenção
+
+Estes itens não são bugs de implementação: são decisões de produto que o protótipo e o
+app respondem de formas diferentes. Quando `docs/_meta/OPEN_QUESTIONS.md` existir na
+`main`, mover cada linha para lá; hoje o arquivo **não existe** nesta árvore.
+
+| ID | Conflito | Lado visual | Lado app | Decisão necessária | Dono |
+|---|---|---|---|---|---|
+| E1 | Nome e tamanho do passe | “Passe de Elite”, 20 recompensas | Passe JOGA (assinatura) + trilha dinâmica de 30 níveis | Definir se são o mesmo produto; alinhar nome, 20×30 e contrato | Produto |
+| E2 | Contrato de resumo de partida | Quadra, formato, preço e capacidade no cartão | `MatchSummary` sem esses campos | Expor `venue_name`/`format_id`/`ticket_cost`/`capacity` ou buscar lobby/booking | Backend + Produto |
+| E3 | Semântica de streak | “Win streak 4 / vitórias seguidas” (partidas) | `progress.streak` documentado em semanas | Confirmar unidade e padronizar rótulo | Produto |
+| E4 | Social dark da variante 2 | Protótipo dark não tem a cena do banco | App tem `social-alt` dark tratado em P&B | Manter o tratamento atual (decisão desta rodada) e substituir se o designer entregar arte oficial | Design |
+| E5 | Total do catálogo de insígnias | “x a conquistar” | Só a lista conquistada é exposta | Expor total do catálogo | Backend |
+| E6 | Solicitações/bloqueios de amigos | Listas e contadores no protótipo | Implementado no merge; contadores dependem de `loadSocial` | Manter e somar pedidos ao kicker quando a contagem estiver disponível | Mobile |
+| E7 | ELO visível | ELO bruto e delta no ranking | ELO oculto por decisão de produto | Manter oculto; expor apenas posição/divisão/troféus | Produto |
+
+## 4. Validação da rodada
 
 ```text
-pnpm exec tsc --noEmit         → sem erros
-pnpm exec eslint .             → sem avisos
-pnpm test                      → 115 testes passando
-pnpm exec expo export --platform android → bundle gerado
+pnpm run typecheck     → sem erros
+pnpm run lint          → sem avisos
+pnpm run format:check  → limpo
+pnpm test              → 185 testes passando
+expo export --platform android → bundle gerado
 ```
 
-## 3. O que o protótipo NÃO mostra e o app mantém
+## 5. Próximos passos
 
-O protótipo cobre o “caminho feliz” de 12 telas. O app tem muito mais estados e fluxos.
-Todos continuam existindo e apenas herdaram o novo sistema visual:
-
-- **Entrada e identidade**: onboarding 1–3, login por e-mail, código de e-mail,
-  criação de senha, esqueci/redefinir senha, passkey, telefone, termos, sessão expirada,
-  troca de e-mail/telefone.
-- **Fila e lobby**: busca passo 2 (casual/ranqueada, nível e quadra por formato), buscas
-  ativas, múltiplas buscas simultâneas, lobby encontrado, detalhe do lobby, confirmação
-  T1, chat do lobby, convites, votação, lobby cancelado/cheio.
-- **Quadras e reservas**: descoberta, filtros, detalhe, reserva, T1/T2/T3, pagamento Pix,
-  confirmado/recusado/expirado, cancelamento com prazo, check-in, substitutos, no-show,
-  relato de resultado, segunda rodada, disputa e revisão.
-- **Temporada**: missões detalhadas, sequência, insígnias, inventário, resgate de
-  recompensa, nível bloqueado, item bloqueado por passe, retrospectiva, encerramento.
-- **Social**: adicionar amigo, solicitações, bloqueios, descobrir clãs, criar clã, entrar,
-  membros e cargos, configurações, chat do clã, ranking de clãs, notificações, denúncia,
-  moderação e status de recurso.
-- **Perfil**: editar perfil, editor de identidade e avatar, modalidades, disponibilidade,
-  região e CEP bloqueado.
-- **Carteira**: extrato detalhado, custo por formato, pacotes, checkout Pix, e-mail de
-  pagamento, ingressos insuficientes, passe (planos, checkout, gestão, atraso) e estorno.
-- **Sistema**: configurações, acessibilidade (fonte, alvo grande, movimento reduzido),
-  personalização, segurança, dispositivos, privacidade, CPF, exportação/exclusão LGPD,
-  suporte, sobre, offline, erros 403/genérico, carregamento, conta suspensa e recurso,
-  atualização obrigatória.
-
-## 4. O que o protótipo inventou e o app real não tem
-
-A tabela abaixo é a parte mais importante desta rodada: ela separa **ficção do protótipo**
-de **dado real**. A coluna “aplicado” descreve o que a implementação faz hoje.
-
-| Tela | Elemento do protótipo | O que o app tem de verdade | Aplicado nesta rodada | Sugestão de produto |
-|---|---|---|---|---|
-| Home / Partidas / Detalhe | Nome da quadra (“Ibirapuera · Quadra 02”), formato (“3×3 Basquete”) e preço (“2 ingressos”) por partida | `MatchSummary` traz `state`, horários, `my_status` e participantes; **não** traz quadra, formato nem preço | Cartão mostra data/hora, estado, nº de jogadores, confirmados e horário de check-in | Incluir `venue_name`/`format_id`/`ticket_cost` no contrato de partidas ou buscar o lobby/booking relacionado |
-| Home / Partidas | “4 / 6 confirmados” e “5/6 vagas” | Participantes existem; **capacidade** não vem no resumo | Mostra “X / Y confirmados” com o total de participantes; sem denominador de vagas | Expor `max_participants`/`capacity` no resumo da partida |
-| Detalhe da partida | Placar “21 × 16”, “+5 pontos de saldo”, “+24/−18 ELO” | `ResultView` traz apenas `final_result` (`TEAM_1`, `TEAM_2`, `DRAW`) e agregado de votos | Herói mostra VITÓRIA/DERROTA/EMPATE; times aparecem por nº de jogadores e elenco | Se o placar for necessário, criar contrato de placar por time; ELO por partida não é exposto hoje |
-| Detalhe | “Placar validado por ambos os capitães” | Existe quórum/confirmação de capitães no fluxo de resultado, mas não no texto do resumo | Texto sobre presença e resultado registrado | Traduzir `captain_confirmations_visible`/`aggregate` quando o resultado estiver aberto |
-| Perfil | “Win streak 4 / vitórias seguidas” com semântica de partidas | `progress.streak.current/best` existe, mas a documentação da temporada trata a sequência em semanas | Rótulo “Win streak” com o valor real da API | Confirmar a semântica (partidas × semanas) e alinhar rótulo/documentação |
-| Perfil | “6 insígnias conquistadas · 4 a conquistar” | Lista de insígnias existe; **total do catálogo** não é exposto | Mostra apenas `badges.length` e link para todas | Expor catálogo/total de insígnias para calcular “a conquistar” |
-| Perfil | “São Paulo · SP” | `profile.region` tem cidade/UF | Rodapé usa a contagem da temporada; cidade não é duplicada | Se a cidade for identidade pública, exibir `region.city/state` com opt-in |
-| Ranking | “1.480 ELO”, “▲ +2 posições”, “4V seguidas” | Ranking expõe posição, divisão e partidas; clã expõe troféus. ELO bruto não é exposto (decisão de produto) | Posição, divisão, partidas e troféus reais | Manter ELO oculto; se precisar de variação, expor `position_delta` e `win_streak` |
-| Ranking | Aba “Clãs” com posição/ELO de clã | Existe `GET /clans/ranking` com posição e troféus por formato | Aba Clãs carrega o ranking real de clãs e destaca o seu | Manter troféus como unidade; não inventar ELO de clã |
-| Clã | “5 vitórias seguidas”, “Clã Verificado”, “Invicto em Casa”, “420 troféus” | `Clan` tem nome, tag, descrição, política, membros, máximo e troféus | Ficha mostra troféus, membros, tag e política; sem selos | Criar selos/streak de clã no backend antes de exibir |
-| Clã | “18/25 membros”, “3 solicitações” | Membros/máximo existem; solicitações de clã têm endpoint, mas a tela não as lista | Mostra `members/max` e lista de membros; sem contador de solicitações | Ligar `GET /clans/{id}/requests` e mostrar pendências |
-| Social | “Solicitações (2)” e “Bloqueados (1)” com listas | API tem `requestFriend`, `acceptFriend`, `removeFriend`, `block`, `unblock`; a tela atual só lista amigos | Abas mostram estado vazio honesto (“Nenhuma solicitação pendente”) | Implementar listas reais de solicitações e bloqueados |
-| Social | “14 amigos · 2 solicitações · Paulista Ballers” no kicker | Amigos e clã existem; contagem de solicitações não | Kicker mostra só a contagem real de amigos | Somar solicitações quando a lista for ligada |
-| Social | “Convidar” em cada amigo | Não há convite direto de amigo para lobby nessa tela; o convite acontece no lobby | Ação vira “Ver perfil” | Criar convite rápido com seleção de lobby, ou manter “Ver perfil” |
-| Temporada | “Temporada 04 · Nível 14 · 14/30 · 82%” | Código da temporada, nível e XP são reais; o total de níveis vem da trilha | Usa `track.levels.length`, nível e XP reais | Nenhuma |
-| Passe de Elite | “20 recompensas”, itens fixos (Troféu Prata, Coroa de Divisão etc.) | Trilha real tem 30 níveis (ou o que o servidor devolver), trilhas `free`/`pass`, itens e ingressos reais | Trilha renderiza todos os níveis reais, com estado resgatado/disponível/bloqueado | Decidir se o produto terá 20 ou 30 níveis e alinhar protótipo, backend e cópia |
-| Passe de Elite | “Ativar Passe de Elite” como compra única | O app tem assinatura trimestral (“Passe JOGA”) com planos e franquia mensal | CTA “Ativar Passe de Elite” leva aos planos reais do passe; com passe ativo vira “Gerenciar passe” | Se “Passe de Elite” for outro produto, criar contrato próprio; senão renomear para “Passe JOGA” |
-| Carteira | “Franquia mensal / Comprados / Grátis (missão)” com validade | Lotes reais têm `source`, `remaining`, `expires_at` | Lista de lotes real + somas por origem | Nenhuma |
-| Carteira | “Status: Plano Grátis / Assine para liberar a faixa completa” | `pass` existe com `plan_code`, `status`, entregas | Cartão mostra status real ou “Plano Grátis” | Nenhuma |
-| Entrada | “Flag telefone” e “Simular vazio” | São toggles de revisão do protótipo; o app usa flags de build | Não foram implementados | Manter fora do app de produção |
-| Entrada | Concordância com termos em texto simples | O app tem tela `terms` e versão de termos | Texto leva para `terms` | Nenhuma |
-| Cabeçalho | “Atualizado · 15s” | Partidas recarregam a cada 15 s | Texto fixo no cabeçalho | Mostrar horário real da última atualização se houver estado |
-
-## 5. Funcionalidade que existe na API e ainda não aparece na UI
-
-Estes itens não são “invenção do protótipo”; são lacunas reais do app que o protótipo
-acabou revelando:
-
-- **Solicitações de amizade**: `POST /friends/requests`, `POST /friends/requests/{id}/accept`
-  e `DELETE /friends/{id}` existem; a tela `friends` não lista pedidos recebidos.
-- **Bloqueios**: `POST /blocks` e `DELETE /blocks/{id}` existem; a aba “Bloqueados” é
-  apenas estado vazio.
-- **Solicitações de clã**: `GET /clans/{id}/requests` e `.../decide` existem; a ficha do
-  clã não mostra pendências.
-- **Ranking de clãs**: já consumido na aba “Clãs” desta rodada.
-- **Resumo de partida com quadra**: o lobby/booking tem quadra e preço, mas o resumo da
-  partida não os carrega. Um join no backend evitaria nova chamada por item.
-
-## 6. Decisões e limites desta implementação
-
-1. **Fidelidade sem inventar dado.** Onde o protótipo mostrava número inexistente
-   (placar, ELO, capacidade, selos), a tela usa o dado real e um rótulo honesto. Não há
-   mock de produção.
-2. **Duas etapas da busca.** O protótipo mostra a busca em uma tela; o app tem passo 1
-   (formatos/quadra) e passo 2 (modo, nível e quadra por formato). O passo 1 foi
-   redesenhado como o protótipo; o CTA continua “Continuar” para não prometer que a busca
-   já foi enviada.
-3. **Trilha com o número real de níveis.** O protótipo desenha 20; a tela desenha o
-   tamanho real da trilha. A “linha preenchida” é medida por `onLayout` para não depender
-   de porcentagem em container automático.
-4. **Tema escuro/claro.** As artes têm recortes separados por tema; o scrim da entrada é
-   escuro nos dois temas, como no protótipo.
-5. **Acessibilidade.** Contraste de texto, foco e preenchimento de marca foram cobertos
-   pelo teste de tema. A escala de fonte e o alvo grande continuam valendo porque `Text`,
-   `Btn`, `Chip` e `Page` mantêm as props de acessibilidade existentes.
-6. **Fora do escopo.** Painel web, onboarding, telas de sistema e fluxos de pagamento não
-   foram redesenhados linha a linha; herdaram apenas tokens e componentes.
-
-## 7. Próximos passos sugeridos
-
-1. Decidir o contrato de **resumo de partida**: quadra, formato, preço e capacidade.
-2. Confirmar a semântica de **streak** (partidas × semanas) e padronizar o rótulo.
-3. Expor **total do catálogo de insígnias** para a ficha do perfil.
-4. Ligar **solicitações e bloqueios** na tela Social (a API já existe).
-5. Definir se **“Passe de Elite”** é o mesmo produto do **“Passe JOGA”**; se não for,
-   criar contrato e tela próprios.
-6. Decidir **20 × 30 níveis** da trilha e alinhar protótipo, backend e textos.
+1. Resolver E1–E7 em `OPEN_QUESTIONS.md` quando o arquivo for criado no `main`.
+2. Expor quadra/formato/preço/capacidade no resumo de partida (E2).
+3. Expor total de insígnias (E5) e `win_streak` no ranking.
+4. Fechar a etapa 5.5 do handoff (login, onboarding, termos, código, passkey; fila passo 2,
+   buscas ativas, lobby, chat) com o mesmo vocabulário visual.
