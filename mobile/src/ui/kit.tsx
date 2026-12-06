@@ -2294,44 +2294,76 @@ export function Page({
     ) : null;
 
   const header = hideHeader ? null : brandHeader ? (
-    <View
-      style={{
-        minHeight: 54,
-        paddingTop: 8,
-        paddingBottom: 2,
-        marginHorizontal: flush ? 16 : 0,
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        gap: 10,
-        backgroundColor: 'transparent',
-        zIndex: 5,
-      }}
-    >
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
-        <Text
-          accessibilityRole="header"
-          accessibilityLabel="JOGA"
-          maxFontSizeMultiplier={1.2}
-          style={{
-            fontFamily: displayFamily,
-            fontSize: 24,
-            lineHeight: 26,
-            letterSpacing: 0.6,
-            textTransform: 'uppercase',
-            color: palette.ink,
-            includeFontPadding: false,
-          }}
-        >
-          JOGA
-        </Text>
-        <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: palette.lime }} />
+    <View style={{ gap: 6, paddingBottom: title ? 4 : 0, zIndex: 5 }}>
+      <View
+        style={{
+          minHeight: 54,
+          paddingTop: 8,
+          paddingBottom: 2,
+          marginHorizontal: flush ? 16 : 0,
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 10,
+          backgroundColor: 'transparent',
+        }}
+      >
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+          <Text
+            accessibilityRole={title ? undefined : 'header'}
+            accessibilityLabel="JOGA"
+            maxFontSizeMultiplier={1.2}
+            style={{
+              fontFamily: displayFamily,
+              fontSize: 24,
+              lineHeight: 26,
+              letterSpacing: 0.6,
+              textTransform: 'uppercase',
+              color: palette.ink,
+              includeFontPadding: false,
+            }}
+          >
+            JOGA
+          </Text>
+          <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: palette.lime }} />
+        </View>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          {rightNode ??
+            (right ? <IconBtn icon={right} label={title ?? 'Ação'} go={rightGo} /> : null)}
+          {backButton}
+        </View>
       </View>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        {rightNode ??
-          (right ? <IconBtn icon={right} label={title ?? 'Ação'} go={rightGo} /> : null)}
-        {backButton}
-      </View>
+      {title ? (
+        <View style={{ paddingTop: 2, gap: 4 }}>
+          <Text
+            accessibilityRole="header"
+            numberOfLines={2}
+            adjustsFontSizeToFit
+            minimumFontScale={0.65}
+            maxFontSizeMultiplier={1.1}
+            style={{
+              fontFamily: displayFamily,
+              fontSize: 40,
+              lineHeight: 36,
+              letterSpacing: -0.9,
+              textTransform: 'uppercase',
+              color: palette.ink,
+              includeFontPadding: false,
+            }}
+          >
+            {title}
+          </Text>
+          {sub ? (
+            <Text
+              numberOfLines={2}
+              maxFontSizeMultiplier={1.3}
+              style={{ fontSize: 13, lineHeight: 18, color: palette.muted }}
+            >
+              {sub}
+            </Text>
+          ) : null}
+        </View>
+      ) : null}
     </View>
   ) : (
     <View

@@ -1025,7 +1025,7 @@ function AddFriend() {
     busy?.userId === userId && busy.action === action;
 
   return (
-    <Page title="Adicionar amigo">
+    <Page brandHeader title="Adicionar amigo">
       <Txt variant="lead">
         Procure pelo nome de exibição, pela tag, ou pelos dois. O telefone nunca é usado como busca.
       </Txt>
@@ -1255,14 +1255,14 @@ function ClanProfile() {
   }, [loadClan, retryTick]);
   if (loading && !clan) {
     return (
-      <Page title="Clã">
+      <Page brandHeader title="Clã">
         <LoadingState label="Buscando seu clã." variant="clan" />
       </Page>
     );
   }
   if (failed && !clan) {
     return (
-      <Page title="Clã">
+      <Page brandHeader title="Clã">
         <StateScreen
           icon="wifi-off"
           title="Não foi possível carregar seu clã"
@@ -1284,7 +1284,7 @@ function ClanProfile() {
   }
   if (!clan) {
     return (
-      <Page title="Clã">
+      <Page brandHeader title="Clã">
         <EmptyState
           title="Você ainda não tem clã"
           text="Entre em um clã aberto ou crie o seu para jogar com o grupo."
@@ -1887,7 +1887,7 @@ function ClanDiscovery() {
 
   if (!token) {
     return (
-      <Page title="Descobrir clãs">
+      <Page brandHeader title="Descobrir clãs">
         <StateScreen
           icon="lock"
           title="Entre na sua conta"
@@ -1903,7 +1903,7 @@ function ClanDiscovery() {
   }
 
   return (
-    <Page title="Descobrir clãs">
+    <Page brandHeader title="Descobrir clãs">
       <Field label="Buscar clã">
         <Input
           value={query}
@@ -2219,7 +2219,7 @@ function ClanCreate() {
   };
 
   return (
-    <Page title="Criar clã">
+    <Page brandHeader title="Criar clã">
       <Field label="Nome">
         <Input
           value={name}
@@ -2443,7 +2443,7 @@ function ClanJoin() {
 
   if (!clanId) {
     return (
-      <Page title="Entrar em clã">
+      <Page brandHeader title="Entrar em clã">
         <StateScreen
           icon="users"
           title="Clã não selecionado"
@@ -2465,7 +2465,7 @@ function ClanJoin() {
 
   if (!session) {
     return (
-      <Page title="Entrar em clã">
+      <Page brandHeader title="Entrar em clã">
         <StateScreen
           icon="lock"
           title="Entre na sua conta"
@@ -2482,7 +2482,7 @@ function ClanJoin() {
 
   if (status === 'loading') {
     return (
-      <Page title="Entrar em clã">
+      <Page brandHeader title="Entrar em clã">
         <LoadingState label="Buscando o clã." variant="clan" />
       </Page>
     );
@@ -2490,7 +2490,7 @@ function ClanJoin() {
 
   if (status === 'error' || !detail) {
     return (
-      <Page title="Entrar em clã">
+      <Page brandHeader title="Entrar em clã">
         <StateScreen
           icon="wifi-off"
           title="Clã indisponível"
@@ -2512,7 +2512,7 @@ function ClanJoin() {
 
   if (joinStep === 'pending') {
     return (
-      <Page title={detail.name}>
+      <Page brandHeader title={detail.name}>
         <StateScreen
           icon="clock"
           title="Solicitação enviada"
@@ -2533,7 +2533,7 @@ function ClanJoin() {
   }
 
   return (
-    <Page title={detail.name}>
+    <Page brandHeader title={detail.name}>
       <Card tone="ink">
         <Row between>
           <Badge tone={detail.join_policy === 'open' ? 'lime' : 'default'}>
@@ -2773,7 +2773,7 @@ function ClanRequests() {
 
   if (!clan) {
     return (
-      <Page title="Pedidos de entrada">
+      <Page brandHeader title="Pedidos de entrada">
         <EmptyState
           title="Você não está em um clã"
           text="Entre em um clã para acompanhar os pedidos de entrada."
@@ -2789,7 +2789,7 @@ function ClanRequests() {
 
   if (!canManage) {
     return (
-      <Page title="Pedidos de entrada" sub={clan.name}>
+      <Page brandHeader title="Pedidos de entrada" sub={clan.name}>
         <StateScreen
           icon="shield"
           title="Sem permissão para ver pedidos"
@@ -2816,7 +2816,7 @@ function ClanRequests() {
   };
 
   return (
-    <Page title="Pedidos de entrada" sub={clan.name}>
+    <Page brandHeader title="Pedidos de entrada" sub={clan.name}>
       <Seg>
         <SegBtn
           on={tab === 'pending'}
@@ -3129,7 +3129,7 @@ function ClanMembers() {
 
   if (status === 'loading' && members.length === 0) {
     return (
-      <Page title="Membros">
+      <Page brandHeader title="Membros">
         <LoadingState label="Buscando membros." variant="list" />
       </Page>
     );
@@ -3137,7 +3137,7 @@ function ClanMembers() {
 
   if (status === 'error' && members.length === 0) {
     return (
-      <Page title="Membros">
+      <Page brandHeader title="Membros">
         <StateScreen
           icon="wifi-off"
           title="Não foi possível carregar os membros"
@@ -3159,7 +3159,7 @@ function ClanMembers() {
   }
 
   return (
-    <Page title="Membros">
+    <Page brandHeader title="Membros">
       <Row between>
         <Txt variant="h3">
           {clan?.members ?? members.length} {members.length === 1 ? 'membro' : 'membros'}
@@ -3649,7 +3649,7 @@ function ClanSettings() {
   if (!clan) {
     if (loadFailed) {
       return (
-        <Page title="Configurações do clã">
+        <Page brandHeader title="Configurações do clã">
           <StateScreen
             icon="wifi-off"
             title="Não foi possível carregar o clã"
@@ -3672,7 +3672,7 @@ function ClanSettings() {
     }
     if (!fetching) {
       return (
-        <Page title="Configurações do clã">
+        <Page brandHeader title="Configurações do clã">
           <EmptyState
             title="Você não está em um clã"
             text="Entre em um clã ou crie o seu para acessar as configurações."
@@ -3686,14 +3686,14 @@ function ClanSettings() {
       );
     }
     return (
-      <Page title="Configurações do clã">
+      <Page brandHeader title="Configurações do clã">
         <LoadingState label="Buscando seu clã." variant="clan" />
       </Page>
     );
   }
 
   return (
-    <Page title="Configurações do clã" onBack={requestExit}>
+    <Page brandHeader title="Configurações do clã" onBack={requestExit}>
       <Card>
         <Row between>
           <Txt variant="h2" numberOfLines={2} style={{ flex: 1 }}>
@@ -4403,7 +4403,7 @@ function ClanChat() {
 
   if (status === 'loading') {
     return (
-      <Page title="Chat do clã">
+      <Page brandHeader title="Chat do clã">
         <LoadingState label="Buscando mensagens." variant="social" />
       </Page>
     );
@@ -4411,7 +4411,7 @@ function ClanChat() {
 
   if (status === 'error') {
     return (
-      <Page title="Chat do clã">
+      <Page brandHeader title="Chat do clã">
         <StateScreen
           icon="wifi-off"
           title="Não foi possível abrir o chat"
@@ -4428,7 +4428,7 @@ function ClanChat() {
 
   if (!clan) {
     return (
-      <Page title="Chat do clã">
+      <Page brandHeader title="Chat do clã">
         <EmptyState
           title="Você ainda não tem clã"
           text="Entre em um clã para conversar com o grupo."
@@ -4443,7 +4443,7 @@ function ClanChat() {
   }
 
   return (
-    <Page title={clan.name} scroll={false}>
+    <Page brandHeader title={clan.name} scroll={false}>
       <Card tone="flat" padding={9}>
         <Row between wrap gap={6}>
           <Txt variant="tiny" style={{ flexShrink: 1, minWidth: 0 }}>
@@ -4682,7 +4682,7 @@ function ClanRanking() {
   const list = data?.entries ?? [];
 
   return (
-    <Page title="Ranking de clãs">
+    <Page brandHeader title="Ranking de clãs">
       <Field label="Esporte e formato">
         <FormatPicker
           formats={formats}
@@ -5610,7 +5610,7 @@ function Notifications() {
 
   if (loading) {
     return (
-      <Page title="Notificações">
+      <Page brandHeader title="Notificações">
         <LoadingState label="Buscando notificações." variant="list" />
       </Page>
     );
@@ -5618,7 +5618,7 @@ function Notifications() {
 
   if (failed && invitesFailed) {
     return (
-      <Page title="Notificações">
+      <Page brandHeader title="Notificações">
         <StateScreen
           icon="wifi-off"
           title="Não foi possível carregar as notificações"
@@ -5953,7 +5953,7 @@ function ReportProfile() {
 
   if (!targetUserId) {
     return (
-      <Page title="Denunciar jogador">
+      <Page brandHeader title="Denunciar jogador">
         <StateScreen
           icon="shield"
           title="Escolha o jogador"
@@ -5970,7 +5970,7 @@ function ReportProfile() {
 
   if (!lobbyId) {
     return (
-      <Page title="Denunciar jogador">
+      <Page brandHeader title="Denunciar jogador">
         <StateScreen
           icon="users"
           title="Escolha um lobby"
@@ -5991,7 +5991,7 @@ function ReportProfile() {
   }
 
   return (
-    <Page title="Denunciar jogador">
+    <Page brandHeader title="Denunciar jogador">
       <Txt variant="lead">{targetName} · contexto do lobby</Txt>
       <Card>
         <Txt variant="h3">Categoria</Txt>
@@ -6113,7 +6113,7 @@ function ReportMessage() {
 
   if (!session) {
     return (
-      <Page title="Selecionar mensagens">
+      <Page brandHeader title="Selecionar mensagens">
         <StateScreen
           icon="lock"
           title="Entre na sua conta"
@@ -6130,7 +6130,7 @@ function ReportMessage() {
 
   if (!lobbyId) {
     return (
-      <Page title="Selecionar mensagens">
+      <Page brandHeader title="Selecionar mensagens">
         <StateScreen
           icon="chat"
           title="Lobby não informado"
@@ -6147,7 +6147,7 @@ function ReportMessage() {
 
   if (loading) {
     return (
-      <Page title="Selecionar mensagens">
+      <Page brandHeader title="Selecionar mensagens">
         <LoadingState label="Buscando mensagens do lobby." variant="list" />
       </Page>
     );
@@ -6155,7 +6155,7 @@ function ReportMessage() {
 
   if (failed) {
     return (
-      <Page title="Selecionar mensagens">
+      <Page brandHeader title="Selecionar mensagens">
         <StateScreen
           icon="wifi-off"
           title="Não foi possível carregar as mensagens"
@@ -6172,7 +6172,7 @@ function ReportMessage() {
 
   if (!messages.length) {
     return (
-      <Page title="Selecionar mensagens">
+      <Page brandHeader title="Selecionar mensagens">
         <EmptyState
           title="Nenhuma mensagem no lobby"
           text="Você ainda pode descrever o ocorrido no campo de contexto da denúncia."
@@ -6187,7 +6187,7 @@ function ReportMessage() {
   }
 
   return (
-    <Page title="Selecionar mensagens">
+    <Page brandHeader title="Selecionar mensagens">
       <Txt variant="lead">
         Escolha até 5 mensagens. A triagem é interna e usa apenas o contexto selecionado; não há
         upload de mídia.
@@ -6334,7 +6334,7 @@ function ModerationStatus() {
 
   if (loading) {
     return (
-      <Page title="Moderação">
+      <Page brandHeader title="Moderação">
         <LoadingState label="Buscando suas denúncias e medidas." variant="list" />
       </Page>
     );
@@ -6342,7 +6342,7 @@ function ModerationStatus() {
 
   if (failed) {
     return (
-      <Page title="Moderação">
+      <Page brandHeader title="Moderação">
         <StateScreen
           icon="wifi-off"
           title="Não foi possível carregar a moderação"
@@ -6359,7 +6359,7 @@ function ModerationStatus() {
 
   if (!reports.length && !actions.length) {
     return (
-      <Page title="Moderação">
+      <Page brandHeader title="Moderação">
         <EmptyState
           title="Nenhuma denúncia ou medida"
           text="Suas denúncias e medidas aparecem aqui. A triagem não é exposta."
@@ -6371,7 +6371,7 @@ function ModerationStatus() {
   const appealAction = actions.find((item) => item.id === appealActionId) ?? null;
 
   return (
-    <Page title="Moderação">
+    <Page brandHeader title="Moderação">
       <Txt variant="lead">
         Acompanhe apenas status, categoria, data e decisão. Prioridade, severidade e quem denunciou
         não são expostos.
@@ -6493,7 +6493,7 @@ function ModerationStatus() {
 function BlockUser() {
   const { palette } = useTheme();
   return (
-    <Page title="Bloquear">
+    <Page brandHeader title="Bloquear">
       <Card>
         <Row>
           <IdentityBadge size={86} identity={identityFromSeed('Marcus_rise')} palette={palette} />
@@ -6764,7 +6764,7 @@ function ClanInvite() {
 
   if (!clan) {
     return (
-      <Page title="Convidar membros">
+      <Page brandHeader title="Convidar membros">
         <EmptyState
           title="Você não está em um clã"
           text="Entre em um clã para convidar seus amigos."
@@ -6780,7 +6780,7 @@ function ClanInvite() {
 
   if (!canInvite) {
     return (
-      <Page title="Convidar membros">
+      <Page brandHeader title="Convidar membros">
         <StateScreen
           icon="shield"
           title="Sem permissão para convidar"
@@ -6798,7 +6798,7 @@ function ClanInvite() {
   const matching = friends.filter((friend) => matchesSearch(nameOf(friend), query));
 
   return (
-    <Page title="Convidar membros" sub={clan.name}>
+    <Page brandHeader title="Convidar membros" sub={clan.name}>
       {isFull ? (
         <Notice tone="orange" icon="alert">
           Seu clã está cheio. Libere uma vaga para convidar.
@@ -6987,7 +6987,7 @@ function ClanInvite() {
 
 function ClanFull() {
   return (
-    <Page title="Clã cheio">
+    <Page brandHeader title="Clã cheio">
       <StateScreen
         icon="users"
         title="Este clã está cheio"

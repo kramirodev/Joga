@@ -47,7 +47,7 @@ import {
 } from '../ui/kit';
 import { courtFromLabel, levelFromLabel } from '../ui/datetime';
 import { Text } from '../ui/text';
-import { BottomScrim } from '../ui/editorial';
+import { AuthHead, BottomScrim, Muted, SectionTitle } from '../ui/editorial';
 import { displayFamily } from '../ui/theme';
 import type { ScreenDef } from './types';
 
@@ -327,11 +327,30 @@ function OnboardingOne() {
     );
   };
   return (
-    <Page title="O que você joga?" back={false}>
-      <Row between>
-        <Txt variant="label">1 de 3 · esporte</Txt>
-        <Badge>2 min</Badge>
-      </Row>
+    <Page
+      brandHeader
+      back={false}
+      footer={
+        <Btn
+          tone="primary"
+          onPress={() => {
+            setOnboarding({
+              formats: selected,
+              level: levelFromLabel(level),
+              courtPreference: courtFromLabel(court),
+            });
+            nav.go('onboarding-2');
+          }}
+        >
+          Continuar
+        </Btn>
+      }
+    >
+      <AuthHead
+        step="Passo 1 de 3 · esporte"
+        title="O que você joga?"
+        subtitle="Escolha seus esportes. O nível e a quadra abaixo valem para o primeiro formato."
+      />
       <Progress value={33} />
       <ChipRow>
         {options.map((item) => (
@@ -378,19 +397,6 @@ function OnboardingOne() {
         </Text>
         .
       </Notice>
-      <Btn
-        tone="primary"
-        onPress={() => {
-          setOnboarding({
-            formats: selected,
-            level: levelFromLabel(level),
-            courtPreference: courtFromLabel(court),
-          });
-          nav.go('onboarding-2');
-        }}
-      >
-        Continuar
-      </Btn>
     </Page>
   );
 }
@@ -408,11 +414,19 @@ function OnboardingTwo() {
   const [editorDay, setEditorDay] = useState<number | null>(null);
   return (
     <>
-      <Page title="Quando você joga?">
-        <Row between>
-          <Txt variant="label">2 de 3 · disponibilidade</Txt>
-          <Badge>semanal</Badge>
-        </Row>
+      <Page
+        brandHeader
+        footer={
+          <Btn tone="primary" go="onboarding-3">
+            Continuar
+          </Btn>
+        }
+      >
+        <AuthHead
+          step="Passo 2 de 3 · disponibilidade"
+          title="Quando você joga?"
+          subtitle="Horários da semana ajudam o matching a encontrar partidas no seu tempo."
+        />
         <Progress value={66} />
         <Card>
           <Txt variant="h3">Seus horários</Txt>
@@ -474,9 +488,6 @@ function OnboardingTwo() {
             <Pill icon="globe">America/Sao_Paulo</Pill>
           </Row>
         </Card>
-        <Btn tone="primary" go="onboarding-3">
-          Continuar
-        </Btn>
       </Page>
       <AddWindowSheet
         key={editorDay ?? 'closed'}
@@ -569,11 +580,19 @@ function OnboardingThree() {
   };
 
   return (
-    <Page title="Onde e como você aparece?">
-      <Row between>
-        <Txt variant="label">3 de 3 · região e identidade</Txt>
-        <Badge>final</Badge>
-      </Row>
+    <Page
+      brandHeader
+      footer={
+        <Btn tone="primary" onPress={finish} disabled={busy}>
+          {busy ? 'Salvando…' : 'Começar a jogar'}
+        </Btn>
+      }
+    >
+      <AuthHead
+        step="Passo 3 de 3 · região e identidade"
+        title="Onde e como você aparece?"
+        subtitle="Sua região aproximada e seu ícone entram no cartão e nos convites."
+      />
       <Progress value={100} />
       <Card>
         <Row between>
@@ -669,9 +688,6 @@ function OnboardingThree() {
       <Notice tone="blue" icon="shield">
         Sua credencial de login verifica a conta, mas nunca aparece no perfil.
       </Notice>
-      <Btn tone="primary" onPress={finish} disabled={busy}>
-        {busy ? 'Salvando…' : 'Começar a jogar'}
-      </Btn>
     </Page>
   );
 }
@@ -818,10 +834,19 @@ function Otp() {
   };
 
   return (
-    <Page title="Digite o código">
-      <Txt variant="lead">
-        Enviamos para <Text style={{ fontWeight: '800', color: palette.ink }}>{masked}</Text>.
-      </Txt>
+    <Page
+      brandHeader
+      footer={
+        <Btn tone="primary" onPress={verify} disabled={busy || code.length !== 6}>
+          {busy ? 'Verificando…' : 'Verificar'}
+        </Btn>
+      }
+    >
+      <AuthHead
+        step="Verificação por telefone"
+        title="Digite o código"
+        subtitle={`Enviamos seis dígitos para ${masked}.`}
+      />
       <View style={{ position: 'relative' }}>
         <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 8 }}>
           {Array.from({ length: 6 }, (_, index) => {
@@ -892,9 +917,6 @@ function Otp() {
           Reenviar em 42 s
         </TextBtn>
       </Row>
-      <Btn tone="primary" onPress={verify} disabled={busy || code.length !== 6}>
-        {busy ? 'Verificando…' : 'Verificar'}
-      </Btn>
       <TextBtn muted onPress={() => nav.go('signup-phone')}>
         Trocar número
       </TextBtn>
@@ -946,20 +968,31 @@ function Passkey() {
   };
 
   return (
-    <Page title="Crie sua passkey">
-      <StateScreen
-        icon="shield"
-        title={'Entre sem\ndigitar código'}
-        text="Use a biometria ou o bloqueio do aparelho. A passkey fica no dispositivo e pode ser revogada depois."
+    <Page
+      brandHeader
+      footer={
+        <Btn tone="primary" icon="shield" onPress={complete} disabled={busy}>
+          {busy ? 'Criando…' : 'Criar passkey'}
+        </Btn>
+      }
+    >
+      <AuthHead
+        step="Segurança da conta"
+        title="Crie sua passkey"
+        subtitle="Entre com biometria ou bloqueio do aparelho, sem esperar código."
       />
+      <Card>
+        <Txt variant="h3">Sem digitar código</Txt>
+        <Txt variant="sub" style={{ marginTop: 5 }}>
+          A passkey fica no dispositivo, é mais rápida nas próximas vezes e pode ser revogada depois
+          em Configurações › Segurança.
+        </Txt>
+      </Card>
       <Notice tone="blue" icon="info">
         {authConfig.phoneEnabled
           ? 'Você pode usar o telefone como alternativa, mas SMS sozinho não recupera a conta.'
           : 'Você pode entrar também pelo código enviado ao seu e-mail.'}
       </Notice>
-      <Btn tone="primary" icon="shield" onPress={complete} disabled={busy}>
-        {busy ? 'Criando…' : 'Criar passkey'}
-      </Btn>
       <Btn tone="ghost" onPress={complete} disabled={busy}>
         Agora não
       </Btn>
@@ -1015,13 +1048,16 @@ function Login() {
   };
 
   return (
-    <Page title="Entrar">
-      <Txt variant="lead">
-        Use sua senha ou uma passkey. A passkey é mais rápida nas próximas vezes.
-      </Txt>
+    <Page brandHeader>
+      <AuthHead
+        step="Acesso à conta"
+        title="Entrar"
+        subtitle="Use sua passkey ou outro método. A passkey é mais rápida nas próximas vezes."
+      />
       <Btn tone="primary" icon="shield" onPress={enterWithPasskey} disabled={busy}>
         {busy ? 'Abrindo…' : 'Usar passkey'}
       </Btn>
+      <SectionTitle right={<Muted>ou</Muted>}>Outros acessos</SectionTitle>
       {authConfig.emailEnabled ? (
         <Btn
           tone="ghost"
@@ -1176,7 +1212,32 @@ function Terms() {
     ['Sem fotos de pessoas', 'Identidade por ícones; fotos só de quadras.'],
   ];
   return (
-    <Page title={readOnly ? 'Termos e privacidade' : 'Antes de começar'}>
+    <Page
+      brandHeader
+      footer={
+        readOnly ? undefined : (
+          <Btn
+            tone="primary"
+            disabled={!acceptedTerms || !acceptedPrivacy}
+            onPress={() => {
+              setAuth({ purpose: 'registration' });
+              nav.replace(authConfig.signupMethod === 'phone' ? 'signup-phone' : 'signup-email');
+            }}
+          >
+            Aceitar e continuar
+          </Btn>
+        )
+      }
+    >
+      <AuthHead
+        step={readOnly ? 'Documento vigente' : 'Antes de começar'}
+        title={readOnly ? 'Termos e privacidade' : 'Termos de uso'}
+        subtitle={
+          readOnly
+            ? 'Texto publicado pela plataforma e aceito na criação da conta.'
+            : 'Leia o resumo e aceite os dois consentimentos obrigatórios para continuar.'
+        }
+      />
       {readOnly && termsReady ? (
         terms ? (
           <Card>
@@ -1247,16 +1308,6 @@ function Terms() {
             Li a Política de privacidade e o tratamento de localização.
           </Check>
           <Check>Aceito receber notificações de prazos e partidas.</Check>
-          <Btn
-            tone="primary"
-            disabled={!acceptedTerms || !acceptedPrivacy}
-            onPress={() => {
-              setAuth({ purpose: 'registration' });
-              nav.replace(authConfig.signupMethod === 'phone' ? 'signup-phone' : 'signup-email');
-            }}
-          >
-            Aceitar e continuar
-          </Btn>
           <TextBtn go="terms-privacy" muted>
             Ler termos completos
           </TextBtn>

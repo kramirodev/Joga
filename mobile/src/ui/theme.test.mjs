@@ -32,6 +32,15 @@ function atLeast(foreground, background, minimum, label) {
   return ratio;
 }
 
+function below(foreground, background, maximum, label) {
+  const ratio = contrast(foreground, background);
+  assert.ok(
+    ratio <= maximum + TOLERANCE,
+    `${label}: ${foreground} sobre ${background} = ${ratio}, esperado <= ${maximum}`,
+  );
+  return ratio;
+}
+
 test('as chaves de paleta continuam existindo nos dois temas', () => {
   for (const key of [
     'brand',
@@ -95,14 +104,68 @@ test('texto do claro tem contraste >= 4,5 nas superfícies', () => {
   atLeast(light.subtle, light.surface, 4.5, 'subtle');
 });
 
-test('preenchimento de marca usa brandInk', () => {
-  atLeast(dark.brandInk, dark.brand, 4.5, 'brandInk sobre brand');
-  atLeast(light.brandInk, light.brand, 4.5, 'brandInk sobre brand');
+test('preenchimento de marca usa brandInk; no escuro danger é texto (fill é brand)', () => {
+  atLeast(dark.brandInk, dark.brand, 4.5, 'escuro: brandInk sobre brand');
+  atLeast(light.brandInk, light.brand, 4.5, 'claro: brandInk sobre brand');
+  atLeast(light.brandInk, light.danger, 4.5, 'claro: brandInk sobre danger');
+  // No escuro `danger` é cor de TEXTO (precisa >=4,5 sobre surface). Por isso
+  // ele não serve de preenchimento: o fill destrutivo usa `brand`.
+  below(dark.brandInk, dark.danger, 4.5, 'escuro: white sobre danger não é fill');
 });
 
-test('texto de marca no escuro usa brandStrong sobre a superfície suave', () => {
+test('brandStrong é texto: passa em surface/surface2 e NÃO deve ir em surface3', () => {
+  atLeast(dark.brandStrong, dark.surface, 4.5, 'brandStrong em surface');
   atLeast(dark.brandStrong, dark.surface2, 4.5, 'brandStrong em surface2');
   atLeast(dark.brandStrong, dark.limeSoft, 4.5, 'brandStrong em limeSoft');
+  // surface3 (3,95:1) é proibida para brandStrong; o uso vira ink ou fill brand.
+  below(dark.brandStrong, dark.surface3, 4.5, 'brandStrong em surface3 (proibido)');
+});
+
+test('texto de marca no claro também passa nas superfícies', () => {
+  atLeast(light.brandStrong, light.surface, 4.5, 'brandStrong em surface');
+  atLeast(light.brandStrong, light.surface2, 4.5, 'brandStrong em surface2');
+  atLeast(light.brandStrong, light.surface3, 4.5, 'brandStrong em surface3');
+});
+
+test('contorno interativo (lineStrong) tem contraste >= 3 nas quatro superfícies', () => {
+  for (const [name, palette] of [
+    ['escuro', dark],
+    ['claro', light],
+  ]) {
+    for (const surface of ['surface', 'bg', 'surface2', 'surface3']) {
+      atLeast(palette.lineStrong, palette[surface], 3, `${name}: lineStrong em ${surface}`);
+    }
+  }
+});
+
+test('line continua divisor decorativo e mais fraco que o contorno interativo', () => {
+  for (const [name, palette] of [
+    ['escuro', dark],
+    ['claro', light],
+  ]) {
+    for (const surface of ['surface', 'bg', 'surface2', 'surface3']) {
+      const divider = atLeast(palette.line, palette[surface], 1.05, `${name}: line em ${surface}`);
+      const interactive = contrast(palette.lineStrong, palette[surface]);
+      assert.ok(
+        divider < interactive,
+        `${name}: line (${divider}) deve ficar abaixo de lineStrong (${interactive}) em ${surface}`,
+      );
+    }
+  }
+});
+
+test('semânticos como texto têm >= 4,5 nas superfícies dos dois temas', () => {
+  for (const [name, palette] of [
+    ['escuro', dark],
+    ['claro', light],
+  ]) {
+    for (const tone of ['success', 'warning', 'danger', 'info']) {
+      for (const surface of ['surface', 'surface2', 'surface3']) {
+        atLeast(palette[tone], palette[surface], 4.5, `${name}: ${tone} em ${surface}`);
+      }
+      assert.notEqual(palette[tone], palette.brand, `${name}: ${tone} não vira marca`);
+    }
+  }
 });
 
 test('foco tem contraste >= 3 em surface e bg', () => {

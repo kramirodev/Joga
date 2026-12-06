@@ -23,7 +23,7 @@ The visual language blends **Swiss Editorial Minimalism** with **High-Contrast S
 
 ## Colors
 
-The palette is anchored in stark monochrome neutrals paired with a single crimson-red brand accent (`#C62828`). Light mode uses crisp white and cool off-white (`#F5F5F7`) surfaces; dark mode uses deep charcoal (`#0E0E10` and `#1A1A1F`)—never pure `#000000` on text-bearing UI surfaces—and shifts red text/icon highlights to `#EF4444` (`accent-text`) for accessible contrast.
+The palette is anchored in stark monochrome neutrals paired with a single crimson-red brand accent (`#C62828`). Light mode uses crisp white and cool off-white (`#F5F5F7`) surfaces; dark mode uses deep charcoal (`#0E0E10` and `#1A1A1F`)—never pure `#000000` on text-bearing UI surfaces—and keeps the same `#C62828` fill with white ink, while small red text shifts to `#EF4444` (`accent-text`) for accessible contrast. `line-strong` is the interactive outline token: `#85858B` on light and `#75757F` on dark, always at least 3:1 against the four surfaces; `divider` stays decorative.
 
 - **Accent (`#C62828`):** Reserved for primary CTAs, active status dots, and key brand moments.
 - **Surfaces (`surface` / `surface-soft`):** Two-tier tonal hierarchy for pages, cards, and inputs.
@@ -50,6 +50,7 @@ colors:
     on-ink: "#FFFFFF"
     ink-muted: "#59595E"
     divider: "#ECECEE"
+    line-strong: "#85858B"
     accent-soft: "#FDECEC"
     on-accent-soft: "#93000E"
     accent-text: "#C62828"
@@ -62,6 +63,9 @@ colors:
     on-ink: "#0E0E10"
     ink-muted: "#A1A1AA"
     divider: "#27272D"
+    line-strong: "#75757F"
+    accent: "#C62828"
+    on-accent: "#FFFFFF"
     accent-soft: "#2B1618"
     on-accent-soft: "#FFDAD6"
     accent-text: "#EF4444"

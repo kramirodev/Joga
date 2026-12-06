@@ -68,7 +68,7 @@ import {
 } from '../ui/kit';
 import { duration, easing, motionDuration, useReducedMotion } from '../ui/motion';
 import { PulseDot } from '../ui/PulseDot';
-import { ScreenHero, SectionTitle } from '../ui/editorial';
+import { AuthHead, ScreenHero, SectionTitle } from '../ui/editorial';
 import { Icon } from '../ui/icons';
 import { Text } from '../ui/text';
 
@@ -1591,13 +1591,19 @@ export function QueueSearch() {
   if (queue.length === 0 && !matchedEntry) {
     if (syncing) {
       return (
-        <Page title="Buscas ativas">
+        <Page brandHeader>
+          <AuthHead step="Fila de jogo" title="Buscas ativas" />
           <LoadingState label="Sincronizando suas buscas…" />
         </Page>
       );
     }
     return (
-      <Page title="Buscas ativas">
+      <Page brandHeader>
+        <AuthHead
+          step="Fila de jogo"
+          title="Buscas ativas"
+          subtitle="Nenhuma busca aguardando. Monte uma nova seleção para procurar partida."
+        />
         <EmptyState
           title="Nenhuma busca ativa"
           text="Nenhuma busca aguardando. Monte uma nova seleção para procurar partida."
@@ -1630,7 +1636,12 @@ export function QueueSearch() {
   const cancelTarget = queue.length;
 
   return (
-    <Page title="Buscas ativas">
+    <Page brandHeader>
+      <AuthHead
+        step={`${queue.length} ${queue.length === 1 ? 'busca ativa' : 'buscas ativas'} · fila de jogo`}
+        title="Buscas ativas"
+        subtitle="Os tempos são reais do servidor. Você pode fechar o app ou voltar sem perder a fila."
+      />
       {matchedEntry ? (
         <Appear>
           <Card tone="blue">

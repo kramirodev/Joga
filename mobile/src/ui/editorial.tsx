@@ -109,6 +109,52 @@ export function Kicker({
   );
 }
 
+/** Cabeçalho de fluxo sem foto: kicker + título Anton + apoio curto. */
+export function AuthHead({
+  step,
+  title,
+  subtitle,
+  titleSize = 42,
+}: {
+  step?: string;
+  title: string;
+  subtitle?: string;
+  titleSize?: number;
+}) {
+  const { palette } = useTheme();
+  return (
+    <View style={{ paddingTop: 2, gap: 6 }}>
+      {step ? <Kicker>{step}</Kicker> : null}
+      <Text
+        accessibilityRole="header"
+        numberOfLines={3}
+        adjustsFontSizeToFit
+        minimumFontScale={0.7}
+        maxFontSizeMultiplier={1.1}
+        style={{
+          fontFamily: displayFamily,
+          fontSize: titleSize,
+          lineHeight: titleSize * 0.9,
+          letterSpacing: -0.8,
+          textTransform: 'uppercase',
+          color: palette.ink,
+          includeFontPadding: false,
+        }}
+      >
+        {title}
+      </Text>
+      {subtitle ? (
+        <Text
+          maxFontSizeMultiplier={1.3}
+          style={{ fontSize: 13.5, lineHeight: 19, color: palette.muted }}
+        >
+          {subtitle}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
 /** Título de seção (18/800, caixa de frase) com ação opcional à direita. */
 export function SectionTitle({
   children,

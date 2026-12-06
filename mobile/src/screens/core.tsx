@@ -558,7 +558,7 @@ function Home() {
 
 function QueueEmpty() {
   return (
-    <Page title="Fila">
+    <Page brandHeader title="Fila">
       <EmptyState
         title="Nenhuma partida agora"
         text="Não há lobby compatível na sua região e janela. Você pode ampliar o raio, mudar o horário ou entrar na espera."
@@ -584,7 +584,7 @@ function QueueEmpty() {
 function QueueRestricted() {
   const nav = useNav();
   return (
-    <Page title="Fila ranqueada">
+    <Page brandHeader title="Fila ranqueada">
       <StateScreen
         icon="lock"
         title="Ranqueada indisponível por 7 dias"
@@ -606,7 +606,7 @@ function QueueRestricted() {
 
 function LobbyFound() {
   return (
-    <Page title="Partida encontrada">
+    <Page brandHeader>
       <StateScreen
         icon="check"
         title={'Partida\nencontrada'}
@@ -672,7 +672,8 @@ function LobbyDetail() {
     }
   };
   return (
-    <Page title="Futebol 5x5">
+    <Page brandHeader>
+      <Kicker>Partida · futebol 5x5</Kicker>
       <Card tone="ink">
         <Row between>
           <Badge tone="lime">CONFIRMADA</Badge>
@@ -801,7 +802,8 @@ function LobbyT1() {
     nav.replace('lobby-detail', { matchId });
   };
   return (
-    <Page title="Confirme sua participação">
+    <Page brandHeader>
+      <Kicker>Confirmação de presença</Kicker>
       <TimerCard
         label="Prazo de confirmação"
         value={match ? countdown(match.confirmation_deadline) : '--'}
@@ -970,7 +972,8 @@ function LobbyChat() {
     };
   }, [emoteOpen, nav.id]);
   return (
-    <Page title="Chat da partida" scroll={false}>
+    <Page brandHeader scroll={false}>
+      <Kicker>Chat do lobby</Kicker>
       <Card tone="flat" padding={9}>
         <CardHeader
           variant="tiny"
@@ -1114,7 +1117,7 @@ function LobbyInvite() {
     }
   };
   return (
-    <Page title="Convidar para a partida">
+    <Page brandHeader title="Convidar para a partida">
       <Txt variant="lead">Convide amigos para este lobby. Só quem participa pode entrar.</Txt>
       <Input
         placeholder="Buscar amigo por nome"
@@ -1217,7 +1220,7 @@ function LobbyInviteReceived() {
   };
   if (!invite) {
     return (
-      <Page title="Convite de partida">
+      <Page brandHeader title="Convite de partida">
         <EmptyState
           title="Nenhum convite ativo"
           text="Convites de lobby aparecem aqui e nas notificações enquanto não expiram."
@@ -1231,7 +1234,7 @@ function LobbyInviteReceived() {
     );
   }
   return (
-    <Page title="Convite de partida">
+    <Page brandHeader title="Convite de partida">
       <Card>
         <Row between>
           <Badge tone="lime">CONVITE</Badge>
@@ -1263,7 +1266,7 @@ function LobbyOpen() {
   const nav = useNav();
   const { palette } = useTheme();
   return (
-    <Page title="Lobbies abertos">
+    <Page brandHeader title="Lobbies abertos">
       <ChipRow>
         <Chip on>Futebol 5x5</Chip>
         <Chip on>Hoje</Chip>
@@ -1315,7 +1318,7 @@ function LobbyOpen() {
 function LobbyCreate() {
   const [visibility, setVisibility] = useState('Aberto');
   return (
-    <Page title="Criar lobby">
+    <Page brandHeader title="Criar lobby">
       <Field label="Formato">
         <Seg>
           <SegBtn on>Futebol 5x5</SegBtn>
@@ -1360,7 +1363,7 @@ function LobbyVote() {
   const nav = useNav();
   const [vote, setVote] = useState<'yes' | 'no' | null>(null);
   return (
-    <Page title="Troca de quadra">
+    <Page brandHeader title="Troca de quadra">
       <Card>
         <Row between>
           <Badge tone="lime">PROPOSTA</Badge>
@@ -1418,7 +1421,7 @@ function LobbyVote() {
 
 function LobbyCanceled() {
   return (
-    <Page title="Partida">
+    <Page brandHeader title="Partida">
       <StateScreen
         icon="alert"
         title="Lobby desfeito"
@@ -1441,7 +1444,7 @@ function LobbyCanceled() {
 function LobbyFull() {
   const nav = useNav();
   return (
-    <Page title="Partida cheia">
+    <Page brandHeader title="Partida cheia">
       <StateScreen
         icon="users"
         title="Todas as vagas ocupadas"

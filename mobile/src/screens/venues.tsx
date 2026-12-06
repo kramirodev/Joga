@@ -391,7 +391,7 @@ function Venues() {
   };
 
   return (
-    <Page title="Quadras">
+    <Page brandHeader title="Quadras">
       <Row>
         <Input
           value={query}
@@ -846,7 +846,7 @@ function VenueDetail() {
 
   if (!venueId || !session) {
     return (
-      <Page title={venueName}>
+      <Page brandHeader title={venueName}>
         <StateScreen
           icon="pin"
           title="Quadra não informada"
@@ -863,7 +863,7 @@ function VenueDetail() {
 
   if (loading) {
     return (
-      <Page title={venueName}>
+      <Page brandHeader title={venueName}>
         <LoadingState label="Buscando horários da quadra." variant="season" />
       </Page>
     );
@@ -871,7 +871,7 @@ function VenueDetail() {
 
   if (failed || !detail) {
     return (
-      <Page title={venueName}>
+      <Page brandHeader title={venueName}>
         <StateScreen
           icon="wifi-off"
           title="Não foi possível carregar a quadra"
@@ -888,7 +888,7 @@ function VenueDetail() {
 
   const photo = detail.photos[0]?.content_url;
   return (
-    <Page title={venueName}>
+    <Page brandHeader title={venueName}>
       {photo && session ? (
         <Image
           source={{
@@ -977,7 +977,7 @@ function BookingRequest() {
 
   if (!venueId || !spaceId || !startsAt || !endsAt) {
     return (
-      <Page title="Solicitar reserva">
+      <Page brandHeader title="Solicitar reserva">
         <EmptyState
           title="Escolha um horário"
           text="Selecione uma quadra, um formato e um horário livre para solicitar a reserva."
@@ -993,7 +993,7 @@ function BookingRequest() {
 
   if (!lobbyId) {
     return (
-      <Page title="Solicitar reserva">
+      <Page brandHeader title="Solicitar reserva">
         <StateScreen
           icon="users"
           title="Escolha um lobby primeiro"
@@ -1015,7 +1015,7 @@ function BookingRequest() {
 
   if (!emailReady) {
     return (
-      <Page title="Solicitar reserva">
+      <Page brandHeader title="Solicitar reserva">
         <LoadingState label="Verificando seus dados de pagamento." variant="cards" />
       </Page>
     );
@@ -1023,7 +1023,7 @@ function BookingRequest() {
 
   if (!email) {
     return (
-      <Page title="Solicitar reserva">
+      <Page brandHeader title="Solicitar reserva">
         <StateScreen
           icon="wallet"
           title="E-mail necessário"
@@ -1083,7 +1083,7 @@ function BookingRequest() {
   };
 
   return (
-    <Page title="Solicitar reserva">
+    <Page brandHeader title="Solicitar reserva">
       <Card>
         <Kv label="Quadra" value={venueName} />
         <Kv label="Espaço" value={spaceName} />
@@ -1361,14 +1361,14 @@ function BookingT1T2() {
   }, [booking?.status, bookingId, nav]);
   if (loading) {
     return (
-      <Page title="Acompanhar reserva">
+      <Page brandHeader title="Acompanhar reserva">
         <LoadingState label="Buscando sua reserva." variant="timers" />
       </Page>
     );
   }
   if (!booking) {
     return (
-      <Page title="Acompanhar reserva">
+      <Page brandHeader title="Acompanhar reserva">
         <EmptyState
           title="Nenhuma reserva em andamento"
           text="Solicite uma quadra para acompanhar os prazos por aqui."
@@ -1390,7 +1390,7 @@ function BookingT1T2() {
     booking.participants.find((participant) => participant.user_id === session?.userId) ?? null;
   const ownPrice = participantPrice(ownParticipant);
   return (
-    <Page title="Acompanhar reserva">
+    <Page brandHeader title="Acompanhar reserva">
       <Row between>
         <View style={{ flex: 1 }}>
           <Txt variant="h2">{booking.organization_venue_name}</Txt>
@@ -1489,7 +1489,7 @@ function BookingConfirmed() {
     booking?.participants.find((participant) => participant.user_id === session?.userId) ?? null;
   const ownPrice = participantPrice(ownParticipant);
   return (
-    <Page title="Reserva confirmada">
+    <Page brandHeader title="Reserva confirmada">
       <StateScreen
         icon="check"
         title="Quadra confirmada"
@@ -1568,7 +1568,7 @@ function BookingConfirmed() {
 
 function BookingDeclined() {
   return (
-    <Page title="Reserva">
+    <Page brandHeader title="Reserva">
       <StateScreen
         icon="alert"
         title="A quadra não aceitou"
@@ -1594,7 +1594,7 @@ function BookingExpired() {
   const bookingId = typeof nav.params.bookingId === 'string' ? nav.params.bookingId : null;
   const booking = bookings.find((item) => item.id === bookingId) ?? bookings[0];
   return (
-    <Page title="Reserva">
+    <Page brandHeader title="Reserva">
       <StateScreen
         icon="clock"
         title="Reserva expirada"
@@ -1626,7 +1626,7 @@ function BookingExpired() {
 function CancelCutoff() {
   const { palette } = useTheme();
   return (
-    <Page title="Cancelar participação">
+    <Page brandHeader title="Cancelar participação">
       <TimerCard
         label="Prazo de cancelamento"
         value="7h 12min"
@@ -1693,7 +1693,7 @@ function CancelCutoff() {
 
 function CancelClosed() {
   return (
-    <Page title="Cancelamento">
+    <Page brandHeader title="Cancelamento">
       <StateScreen
         icon="lock"
         title="Cancelamento fechado"
@@ -1718,7 +1718,7 @@ function CheckinPre() {
   const { matches } = useApp();
   const match = matches.find((item) => item.id === nav.params.matchId) ?? matches[0];
   return (
-    <Page title="Pré-check-in">
+    <Page brandHeader title="Pré-check-in">
       <TimerCard
         label="Intenção de presença"
         value={match ? timeOnly(match.check_in_deadline) : '--:--'}
@@ -1774,7 +1774,7 @@ function CheckinPresence() {
     }
   };
   return (
-    <Page title="Confirmar presença">
+    <Page brandHeader title="Confirmar presença">
       <TimerCard
         label="Presença no local"
         value={match ? timeOnly(match.check_in_deadline) : '--:--'}
@@ -1807,7 +1807,7 @@ function CheckinPresence() {
 
 function CheckinFallback() {
   return (
-    <Page title="Presença">
+    <Page brandHeader title="Presença">
       <StateScreen
         icon="pin"
         title="GPS indisponível ou fora do raio"
@@ -1829,7 +1829,7 @@ function CheckinFallback() {
 
 function CheckinDenied() {
   return (
-    <Page title="Localização">
+    <Page brandHeader title="Localização">
       <StateScreen
         icon="pin"
         title="Sem permissão de localização"
@@ -1851,7 +1851,7 @@ function CheckinDenied() {
 
 function MatchAdapt() {
   return (
-    <Page title="Formato adaptado">
+    <Page brandHeader title="Formato adaptado">
       <Card tone="ink">
         <Badge tone="lime">9 PRESENTES</Badge>
         <Txt
@@ -1944,7 +1944,7 @@ function Substitutes() {
   const called =
     items.find((item) => item.user_id === session?.userId && item.status === 'CALLED') ?? null;
   return (
-    <Page title="Fila de substitutos">
+    <Page brandHeader title="Fila de substitutos">
       <Card>
         <Row between>
           <Txt variant="h3">Fila de substitutos</Txt>
@@ -2036,7 +2036,7 @@ function SubstituteCalled() {
 
   if (!bookingId || !substitutionId || !booking) {
     return (
-      <Page title="Vaga aberta">
+      <Page brandHeader title="Vaga aberta">
         <EmptyState
           title="Nenhum chamado ativo"
           text="Quando uma vaga abrir e você for chamado, o aceite aparece aqui com o prazo da chamada."
@@ -2056,7 +2056,7 @@ function SubstituteCalled() {
   }
 
   return (
-    <Page title="Vaga aberta">
+    <Page brandHeader title="Vaga aberta">
       <StateScreen
         icon="bolt"
         title={'Vaga\naberta'}
@@ -2090,7 +2090,7 @@ function SubstituteCalled() {
 
 function NoShow() {
   return (
-    <Page title="Ausência registrada">
+    <Page brandHeader title="Ausência registrada">
       <StateScreen
         icon="alert"
         title="Falta sem aviso registrada"
@@ -2211,7 +2211,7 @@ function ReportResult() {
     nav.reset('matches');
   };
   return (
-    <Page title="Como foi a partida?">
+    <Page brandHeader title="Como foi a partida?">
       <Txt variant="lead">
         {match
           ? `${shortDateTime(match.scheduled_start_at)} · ${match.state.replaceAll('_', ' ')}`
@@ -2259,7 +2259,7 @@ function ResultSecondRound() {
     nav.replace('result-review');
   };
   return (
-    <Page title="Segunda rodada">
+    <Page brandHeader title="Segunda rodada">
       <TimerCard
         label="Segunda rodada"
         value="04:12"
@@ -2308,7 +2308,7 @@ function Dispute() {
     nav.replace('result-review');
   };
   return (
-    <Page title="Abrir disputa">
+    <Page brandHeader title="Abrir disputa">
       <Card tone="orange">
         <Txt variant="h3">Resultado divergente</Txt>
         <Txt variant="tiny" style={{ marginTop: 5 }}>
@@ -2365,14 +2365,14 @@ function ResultReview() {
   }, [matchId, session]);
   if (loading) {
     return (
-      <Page title="Resultado">
+      <Page brandHeader title="Resultado">
         <LoadingState label="Consultando o resultado." variant="cards" />
       </Page>
     );
   }
   if (!result) {
     return (
-      <Page title="Resultado">
+      <Page brandHeader title="Resultado">
         <StateScreen
           icon="clock"
           title="Resultado indisponível"
@@ -2393,7 +2393,7 @@ function ResultReview() {
   }
   const votes = result.aggregate?.valid_votes ?? result.valid_votes;
   return (
-    <Page title="Resultado">
+    <Page brandHeader title="Resultado">
       <StateScreen
         icon={result.final_result ? 'check' : 'clock'}
         title={result.final_result ? 'Resultado final' : 'Resultado em análise'}
@@ -2835,7 +2835,7 @@ function MatchHistory() {
       state: match.state,
     }));
   return (
-    <Page title="Histórico">
+    <Page brandHeader title="Histórico">
       <ChipRow>
         <Chip on>Todas</Chip>
         <Chip>Futebol 5x5</Chip>
@@ -3328,7 +3328,7 @@ function BookingPayment() {
 
   if (loading) {
     return (
-      <Page title="Pagamento da reserva">
+      <Page brandHeader title="Pagamento da reserva">
         <LoadingState label="Buscando a cobrança da reserva." variant="cards" />
       </Page>
     );
@@ -3336,7 +3336,7 @@ function BookingPayment() {
 
   if (failed || !booking) {
     return (
-      <Page title="Pagamento da reserva">
+      <Page brandHeader title="Pagamento da reserva">
         <StateScreen
           icon="wifi-off"
           title="Não foi possível carregar a reserva"
@@ -3353,7 +3353,7 @@ function BookingPayment() {
 
   if (!payment) {
     return (
-      <Page title="Pagamento da reserva">
+      <Page brandHeader title="Pagamento da reserva">
         <EmptyState
           title="Nenhuma cobrança aberta"
           text="Sua vaga não tem Pix pendente. Se a quadra abrir uma cobrança, ela aparece aqui."
@@ -3373,7 +3373,7 @@ function BookingPayment() {
   }
 
   return (
-    <Page title="Pagamento da reserva">
+    <Page brandHeader title="Pagamento da reserva">
       <Card>
         <Txt variant="h3">{booking.organization_venue_name}</Txt>
         <Txt variant="tiny" style={{ marginTop: 4 }}>
@@ -3458,14 +3458,14 @@ function BookingHistory() {
   };
   if (loading) {
     return (
-      <Page title="Reservas">
+      <Page brandHeader title="Reservas">
         <LoadingState label="Buscando suas reservas." variant="list" />
       </Page>
     );
   }
   if (rows.length === 0) {
     return (
-      <Page title="Reservas">
+      <Page brandHeader title="Reservas">
         <EmptyState
           title="Nenhuma reserva ainda"
           text="Quando você solicitar uma quadra, a reserva aparece aqui com status e comprovantes."
@@ -3474,7 +3474,7 @@ function BookingHistory() {
     );
   }
   return (
-    <Page title="Reservas">
+    <Page brandHeader title="Reservas">
       <CardList>
         {rows.map((row, index) => (
           <ListRow

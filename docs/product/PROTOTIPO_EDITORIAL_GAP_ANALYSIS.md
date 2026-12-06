@@ -74,26 +74,26 @@ inteiro. Quando um bloco da `main` não tem equivalente no protótipo, ele foi m
 | Tela | Elemento | Direção | Status | Decisão | Dono |
 |---|---|---|---|---|---|
 | Entrada | Preview de quadra + “Encontre sua próxima partida” + bullets do welcome antigo | App → visual | NOT_APPLICABLE | O herói editorial (foto + CRIE SUA CONTA) substitui o bloco de marketing; as ações reais (e-mail/telefone, termos, login, passkey) foram mantidas | Mobile |
-| Entrada | Login por e-mail, código, senha, esqueci/redefinir, passkey, telefone, termos | App → visual | IMPLEMENTED (herdado) | Herda `Page`, `Card`, `Field`, `Btn`, `Notice`; revisão linha a linha fica para a etapa 5.5 do handoff | Mobile |
-| Entrada | Onboarding 1–3 (esporte, nível, quadra) | App → visual | IMPLEMENTED (herdado) | Fluxo preservado com `Chip`, `Seg`, `Progress`; falta o passe de composição editorial | Mobile |
-| Fila | Passo 2 (casual/ranqueada, nível e quadra por formato) | App → visual | IMPLEMENTED | Continua depois do passo 1 editorial; resumo “Serão enviadas” e aviso de zero buscas preservados | Mobile |
+| Entrada | Login por e-mail, código, senha, esqueci/redefinir, passkey, telefone, termos | App → visual | IMPLEMENTED | `Page brandHeader` + `AuthHead` + CTA em `footer`; métodos reais (passkey, e-mail, telefone, recuperação) preservados | Mobile |
+| Entrada | Onboarding 1–3 (esporte, nível, quadra) | App → visual | IMPLEMENTED | `AuthHead` com passo, `Progress`, `Chip`/`Seg` e CTA fixo no `footer`; fluxo e estados reais preservados | Mobile |
+| Fila | Passo 2 (casual/ranqueada, nível e quadra por formato) | App → visual | IMPLEMENTED | `SportConfigCard` com `Card`/`Chip`/`ChipRow`; resumo “Serão enviadas” e aviso de zero buscas preservados | Mobile |
 | Fila | Múltiplas buscas simultâneas e continuidade (“busca ativa continua/cancela”) | App → visual | IMPLEMENTED | Lista compacta abaixo do resumo, com contagem real e texto de continuidade da `main` | Mobile |
-| Fila | Buscas ativas / `queue-search` | App → visual | IMPLEMENTED (herdado) | Rota preservada; usa cards e chips do design system | Mobile |
-| Fila | Lobby encontrado, detalhe, T1, chat, convites, votação, cancelado/cheio | App → visual | IMPLEMENTED (herdado) | Rotas e estados preservados; telas de foco usam `immersive` e herdam o dock | Mobile |
-| Quadras | Descoberta, filtros, detalhe, reserva, T1/T2/T3, Pix, check-in, substitutos, disputa | App → visual | IMPLEMENTED (herdado) | Nenhuma rota removida; herdaram tokens e componentes | Mobile |
+| Fila | Buscas ativas / `queue-search` | App → visual | IMPLEMENTED | `Page brandHeader` + `AuthHead` “Buscas ativas”; tempos, reconexão, erro e cancelamento reais preservados | Mobile |
+| Fila | Lobby encontrado, detalhe, T1, chat, convites, votação, cancelado/cheio | App → visual | IMPLEMENTED | `Page brandHeader` + `Kicker`; rotas, times, presença e chat preservados; telas de foco usam `immersive` | Mobile |
+| Quadras | Descoberta, filtros, detalhe, reserva, T1/T2/T3, Pix, check-in, substitutos, disputa | App → visual | IMPLEMENTED | `Page brandHeader` com título Anton em todas as telas; `PaymentPix` usa `Card`/`Btn`/`Badge`/`TimerCard`; rotas e estados intactos | Mobile |
 | Temporada | Passe de temporada do catálogo v2 (preço Pix/cartão, status) | App → visual | IMPLEMENTED | Cartão “Passe de temporada” inserido na visão geral, entre o herói e as missões, com `catalogStatusLabel` e `cents` | Mobile |
-| Temporada | Missões detalhadas, streak, insígnias, inventário, resgate, bloqueios, retrospectiva | App → visual | IMPLEMENTED (herdado) | Todas as rotas continuam; a visão geral linka missões, streak, insígnias e estatísticas | Mobile |
+| Temporada | Missões detalhadas, streak, insígnias, inventário, resgate, bloqueios, retrospectiva | App → visual | IMPLEMENTED | `Page brandHeader` + título Anton em missões/insígnias/inventário/resgate; visão geral linka tudo | Mobile |
 | Social | Pedidos recebidos/enviados, bloqueios e remoção de amigo | App → visual | IMPLEMENTED | Abas “Amigos / Solicitações / Bloqueados” com `Seg`, linhas com avatar, erro por linha e ações reais | Mobile |
 | Social | `ClanRequests` (pedidos de entrada do clã) | App → visual | IMPLEMENTED | Linha “Pedidos de entrada” na ficha do clã (só admin), com contagem/estado de falha; rota `clan-requests` preservada | Mobile |
-| Social | Descobrir/criar clã, entrar, membros/cargos, configurações, chat, convite, cheio | App → visual | IMPLEMENTED (herdado) | Rotas preservadas; ficha do clã usa herói editorial + `CardList` para membros/configurações | Mobile |
+| Social | Descobrir/criar clã, entrar, membros/cargos, configurações, chat, convite, cheio | App → visual | IMPLEMENTED | `Page brandHeader` + título Anton; ficha do clã mantém herói editorial e `CardList` | Mobile |
 | Perfil | Card compartilhável (`CardShareSheet`, story) | App → visual | IMPLEMENTED | Ícone de compartilhar monta `ProfileCard` 360×480 + story e abre a sheet; captura oculta fora do layout | Mobile |
 | Perfil | “Ver como outro jogador”, copiar nome/tag, destaques do cartão | App → visual | IMPLEMENTED | Olho no header, “Copiar nome/tag” sob a ficha e insígnias em destaque no cartão | Mobile |
 | Perfil | Evolução, quadras, passaporte, horários, personalização | App → visual | IMPLEMENTED | Entraram como chips de navegação abaixo das estatísticas | Mobile |
 | Perfil | Modalidades e disponibilidade editáveis | App → visual | IMPLEMENTED | As duas linhas viraram `Pressable` para `sports` e `availability` | Mobile |
 | Carteira | Assinatura do catálogo v2 e assinatura legada | App → visual | IMPLEMENTED | `CatalogSubscriptionCard` / `LegacySubscriptionCard` inseridos abaixo do cartão de passe; falha de catálogo tem card “INDISPONÍVEL” | Mobile |
 | Carteira | Extrato com origem e sinal (+/−) | App → visual | IMPLEMENTED | Seção “Extrato” com `SourceBadge` (legado, devolução, grátis, cortesia, assinatura) | Mobile |
-| Carteira | Custo por formato, reservas, checkout Pix, e-mail, estorno | App → visual | IMPLEMENTED (herdado) | Atalhos e rotas preservados; herdaram `Page`/`Card`/`Btn` | Mobile |
-| Sistema | Configurações, acessibilidade, segurança, privacidade, LGPD, suporte, offline/403 | App → visual | IMPLEMENTED (herdado) | Nenhuma rota removida; falta passe visual dedicado | Mobile |
+| Carteira | Custo por formato, reservas, checkout Pix, e-mail, estorno | App → visual | IMPLEMENTED | `Page brandHeader` + título Anton; `Card`/`Btn` reais preservados | Mobile |
+| Sistema | Configurações, acessibilidade, segurança, privacidade, LGPD, suporte, offline/403 | App → visual | IMPLEMENTED | `Page brandHeader` + título Anton em todas; tokens substituem os hexes fixos do “Sobre” | Mobile |
 | Global | Pull-to-refresh em listas | App → visual | IMPLEMENTED | `Page` ganhou `refreshControl` além de `brandHeader`/`footer`; o indicador não esconde conteúdo | Mobile |
 | Global | Tema escuro por preferência + temas de arte | App → visual | IMPLEMENTED | `themePreference`/`themeSync` e `useEditorialArt` escolhem arte por tema; tokens escuros reauditados | Mobile |
 
@@ -128,5 +128,5 @@ expo export --platform android → bundle gerado
 1. Resolver E1–E7 em `OPEN_QUESTIONS.md` quando o arquivo for criado no `main`.
 2. Expor quadra/formato/preço/capacidade no resumo de partida (E2).
 3. Expor total de insígnias (E5) e `win_streak` no ranking.
-4. Fechar a etapa 5.5 do handoff (login, onboarding, termos, código, passkey; fila passo 2,
-   buscas ativas, lobby, chat) com o mesmo vocabulário visual.
+4. Fechar o restante da etapa 5.5 do handoff (quadras, reserva, pagamento Pix,
+   check-in, resultado, disputa, configurações, LGPD) com o mesmo vocabulário visual.

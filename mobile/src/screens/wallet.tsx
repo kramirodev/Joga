@@ -65,7 +65,7 @@ const SUBSCRIPTION_DISABLED_TEXT =
 
 function SubscriptionUnavailableState({ text }: { text: string }) {
   return (
-    <Page title="Ingressos">
+    <Page brandHeader title="Ingressos">
       <StateScreen
         icon="wallet"
         title="Assinatura indisponível"
@@ -440,7 +440,7 @@ function Wallet() {
 
   if (failure) {
     return (
-      <Page title="Ingressos">
+      <Page brandHeader title="Ingressos">
         <StateScreen
           icon="wifi-off"
           title={
@@ -464,7 +464,7 @@ function Wallet() {
   }
   if (loading) {
     return (
-      <Page title="Ingressos">
+      <Page brandHeader title="Ingressos">
         <LoadingState label="Buscando seus ingressos." variant="wallet" />
       </Page>
     );
@@ -709,7 +709,7 @@ function WalletBreakdown() {
   }, [loadWallet, wallet]);
   if (failure) {
     return (
-      <Page title="Seus ingressos">
+      <Page brandHeader title="Seus ingressos">
         <StateScreen
           icon="wifi-off"
           title={
@@ -729,7 +729,7 @@ function WalletBreakdown() {
   }
   if (loading || !wallet) {
     return (
-      <Page title="Seus ingressos">
+      <Page brandHeader title="Seus ingressos">
         <LoadingState label="Buscando seus ingressos." variant="wallet" />
       </Page>
     );
@@ -741,7 +741,7 @@ function WalletBreakdown() {
   const subscriptionRemaining = cycle?.tickets_remaining ?? 0;
   const subscriptionExpiry = cycle?.expires_at ?? cycle?.ends_at ?? null;
   return (
-    <Page title="Seus ingressos">
+    <Page brandHeader title="Seus ingressos">
       <Card tone="lime">
         <Row between>
           <Txt variant="h3">Franquia da assinatura</Txt>
@@ -797,7 +797,7 @@ function MatchCost() {
   const { wallet } = useApp();
   const balance = wallet?.balance ?? null;
   return (
-    <Page title="Custo da partida">
+    <Page brandHeader title="Custo da partida">
       <Card>
         <Kv label="Unidade" value="Ingresso (ticket)" />
         <Kv label="Valor de referência" value={cents(TICKET_REFERENCE_CENTS)} />
@@ -897,7 +897,7 @@ function PaymentEmail() {
   };
 
   return (
-    <Page title="E-mail para pagamento">
+    <Page brandHeader title="E-mail para pagamento">
       <Notice tone="blue" icon="wallet">
         O Mercado Pago exige um e-mail para emitir a cobrança Pix. Ele não aparece no seu perfil
         público.
@@ -944,7 +944,7 @@ function InsufficientTickets() {
     (available ?? parseCount(nav.params.available) ?? 0) + 1;
   const availableLabel = available != null ? String(available) : '—';
   return (
-    <Page title="Ingressos insuficientes">
+    <Page brandHeader title="Ingressos insuficientes">
       <StateScreen
         icon="wallet"
         title="Ingressos insuficientes"
@@ -997,14 +997,14 @@ function LegacyPass() {
   const plans = passPlans;
   if (loading) {
     return (
-      <Page title="Passe JOGA">
+      <Page brandHeader title="Passe JOGA">
         <LoadingState label="Buscando planos do passe." variant="heroList" />
       </Page>
     );
   }
   if (failed) {
     return (
-      <Page title="Passe JOGA">
+      <Page brandHeader title="Passe JOGA">
         <StateScreen
           icon="wifi-off"
           title="Não foi possível carregar o passe"
@@ -1019,7 +1019,7 @@ function LegacyPass() {
     );
   }
   return (
-    <Page title="Passe JOGA">
+    <Page brandHeader title="Passe JOGA">
       <Card tone="ink">
         <Badge tone="lime">ASSINATURA JOGA</Badge>
         <Txt
@@ -1176,13 +1176,13 @@ function Pass() {
   }
   if (loading) {
     return (
-      <Page title="Assinatura">
+      <Page brandHeader title="Assinatura">
         <LoadingState label="Buscando os planos do JOGA." variant="heroList" />
       </Page>
     );
   }
   return (
-    <Page title="Assinatura">
+    <Page brandHeader title="Assinatura">
       <StateScreen
         icon="wifi-off"
         title="Não foi possível carregar os planos"
@@ -1443,7 +1443,7 @@ function CheckoutPass() {
 
   if (errorCode === 'pass_already_active') {
     return (
-      <Page title="Assinatura">
+      <Page brandHeader title="Assinatura">
         <StateScreen
           icon="trophy"
           title="Assinatura já ativa"
@@ -1465,7 +1465,7 @@ function CheckoutPass() {
 
   if (!emailReady || !termsReady || creating) {
     return (
-      <Page title="Checkout da assinatura">
+      <Page brandHeader title="Checkout da assinatura">
         <LoadingState label="Abrindo cobrança Pix da assinatura." variant="cards" />
       </Page>
     );
@@ -1473,7 +1473,7 @@ function CheckoutPass() {
 
   if (!email) {
     return (
-      <Page title="Checkout da assinatura">
+      <Page brandHeader title="Checkout da assinatura">
         <StateScreen
           icon="mail"
           title="E-mail necessário"
@@ -1490,7 +1490,7 @@ function CheckoutPass() {
 
   if (!plan) {
     return (
-      <Page title="Checkout da assinatura">
+      <Page brandHeader title="Checkout da assinatura">
         <EmptyState
           title="Plano indisponível"
           text="Os planos da assinatura aparecem aqui quando estiverem à venda."
@@ -1506,7 +1506,7 @@ function CheckoutPass() {
 
   if (terms && !termsAccepted && !subscription) {
     return (
-      <Page title="Termos da assinatura">
+      <Page brandHeader title="Termos da assinatura">
         <Card>
           <Row between>
             <Txt variant="h3">Termos de uso</Txt>
@@ -1543,7 +1543,7 @@ function CheckoutPass() {
 
   if (!subscription) {
     return (
-      <Page title="Checkout da assinatura">
+      <Page brandHeader title="Checkout da assinatura">
         <StateScreen
           icon="wifi-off"
           title="Cobrança indisponível"
@@ -1567,7 +1567,7 @@ function CheckoutPass() {
     subscription.payment?.amount_cents ?? subscription.amount_cents ?? plan.cycle_total_cents;
 
   return (
-    <Page title="Checkout da assinatura">
+    <Page brandHeader title="Checkout da assinatura">
       <Card>
         <Row between>
           <Txt variant="h3">{subscription.plan_label || plan.label}</Txt>
@@ -1638,7 +1638,7 @@ function PassManage() {
   }, [loadPass]);
   if (!pass) {
     return (
-      <Page title="Minha assinatura">
+      <Page brandHeader title="Minha assinatura">
         <EmptyState
           title="Nenhuma assinatura ativa"
           text="Assine o passe para receber a franquia de ingressos de cada ciclo."
@@ -1658,7 +1658,7 @@ function PassManage() {
     0,
   );
   return (
-    <Page title="Minha assinatura">
+    <Page brandHeader title="Minha assinatura">
       <Card tone="ink">
         <Row between>
           <Badge tone={pass.status === 'active' ? 'lime' : 'orange'}>
@@ -1750,7 +1750,7 @@ function PassManage() {
 function PassPastDue() {
   const { pass } = useApp();
   return (
-    <Page title="Minha assinatura">
+    <Page brandHeader title="Minha assinatura">
       <StateScreen
         icon="alert"
         title="Assinatura em atraso"
@@ -1831,14 +1831,14 @@ function PassReceiptScreen() {
 
   if (loading) {
     return (
-      <Page title="Recibo">
+      <Page brandHeader title="Recibo">
         <LoadingState label="Buscando o recibo." variant="cards" />
       </Page>
     );
   }
   if (!receipt) {
     return (
-      <Page title="Recibo">
+      <Page brandHeader title="Recibo">
         <StateScreen
           icon="wallet"
           title="Recibo indisponível"
@@ -1858,7 +1858,7 @@ function PassReceiptScreen() {
     );
   }
   return (
-    <Page title="Recibo">
+    <Page brandHeader title="Recibo">
       <Card tone="ink">
         <Badge tone="lime">RECIBO INTERNO</Badge>
         <Txt
@@ -1898,7 +1898,7 @@ function PassReceiptScreen() {
 
 function RefundTickets() {
   return (
-    <Page title="Devoluções">
+    <Page brandHeader title="Devoluções">
       <StateScreen
         icon="wallet"
         title="Devolução em ingressos"

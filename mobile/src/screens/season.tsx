@@ -883,7 +883,7 @@ function RewardClaim() {
     nav.replace('reward-claimed');
   };
   return (
-    <Page title="Recompensa">
+    <Page brandHeader title="Recompensa">
       <Card tone="lime" style={{ alignItems: 'center', padding: 22 }}>
         <Badge tone="lime">NÍVEL {level}</Badge>
         <Txt variant="display" style={{ fontSize: 30, marginTop: 10, marginBottom: 4 }}>
@@ -910,7 +910,7 @@ function RewardClaim() {
 
 function RewardClaimed() {
   return (
-    <Page title="Recompensa">
+    <Page brandHeader title="Recompensa">
       <StateScreen
         icon="check"
         title="Recompensa resgatada"
@@ -935,7 +935,7 @@ function LevelLockedXp() {
   const missing = Math.max(0, xpRequired - xp);
   const percent = Math.min(100, Math.round((xp / Math.max(1, xpRequired)) * 100));
   return (
-    <Page title={`Nível ${level}`}>
+    <Page brandHeader title={`Nível ${level}`}>
       <StateScreen
         icon="lock"
         title={`Faltam ${number(missing)} XP`}
@@ -960,7 +960,7 @@ function ItemLockedPass() {
   const nav = useNav();
   const item = typeof nav.params.item === 'string' ? nav.params.item : 'Item de lobby';
   return (
-    <Page title="Item do passe">
+    <Page brandHeader title="Item do passe">
       <StateScreen
         icon="lock"
         title="Item do passe"
@@ -1001,7 +1001,7 @@ function Missions() {
   }));
   const done = list.filter((item) => item.done).length;
   return (
-    <Page title="Missões da semana">
+    <Page brandHeader title="Missões da semana">
       <Row between>
         <Txt variant="tiny">Reset segunda · 00:00</Txt>
         <Badge tone="lime">
@@ -1035,7 +1035,7 @@ function Missions() {
 function Streak() {
   const { progress } = useApp();
   return (
-    <Page title="Streak">
+    <Page brandHeader title="Streak">
       <Card tone="ink" style={{ alignItems: 'center', padding: 22 }}>
         <Txt variant="display" color="onInk" style={{ fontSize: 58 }}>
           {progress?.streak.current ?? 0}
@@ -1071,7 +1071,7 @@ function Badges() {
   }));
   const equipped = badgeNames.filter((item) => item.equipped);
   return (
-    <Page title="Insígnias">
+    <Page brandHeader title="Insígnias">
       <Card>
         <Row between>
           <Txt variant="h3">Equipadas</Txt>
@@ -1211,7 +1211,7 @@ function Inventory() {
 
   if (status === 'loading') {
     return (
-      <Page title="Inventário" sub="Itens que você resgatou nesta temporada.">
+      <Page brandHeader title="Inventário" sub="Itens que você resgatou nesta temporada.">
         <LoadingState label="Buscando seus itens." />
       </Page>
     );
@@ -1219,7 +1219,7 @@ function Inventory() {
 
   if (status === 'error') {
     return (
-      <Page title="Inventário" sub="Itens que você resgatou nesta temporada.">
+      <Page brandHeader title="Inventário" sub="Itens que você resgatou nesta temporada.">
         <StateScreen
           icon="wifi-off"
           title="Não foi possível carregar seus itens."
@@ -1235,7 +1235,7 @@ function Inventory() {
   }
 
   return (
-    <Page title="Inventário" sub="Itens que você resgatou nesta temporada.">
+    <Page brandHeader title="Inventário" sub="Itens que você resgatou nesta temporada.">
       <Row between wrap gap={8}>
         <Txt variant="h3">Seus itens</Txt>
         <Row gap={8}>
@@ -1316,7 +1316,7 @@ function Inventory() {
 
 function Retrospective() {
   return (
-    <Page title="Retrospectiva 2026-Q4">
+    <Page brandHeader title="Retrospectiva 2026-Q4">
       <Card tone="ink">
         <Badge tone="lime">SEU TRIMESTRE</Badge>
         <Txt
@@ -1365,7 +1365,7 @@ function Retrospective() {
 
 function SeasonClosing() {
   return (
-    <Page title="Fim de temporada">
+    <Page brandHeader title="Fim de temporada">
       <StateScreen
         icon="clock"
         title="Temporada em fechamento"
@@ -1392,7 +1392,7 @@ function SeasonClosing() {
 
 function SeasonEnded() {
   return (
-    <Page title="Temporada encerrada">
+    <Page brandHeader title="Temporada encerrada">
       <StateScreen
         icon="trophy"
         title="2026-Q4 encerrada"

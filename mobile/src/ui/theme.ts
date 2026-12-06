@@ -50,8 +50,9 @@ export type Palette = {
  * Claro: papel branco, superfície suave #F5F5F7, tinta #171717, divisor
  * #ECECEE e um único vermelho de marca #C62828.
  * Escuro: fundo #0E0E10, superfície #1A1A1F, tinta #F5F5F7, divisor #27272D.
- * No escuro o vermelho de preenchimento continua #C62828; texto pequeno em
- * superfície escura usa `brandStrong` (#EF4444) para manter contraste.
+ * No escuro o vermelho de preenchimento é `#C62828` com `brandInk` branco;
+ * texto pequeno de marca usa `brandStrong` (#EF4444), que passa 4,5:1 sobre
+ * surface/surface2 — nunca sobre surface3 (3,95:1).
  */
 export const light: Palette = {
   bg: '#FFFFFF',
@@ -64,7 +65,7 @@ export const light: Palette = {
   subtle: '#6E6E73',
   line: '#ECECEE',
   lineSubtle: '#ECECEE',
-  lineStrong: '#D9D9DE',
+  lineStrong: '#85858B',
   lime: '#C62828',
   limeDeep: '#C62828',
   limeSoft: '#FDECEC',
@@ -105,7 +106,7 @@ export const dark: Palette = {
   subtle: '#8E8E96',
   line: '#27272D',
   lineSubtle: '#27272D',
-  lineStrong: '#3F3F47',
+  lineStrong: '#75757F',
   lime: '#C62828',
   limeDeep: '#EF4444',
   limeSoft: '#2B1618',
