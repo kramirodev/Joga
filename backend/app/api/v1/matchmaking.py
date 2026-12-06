@@ -19,6 +19,7 @@ from app.modules.matchmaking.models import Lobby, QueueEntry
 from app.modules.matchmaking.service import (
     AlreadyQueued,
     DuplicateSelection,
+    InvalidCourtPreference,
     InvalidFormat,
     InvalidMode,
     MatchmakingService,
@@ -36,17 +37,19 @@ DEFAULT_MODES: list[Mode] = ["casual"]
 class EnqueueRequest(BaseModel):
     format_id: UUID
     mode: Mode = "casual"
-    # Campo legado aceito por compatibilidade e ignorado: nível e quadra vêm
-    # exclusivamente do perfil esportivo do formato (regra do dono, 2026-11).
+    # Validado no serviço para devolver ``422 invalid_court_preference`` com o
+    # mesmo ``detail.code`` do PUT e do item de ``selections[]``. ``level`` no
+    # corpo continua ignorado: o nível vem do perfil.
     court_preference: str | None = None
 
 
 class QueueSelection(BaseModel):
     """Par explícito ``format_id × mode`` da seleção da fila.
 
-    ``level`` e ``court_preference`` continuam aceitos por compatibilidade com
-    apps antigos, mas são ignorados: o servidor sempre usa o nível e a
-    preferência de quadra do perfil esportivo do formato.
+    ``level`` continua aceito por compatibilidade e é ignorado: o nível vem
+    sempre do perfil esportivo. ``court_preference`` vale **só para este par**
+    e, quando presente, vence o ``court_preference`` global do corpo e é
+    gravado no perfil do formato (ADR 0067).
     """
 
     format_id: UUID
@@ -63,7 +66,8 @@ class QueueReplaceRequest(BaseModel):
     - legado: ``formats × modes`` (produto cartesiano);
     - explícito: ``selections``, lista de pares, sem produto cartesiano.
 
-    ``levels`` e ``court_preference`` são campos legados aceitos e ignorados.
+    ``levels`` é legado aceito e ignorado (o nível vem do perfil). O
+    ``court_preference`` global vale para os pares que não informarem o seu.
     """
 
     formats: list[UUID] = Field(default_factory=list, max_length=20)
@@ -169,18 +173,22 @@ def enqueue(
 ) -> QueueEntryResponse:
     """Entra na fila casual ou ranqueada do formato escolhido.
 
-    Nível e quadra vêm do perfil esportivo do formato; campos legados no corpo
-    são ignorados. Sem perfil, a entrada é recusada.
+    O nível vem sempre do perfil esportivo do formato. A quadra da entrada
+    pode ser informada no corpo e vence a preferência do perfil; sem ela, vale
+    o perfil. Sem perfil, a entrada é recusada.
     """
     try:
         entry = service.enqueue(
             current.user_id,
             payload.format_id,
+            court_preference=payload.court_preference,
             mode=payload.mode,
         )
         session.commit()
     except InvalidMode:
         raise _error(status.HTTP_400_BAD_REQUEST, "invalid_mode") from None
+    except InvalidCourtPreference:
+        raise _error(status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid_court_preference") from None
     except InvalidFormat:
         raise _error(status.HTTP_400_BAD_REQUEST, "invalid_format") from None
     except ProfileSportRequired:
@@ -227,7 +235,8 @@ def replace_queue(
     seleção com as entradas ``waiting`` do usuário: par que permanece mantém a
     mesma linha (``id`` e ``created_at`` estáveis, então o tempo de espera não
     reinicia), par novo é criado e par removido é cancelado. Lista vazia cancela
-    todas. Nível e quadra vêm do perfil; campos legados são ignorados.
+    todas. O nível vem do perfil; a quadra do par vence o global, que vence o
+    perfil.
     """
     has_explicit_selection = payload.selections is not None
     if has_explicit_selection and payload.model_fields_set & {"formats", "modes"}:
@@ -238,17 +247,27 @@ def replace_queue(
             service.replace_targets(
                 current.user_id,
                 [(item.format_id, item.mode) for item in payload.selections],
+                court_preference=payload.court_preference,
+                court_preferences={
+                    (item.format_id, item.mode): item.court_preference
+                    for item in payload.selections
+                    if item.court_preference is not None
+                },
             )
         else:
             service.replace(
                 current.user_id,
                 payload.formats,
                 payload.modes,
+                court_preference=payload.court_preference,
             )
         session.commit()
     except DuplicateSelection:
         session.rollback()
         raise _error(status.HTTP_422_UNPROCESSABLE_CONTENT, "duplicate_queue_selection") from None
+    except InvalidCourtPreference:
+        session.rollback()
+        raise _error(status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid_court_preference") from None
     except InvalidMode:
         session.rollback()
         raise _error(status.HTTP_400_BAD_REQUEST, "invalid_mode") from None
