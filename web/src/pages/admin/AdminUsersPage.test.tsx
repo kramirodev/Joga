@@ -73,6 +73,17 @@ function calls(fetchMock: FetchMock): Call[] {
   });
 }
 
+/**
+ * Devolve um valor de `datetime-local` N dias no futuro, no fuso local — o mesmo
+ * fuso que `new Date(value)` usa no componente — e o ISO equivalente ao payload.
+ */
+function futureUntil(daysAhead: number): { value: string; iso: string } {
+  const target = new Date(Date.now() + daysAhead * 24 * 60 * 60 * 1000);
+  const pad = (part: number) => String(part).padStart(2, "0");
+  const value = `${target.getFullYear()}-${pad(target.getMonth() + 1)}-${pad(target.getDate())}T${pad(target.getHours())}:${pad(target.getMinutes())}`;
+  return { value, iso: new Date(value).toISOString() };
+}
+
 function findCall(fetchMock: FetchMock, method: string, path: string): Call | undefined {
   return calls(fetchMock).find((call) => call.method === method && call.path === path);
 }
@@ -431,15 +442,16 @@ describe("AdminUsersPage", () => {
     await openDetail(user);
     await user.click(screen.getByRole("button", { name: "Suspender" }));
     await fillReason(user, "Fraude confirmada");
+    const until = futureUntil(14);
     fireEvent.change(screen.getByLabelText("Suspender até (opcional)"), {
-      target: { value: "2026-12-01T10:00" },
+      target: { value: until.value },
     });
     await user.click(screen.getByRole("button", { name: "Suspender conta" }));
 
     expect(await screen.findByText("Usuário suspenso")).toBeInTheDocument();
     const call = await waitForCall(fetchMock, "POST", "/api/v1/admin/users/user-1/suspend");
     expect(call.body?.reason).toBe("Fraude confirmada");
-    expect(String(call.body?.until)).toMatch(/^2026-12-01T/);
+    expect(call.body?.until).toBe(until.iso);
   });
 
   it("reativa uma conta suspensa com motivo", async () => {
