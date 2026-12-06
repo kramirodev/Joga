@@ -3,6 +3,7 @@ import {
   AccessibilityInfo,
   BackHandler,
   FlatList,
+  Image,
   Pressable,
   RefreshControl,
   View,
@@ -51,6 +52,8 @@ import { IdentityBadge } from '../ui/IdentityBadge';
 import { catalogVersionOf, identityFromSeed, isLocalVisualCatalog } from '../ui/identity';
 import { chatEmoteOptions, emoteSpokenText, emoteToken, parseEmoteBody } from '../ui/emote';
 import { Icon } from '../ui/icons';
+import { useEditorialArt, BottomScrim, Kicker, Muted, SectionTitle } from '../ui/editorial';
+import { displayFamily } from '../ui/theme';
 import {
   Badge,
   Btn,
@@ -70,15 +73,12 @@ import {
   Notice,
   Page,
   Row,
-  Seg,
-  SegBtn,
-  SegContent,
   StateScreen,
   Textarea,
   TextBtn,
   Txt,
 } from '../ui/kit';
-import { divisionLabel, formatTime, number, shortDateTime } from '../ui/datetime';
+import { divisionLabel, dateOnly, formatTime, number, shortDateTime } from '../ui/datetime';
 import { Text } from '../ui/text';
 import type { ScreenDef } from './types';
 
@@ -187,7 +187,8 @@ function FormatPicker({
 function Friends() {
   const nav = useNav();
   const { palette } = useTheme();
-  const { friends, loadSocial } = useApp();
+  const { friends, loadSocial, unreadNotifications } = useApp();
+  const socialArt = useEditorialArt('social');
   const [tab, setTab] = useState('Amigos');
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
@@ -215,47 +216,158 @@ function Friends() {
       .catch(() => setFailed(true))
       .finally(() => setLoading(false));
   };
-  const list = friends.map((friend) => ({
-    id: friend.user_id,
-    name: friend.display_name ?? 'Jogador',
-    tag: '',
-    meta: 'Amigo',
-  }));
+  const headerActions = (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+      <Pressable
+        onPress={() => nav.go('add-friend')}
+        accessibilityRole="button"
+        style={({ pressed }) => ({
+          paddingHorizontal: 14,
+          paddingVertical: 8,
+          borderRadius: 999,
+          backgroundColor: palette.lime,
+          opacity: pressed ? 0.85 : 1,
+        })}
+      >
+        <Text style={{ fontSize: 12, lineHeight: 15, fontWeight: '800', color: palette.brandInk }}>
+          + Adicionar amigo
+        </Text>
+      </Pressable>
+      <View>
+        <IconBtn icon="bell" label="Notificações" go="notifications" />
+        {unreadNotifications > 0 ? (
+          <View
+            pointerEvents="none"
+            style={{
+              position: 'absolute',
+              top: 1,
+              right: 1,
+              width: 8,
+              height: 8,
+              borderRadius: 4,
+              backgroundColor: palette.lime,
+            }}
+          />
+        ) : null}
+      </View>
+    </View>
+  );
   return (
-    <Page title="Amigos">
-      <CardList>
+    <Page brandHeader rightNode={headerActions}>
+      <View style={{ marginTop: -4 }}>
+        <View style={{ marginHorizontal: -20, overflow: 'hidden' }}>
+          <Image
+            source={socialArt}
+            resizeMode="cover"
+            style={{ width: '100%', aspectRatio: 512 / 377 }}
+          />
+          <BottomScrim height={190} color={palette.bg} />
+        </View>
+        <View style={{ marginTop: -64, gap: 6 }}>
+          <Kicker>
+            {`${friends.length} ${friends.length === 1 ? 'amigo' : 'amigos'} · comunidade`}
+          </Kicker>
+          <Text
+            maxFontSizeMultiplier={1.1}
+            style={{
+              fontFamily: displayFamily,
+              fontSize: 64,
+              lineHeight: 58,
+              letterSpacing: -1.2,
+              textTransform: 'uppercase',
+              color: palette.ink,
+              includeFontPadding: false,
+            }}
+          >
+            SOCIAL
+          </Text>
+          <Text style={{ maxWidth: 300, fontSize: 13, lineHeight: 18, color: palette.muted }}>
+            Gerencie amigos e solicitações, acesse seu clã e acompanhe o ranking da comunidade.
+          </Text>
+        </View>
+      </View>
+
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          borderTopWidth: 1,
+          borderBottomWidth: 1,
+          borderColor: palette.line,
+          paddingVertical: 10,
+        }}
+      >
         {[
-          {
-            icon: 'clan' as const,
-            title: 'Meu clã',
-            sub: 'Perfil, membros e chat do grupo',
-            go: 'clan',
-          },
-          {
-            icon: 'plus' as const,
-            title: 'Descobrir clãs',
-            sub: 'Entrar em um clã aberto ou criar o seu',
-            go: 'clan-discovery',
-          },
-          {
-            icon: 'trophy' as const,
-            title: 'Ranking',
-            sub: 'Sua posição individual por modalidade',
-            go: 'ranking',
-          },
-        ].map((item, index, all) => (
-          <ListRow key={item.title} last={index === all.length - 1} onPress={() => nav.go(item.go)}>
-            <IconBtn icon={item.icon} label={item.title} plain go={item.go} />
-            <View style={{ flex: 1 }}>
-              <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
-                {item.title}
-              </Text>
-              <Text style={{ fontSize: 13, color: palette.muted }}>{item.sub}</Text>
-            </View>
-            <Text style={{ color: palette.muted }}>›</Text>
-          </ListRow>
+          { label: 'Meu Clã', go: 'clan' },
+          { label: 'Descobrir clãs', go: 'clan-discovery' },
+          { label: 'Ranking', go: 'ranking' },
+        ].map((item) => (
+          <Pressable
+            key={item.label}
+            onPress={() => nav.go(item.go)}
+            accessibilityRole="button"
+            style={({ pressed }) => ({
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 3,
+              opacity: pressed ? 0.6 : 1,
+            })}
+          >
+            <Text
+              style={{
+                fontSize: 12,
+                lineHeight: 16,
+                fontWeight: item.label === 'Meu Clã' ? '700' : '600',
+                color: item.label === 'Meu Clã' ? palette.ink : palette.muted,
+              }}
+            >
+              {item.label}
+            </Text>
+            <Text style={{ fontSize: 12, color: palette.muted }}>→</Text>
+          </Pressable>
         ))}
-      </CardList>
+      </View>
+
+      <View
+        style={{
+          flexDirection: 'row',
+          gap: 24,
+          borderBottomWidth: 1,
+          borderBottomColor: palette.line,
+        }}
+      >
+        {['Amigos', 'Solicitações', 'Bloqueados'].map((item) => {
+          const active = tab === item;
+          const count = item === 'Amigos' ? friends.length : 0;
+          return (
+            <Pressable
+              key={item}
+              onPress={() => setTab(item)}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
+              style={({ pressed }) => ({
+                paddingBottom: 10,
+                borderBottomWidth: 2,
+                borderBottomColor: active ? palette.ink : 'transparent',
+                opacity: pressed ? 0.7 : 1,
+              })}
+            >
+              <Text
+                style={{
+                  fontSize: 14,
+                  lineHeight: 19,
+                  fontWeight: active ? '800' : '500',
+                  color: active ? palette.ink : palette.muted,
+                }}
+              >
+                {item === 'Amigos' ? `Amigos (${count})` : item}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
       {loading ? (
         <LoadingState label="Buscando seus amigos." variant="social" />
       ) : failed ? (
@@ -269,64 +381,86 @@ function Friends() {
             </Btn>
           }
         />
-      ) : (
-        <>
-          <Seg>
-            {['Amigos', 'Solicitações', 'Bloqueados'].map((item) => (
-              <SegBtn key={item} on={tab === item} onPress={() => setTab(item)}>
-                {item}
-              </SegBtn>
+      ) : tab === 'Amigos' ? (
+        friends.length ? (
+          <View style={{ borderBottomWidth: 1, borderBottomColor: palette.line }}>
+            {friends.map((friend) => (
+              <Pressable
+                key={friend.user_id}
+                onPress={() =>
+                  nav.go('profile-other', {
+                    userId: friend.user_id,
+                    name: friend.display_name ?? 'Jogador',
+                  })
+                }
+                accessibilityRole="button"
+                style={({ pressed }) => ({
+                  paddingVertical: 12,
+                  borderTopWidth: 1,
+                  borderTopColor: palette.line,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 12,
+                  opacity: pressed ? 0.7 : 1,
+                })}
+              >
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text
+                    numberOfLines={1}
+                    style={{
+                      fontSize: 14.5,
+                      lineHeight: 20,
+                      fontWeight: '800',
+                      color: palette.ink,
+                    }}
+                  >
+                    {friend.display_name ?? 'Jogador'}
+                  </Text>
+                  <Text style={{ fontSize: 12.5, lineHeight: 17, color: palette.muted }}>
+                    Jogador do JOGA
+                  </Text>
+                </View>
+                <View
+                  style={{
+                    paddingHorizontal: 12,
+                    paddingVertical: 6,
+                    borderRadius: 999,
+                    backgroundColor: palette.surface2,
+                  }}
+                >
+                  <Text
+                    style={{ fontSize: 12, lineHeight: 15, fontWeight: '600', color: palette.ink }}
+                  >
+                    Ver perfil
+                  </Text>
+                </View>
+              </Pressable>
             ))}
-          </Seg>
-          <SegContent value={tab}>
-            {tab === 'Amigos' ? (
-              list.length ? (
-                <CardList>
-                  {list.map((friend, index) => (
-                    <ListRow
-                      key={friend.id}
-                      last={index === list.length - 1}
-                      onPress={() =>
-                        nav.go('profile-other', { userId: friend.id, name: friend.name })
-                      }
-                    >
-                      <IdentityBadge
-                        size={34}
-                        identity={identityFromSeed(friend.id)}
-                        palette={palette}
-                      />
-                      <View style={{ flex: 1 }}>
-                        <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
-                          {friend.name}{' '}
-                        </Text>
-                        <Text style={{ fontSize: 13, color: palette.muted }}>{friend.meta}</Text>
-                      </View>
-                      <Text style={{ color: palette.muted }}>›</Text>
-                    </ListRow>
-                  ))}
-                </CardList>
-              ) : (
-                <EmptyState
-                  title="Nenhum amigo ainda"
-                  text="Adicione amigos para convidar para lobbies."
-                />
-              )
-            ) : (
-              <Notice tone="blue" icon="info">
-                {tab === 'Solicitações'
-                  ? 'Nenhuma solicitação pendente.'
-                  : 'Nenhum jogador bloqueado.'}
-              </Notice>
-            )}
-          </SegContent>
-        </>
+          </View>
+        ) : (
+          <EmptyState
+            title="Nenhum amigo ainda"
+            text="Adicione amigos para convidar para lobbies."
+            actions={
+              <Btn tone="primary" icon="plus" go="add-friend">
+                Adicionar amigo
+              </Btn>
+            }
+          />
+        )
+      ) : (
+        <View style={{ paddingVertical: 8, gap: 6 }}>
+          <Text style={{ fontSize: 13.5, lineHeight: 19, color: palette.muted }}>
+            {tab === 'Solicitações' ? 'Nenhuma solicitação pendente.' : 'Nenhum jogador bloqueado.'}
+          </Text>
+          <Text style={{ fontSize: 12, lineHeight: 17, color: palette.muted }}>
+            {tab === 'Solicitações'
+              ? 'Convites para lobby aparecem em Notificações.'
+              : 'Jogadores bloqueados não podem convidar você nem aparecer no seu feed.'}
+          </Text>
+        </View>
       )}
-      <Notice tone="blue" icon="shield">
-        Convidar para lobby só é possível com amizade aceita e sem bloqueio.
-      </Notice>
-      <Btn tone="primary" icon="plus" go="add-friend">
-        Adicionar amigo
-      </Btn>
     </Page>
   );
 }
@@ -372,7 +506,7 @@ function AddFriend() {
 
 function ClanProfile() {
   const nav = useNav();
-  const { palette, dark } = useTheme();
+  const { palette } = useTheme();
   const { clan, clanMembers, clanMessages, loadClan } = useApp();
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
@@ -448,8 +582,30 @@ function ClanProfile() {
       </Page>
     );
   }
+  const lastMessage = clanMessages.length ? clanMessages[clanMessages.length - 1] : null;
+  const roster = clanMembers.slice(0, 4);
   return (
-    <Page title={clan.name}>
+    <Page
+      brandHeader
+      rightNode={
+        <Pressable
+          onPress={() => nav.go('clan-settings')}
+          accessibilityRole="button"
+          accessibilityLabel="Configurações do clã"
+          style={({ pressed }) => ({
+            width: 38,
+            height: 38,
+            borderRadius: 19,
+            backgroundColor: palette.surface2,
+            alignItems: 'center',
+            justifyContent: 'center',
+            opacity: pressed ? 0.75 : 1,
+          })}
+        >
+          <Icon name="gear" size={18} color={palette.ink} />
+        </Pressable>
+      }
+    >
       {failed ? (
         <View style={{ gap: 6 }}>
           <Notice tone="orange" icon="alert">
@@ -458,95 +614,308 @@ function ClanProfile() {
           <TextBtn onPress={() => setRetryTick((value) => value + 1)}>Tentar novamente</TextBtn>
         </View>
       ) : null}
-      <Card tone="ink">
-        <Row between>
-          <Badge tone={clan.join_policy === 'open' ? 'lime' : 'default'}>
-            {joinPolicyLabel(clan.join_policy)}
-          </Badge>
-          <Badge>
-            {clan.members}/{clan.max_members}
-          </Badge>
-        </Row>
-        <Row style={{ marginTop: 12 }}>
+
+      <View
+        style={{
+          backgroundColor: palette.surface2,
+          borderRadius: 24,
+          padding: 20,
+          gap: 18,
+        }}
+      >
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'flex-start',
+            justifyContent: 'space-between',
+            gap: 16,
+          }}
+        >
+          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+            <Kicker>{`Clã · ${joinPolicyLabel(clan.join_policy)}`}</Kicker>
+            <Text
+              maxFontSizeMultiplier={1.15}
+              style={{
+                fontFamily: displayFamily,
+                fontSize: 42,
+                lineHeight: 38,
+                letterSpacing: -0.8,
+                textTransform: 'uppercase',
+                color: palette.ink,
+                marginTop: 4,
+                includeFontPadding: false,
+              }}
+            >
+              {clan.name}
+            </Text>
+            <Text
+              style={{
+                fontSize: 14,
+                lineHeight: 20,
+                fontWeight: '600',
+                color: palette.muted,
+                marginTop: 2,
+              }}
+            >
+              {`${displayClanTag(clan.tag)} · ${clan.members} de ${clan.max_members} membros`}
+            </Text>
+          </View>
           <View
             style={{
               width: 64,
               height: 64,
-              borderRadius: 32,
-              backgroundColor: palette.lime,
-              borderWidth: 1.5,
-              borderColor: palette.lime,
+              borderRadius: 18,
+              backgroundColor: palette.ink,
               alignItems: 'center',
               justifyContent: 'center',
             }}
           >
-            <Icon name="clan" size={26} color={dark ? palette.brandInk : '#F1F3F0'} />
+            <Icon name="clan" size={32} color={palette.onInk} />
           </View>
-          <View style={{ flex: 1 }}>
-            <Txt variant="display" color="onInk" style={{ fontSize: 28 }}>
-              {clan.name}
-            </Txt>
-            <Txt variant="tiny" color="softOnInk">
-              {displayClanTag(clan.tag)} · {clan.members} de {clan.max_members} membros
-            </Txt>
-          </View>
-        </Row>
-        <View style={{ flexDirection: 'row', gap: 6, marginTop: 12, flexWrap: 'wrap' }}>
-          <Badge>TROFÉUS {number(clan.trophies)}</Badge>
         </View>
-      </Card>
-      <Card>
-        <Txt variant="h3">Sobre</Txt>
-        <Txt variant="sub" style={{ marginTop: 5 }}>
-          {clan.description ?? 'Sem descrição.'}
-        </Txt>
-      </Card>
-      <View style={{ flexDirection: 'row', gap: 8 }}>
-        <Card style={{ flex: 1 }} onPress={() => nav.go('clan-chat')}>
-          <Icon name="chat" size={20} color={palette.ink} />
-          <Txt variant="h3" style={{ marginTop: 6 }}>
-            Chat
-          </Txt>
-          <Txt variant="tiny">{clanMessages.length} mensagens</Txt>
-        </Card>
-        <Card style={{ flex: 1 }} onPress={() => nav.go('clan-ranking')}>
-          <Icon name="trophy" size={20} color={palette.ink} />
-          <Txt variant="h3" style={{ marginTop: 6 }}>
-            Troféus
-          </Txt>
-          <Txt variant="tiny">{number(clan.trophies)}</Txt>
-        </Card>
-      </View>
-      <CardList>
-        {[
-          {
-            icon: 'users' as const,
-            title: 'Membros e cargos',
-            sub: `${clanMembers.length} ${clanMembers.length === 1 ? 'membro' : 'membros'}`,
-            go: 'clan-members',
-          },
-          {
-            icon: 'gear' as const,
-            title: 'Configurações do clã',
-            sub: 'Editar nome, descrição e entrada',
-            go: 'clan-settings',
-          },
-        ].map((item, index, all) => (
-          <ListRow key={item.title} last={index === all.length - 1} onPress={() => nav.go(item.go)}>
-            <IconBtn icon={item.icon} label={item.title} plain go={item.go} />
-            <View style={{ flex: 1 }}>
-              <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
-                {item.title}
+
+        {clan.description ? (
+          <Text style={{ fontSize: 13.5, lineHeight: 19, color: palette.muted }}>
+            {clan.description}
+          </Text>
+        ) : null}
+
+        <View
+          style={{
+            borderTopWidth: 1,
+            borderTopColor: palette.line,
+            paddingTop: 14,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 16,
+          }}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            <Text
+              style={{
+                fontFamily: displayFamily,
+                fontSize: 32,
+                lineHeight: 34,
+                color: palette.ink,
+                fontVariant: ['tabular-nums'],
+              }}
+            >
+              {number(clan.trophies)}
+            </Text>
+            <View>
+              <Text
+                style={{
+                  fontSize: 11,
+                  lineHeight: 15,
+                  fontWeight: '800',
+                  letterSpacing: 0.6,
+                  textTransform: 'uppercase',
+                  color: palette.ink,
+                }}
+              >
+                Troféus
               </Text>
-              <Text style={{ fontSize: 13, color: palette.muted }}>{item.sub}</Text>
+              <Text style={{ fontSize: 12, lineHeight: 16, color: palette.muted }}>
+                na temporada
+              </Text>
             </View>
-            <Text style={{ color: palette.muted }}>›</Text>
-          </ListRow>
-        ))}
-      </CardList>
-      <Notice tone="blue" icon="info">
-        O escudo aparece no perfil do clã. O destaque extra é do passe.
-      </Notice>
+          </View>
+          <View style={{ alignItems: 'flex-end' }}>
+            <Text
+              style={{
+                fontSize: 12.5,
+                lineHeight: 17,
+                fontWeight: '800',
+                color: palette.ink,
+                fontVariant: ['tabular-nums'],
+              }}
+            >
+              {`${clan.members}/${clan.max_members} membros`}
+            </Text>
+            <Text style={{ fontSize: 12, lineHeight: 16, color: palette.muted }}>
+              {`Entrada ${joinPolicyLabel(clan.join_policy).toLowerCase()}`}
+            </Text>
+          </View>
+        </View>
+
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+            <Icon name="shield" size={14} color={palette.ink} />
+            <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: '600', color: palette.ink }}>
+              {displayClanTag(clan.tag)}
+            </Text>
+          </View>
+          <Text style={{ fontSize: 12, color: palette.muted }}>·</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+            <Icon name="trophy" size={14} color={palette.ink} />
+            <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: '600', color: palette.ink }}>
+              {`${number(clan.trophies)} troféus`}
+            </Text>
+          </View>
+        </View>
+
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+            paddingTop: 2,
+          }}
+        >
+          <Btn small block={false} tone="primary" go="clan-invite">
+            Convidar para o clã
+          </Btn>
+          <Pressable
+            onPress={() => nav.go('clan-chat')}
+            accessibilityRole="button"
+            style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+          >
+            <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: '700', color: palette.ink }}>
+              Abrir chat →
+            </Text>
+          </Pressable>
+        </View>
+      </View>
+
+      <View style={{ gap: 12 }}>
+        <SectionTitle right={<Muted>{`${clanMembers.length} membros`}</Muted>}>
+          Vestiário
+        </SectionTitle>
+
+        <Pressable
+          onPress={() => nav.go('clan-chat')}
+          accessibilityRole="button"
+          style={({ pressed }) => ({
+            borderTopWidth: 1,
+            borderBottomWidth: 1,
+            borderColor: palette.line,
+            paddingVertical: 12,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+            opacity: pressed ? 0.7 : 1,
+          })}
+        >
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text
+              style={{
+                fontSize: 11,
+                lineHeight: 15,
+                fontWeight: '800',
+                letterSpacing: 1.2,
+                textTransform: 'uppercase',
+                color: palette.muted,
+              }}
+            >
+              Última mensagem
+            </Text>
+            <Text
+              numberOfLines={1}
+              style={{
+                fontSize: 14.5,
+                lineHeight: 20,
+                fontWeight: '500',
+                color: palette.ink,
+                marginTop: 2,
+              }}
+            >
+              {lastMessage
+                ? `${lastMessage.display_name ?? 'Membro'}: "${lastMessage.body}"`
+                : 'Nenhuma mensagem ainda.'}
+            </Text>
+          </View>
+          <Icon name="next" size={18} color={palette.muted} />
+        </Pressable>
+
+        <View style={{ borderBottomWidth: 1, borderBottomColor: palette.line }}>
+          {roster.length ? (
+            roster.map((member) => (
+              <Pressable
+                key={member.user_id}
+                onPress={() =>
+                  nav.go('profile-other', {
+                    userId: member.user_id,
+                    name: memberDisplayName(member),
+                  })
+                }
+                accessibilityRole="button"
+                style={({ pressed }) => ({
+                  paddingVertical: 12,
+                  borderTopWidth: 1,
+                  borderTopColor: palette.line,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 12,
+                  opacity: pressed ? 0.7 : 1,
+                })}
+              >
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text
+                    numberOfLines={1}
+                    style={{
+                      fontSize: 14.5,
+                      lineHeight: 20,
+                      fontWeight: '800',
+                      color: palette.ink,
+                    }}
+                  >
+                    {memberDisplayName(member)}
+                  </Text>
+                  <Text style={{ fontSize: 12.5, lineHeight: 17, color: palette.muted }}>
+                    {`${myRoleLabel(member.role)} · desde ${dateOnly(member.joined_at)}`}
+                  </Text>
+                </View>
+                <Text
+                  style={{ fontSize: 12, lineHeight: 16, fontWeight: '600', color: palette.muted }}
+                >
+                  {member.role === 'owner' ? 'Capitão' : 'Membro'}
+                </Text>
+              </Pressable>
+            ))
+          ) : (
+            <Text
+              style={{ paddingVertical: 12, fontSize: 13, lineHeight: 18, color: palette.muted }}
+            >
+              Nenhum membro carregado.
+            </Text>
+          )}
+        </View>
+
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+            paddingTop: 2,
+          }}
+        >
+          <Pressable
+            onPress={() => nav.go('clan-members')}
+            accessibilityRole="button"
+            style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+          >
+            <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: '700', color: palette.ink }}>
+              {`Ver todos os ${clan.members} membros →`}
+            </Text>
+          </Pressable>
+          <Pressable
+            onPress={() => nav.go('clan-settings')}
+            accessibilityRole="button"
+            style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+          >
+            <Text
+              style={{ fontSize: 12.5, lineHeight: 17, fontWeight: '500', color: palette.muted }}
+            >
+              Sair do clã
+            </Text>
+          </Pressable>
+        </View>
+      </View>
     </Page>
   );
 }
@@ -3178,16 +3547,22 @@ function ClanRanking() {
 
 function Ranking() {
   const { palette } = useTheme();
-  const { session, primaryFormatId, loadRating } = useApp();
+  const { session, primaryFormatId, loadRating, clan } = useApp();
   const token = session?.accessToken ?? null;
   const { formats, busy: catalogBusy, failed: catalogFailed, retry } = useFormatOptions();
   const [selected, setSelected] = useState<string | null>(null);
+  const [tab, setTab] = useState<'Jogadores' | 'Clãs'>('Jogadores');
   const [result, setResult] = useState<{
     key: string;
     status: 'ready' | 'error';
     entries?: { position: number; name: string; division: string; matches: number }[];
     myRating?: MyRating | null;
     ratingError?: boolean;
+  } | null>(null);
+  const [clanResult, setClanResult] = useState<{
+    key: string;
+    status: 'ready' | 'error';
+    data?: ClanRankingData;
   } | null>(null);
   const [retryTick, setRetryTick] = useState(0);
   const requestSeq = useRef(0);
@@ -3248,93 +3623,463 @@ function Ranking() {
       });
   }, [token, formatId, requestKey, loadRating]);
 
+  const clanRequestKey = `${formatId ?? 'none'}|${retryTick}`;
+  const clanStatus: 'idle' | 'loading' | 'ready' | 'error' =
+    tab !== 'Clãs'
+      ? 'idle'
+      : !formatId
+        ? 'idle'
+        : clanResult?.key === clanRequestKey
+          ? clanResult.status
+          : 'loading';
+  useEffect(() => {
+    if (tab !== 'Clãs' || !token || !formatId) {
+      return;
+    }
+    const run = ++requestSeq.current;
+    api.clans
+      .ranking(token, formatId, 20)
+      .then((response) => {
+        if (run !== requestSeq.current) {
+          return;
+        }
+        setClanResult({ key: clanRequestKey, status: 'ready', data: response });
+      })
+      .catch(() => {
+        if (run !== requestSeq.current) {
+          return;
+        }
+        setClanResult({ key: clanRequestKey, status: 'error' });
+      });
+  }, [tab, token, formatId, clanRequestKey]);
+
   const hasMatches = (myRating?.matches_played ?? 0) > 0;
   const formatName = formats.find((format) => format.id === formatId)?.name ?? 'Formato';
+  const clanEntries = clanResult?.key === clanRequestKey ? (clanResult.data?.entries ?? []) : [];
+  const myClanEntry = clan ? clanEntries.find((item) => item.clan_id === clan.id) : undefined;
+  const art = useEditorialArt('ranking');
+  const seasonCode = `T${Math.floor(new Date().getMonth() / 3) + 1}`;
 
   return (
-    <Page title="Ranking">
-      <Field label="Esporte e formato">
-        <FormatPicker
-          formats={formats}
-          busy={catalogBusy}
-          failed={catalogFailed}
-          retry={() => void retry()}
-          value={formatId}
-          onChange={setSelected}
-        />
-      </Field>
-      {status === 'loading' ? <LoadingState label="Carregando ranking." variant="cards" /> : null}
-      {status === 'error' ? (
+    <Page brandHeader rightNode={<Muted>{formatName}</Muted>}>
+      <View style={{ marginTop: -2 }}>
+        <View style={{ minHeight: 148, justifyContent: 'center' }}>
+          <View style={{ width: '68%', zIndex: 2, gap: 6 }}>
+            <Kicker tone="muted">{`Temporada ${seasonCode} · ELO`}</Kicker>
+            <Text
+              style={{
+                fontFamily: displayFamily,
+                fontSize: 48,
+                lineHeight: 44,
+                letterSpacing: -1,
+                textTransform: 'uppercase',
+                color: palette.ink,
+                includeFontPadding: false,
+              }}
+            >
+              RANKING
+            </Text>
+            <Text style={{ fontSize: 13, lineHeight: 18, color: palette.muted }}>
+              Classificação oficial por ELO e sequência de vitórias.
+            </Text>
+          </View>
+          <Image
+            source={art}
+            resizeMode="contain"
+            style={{ position: 'absolute', right: -22, top: 0, width: 132, height: 150, zIndex: 1 }}
+          />
+        </View>
+
+        <View style={{ flexDirection: 'row', gap: 12, paddingTop: 4 }}>
+          <View
+            style={{
+              flex: 1,
+              borderRadius: 16,
+              backgroundColor: palette.surface2,
+              padding: 14,
+              gap: 2,
+            }}
+          >
+            <Text
+              style={{
+                fontSize: 11,
+                lineHeight: 15,
+                fontWeight: '800',
+                letterSpacing: 1,
+                textTransform: 'uppercase',
+                color: palette.muted,
+              }}
+            >
+              Você
+            </Text>
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'baseline',
+                justifyContent: 'space-between',
+                gap: 6,
+              }}
+            >
+              <Text
+                style={{
+                  fontFamily: displayFamily,
+                  fontSize: 32,
+                  lineHeight: 34,
+                  color: palette.ink,
+                  fontVariant: ['tabular-nums'],
+                }}
+              >
+                {myRating?.position ? `#${myRating.position}` : '—'}
+              </Text>
+              <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: '800', color: palette.ink }}>
+                {`${myRating?.matches_played ?? 0} partidas`}
+              </Text>
+            </View>
+            <Text numberOfLines={1} style={{ fontSize: 12, lineHeight: 16, color: palette.muted }}>
+              {ratingError
+                ? 'Posição indisponível'
+                : hasMatches
+                  ? `${myRating?.provisional ? 'Provisório' : divisionLabel(myRating?.division ?? '')}`
+                  : 'Sem partidas neste formato'}
+            </Text>
+          </View>
+
+          <View
+            style={{
+              flex: 1,
+              borderRadius: 16,
+              backgroundColor: palette.surface2,
+              padding: 14,
+              gap: 2,
+            }}
+          >
+            <Text
+              style={{
+                fontSize: 11,
+                lineHeight: 15,
+                fontWeight: '800',
+                letterSpacing: 1,
+                textTransform: 'uppercase',
+                color: palette.muted,
+              }}
+            >
+              Seu clã
+            </Text>
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'baseline',
+                justifyContent: 'space-between',
+                gap: 6,
+              }}
+            >
+              <Text
+                numberOfLines={1}
+                style={{
+                  fontFamily: displayFamily,
+                  fontSize: 32,
+                  lineHeight: 34,
+                  color: palette.ink,
+                  fontVariant: ['tabular-nums'],
+                }}
+              >
+                {myClanEntry ? `#${myClanEntry.position}` : '—'}
+              </Text>
+              <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: '800', color: palette.ink }}>
+                {clan ? `${number(clan.trophies)} troféus` : 'Sem clã'}
+              </Text>
+            </View>
+            <Text numberOfLines={1} style={{ fontSize: 12, lineHeight: 16, color: palette.muted }}>
+              {clan?.name ?? 'Entre em um clã para competir'}
+            </Text>
+          </View>
+        </View>
+      </View>
+
+      {formats.length > 1 ? (
+        <ChipRow>
+          {formats.map((format) => (
+            <Chip
+              key={format.id}
+              on={format.id === formatId}
+              onPress={() => setSelected(format.id)}
+              accessibilityLabel={`Ranking de ${format.name}`}
+            >
+              {format.name}
+            </Chip>
+          ))}
+        </ChipRow>
+      ) : catalogBusy ? (
+        <Text style={{ fontSize: 12, lineHeight: 16, color: palette.muted }}>
+          Carregando formatos…
+        </Text>
+      ) : catalogFailed ? (
+        <TextBtn onPress={() => void retry()}>Tentar carregar formatos</TextBtn>
+      ) : null}
+
+      <View
+        style={{
+          flexDirection: 'row',
+          gap: 24,
+          borderBottomWidth: 1,
+          borderBottomColor: palette.line,
+        }}
+      >
+        {(['Jogadores', 'Clãs'] as const).map((item) => {
+          const active = tab === item;
+          return (
+            <Pressable
+              key={item}
+              onPress={() => setTab(item)}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
+              style={({ pressed }) => ({
+                paddingBottom: 10,
+                borderBottomWidth: 2,
+                borderBottomColor: active ? palette.ink : 'transparent',
+                opacity: pressed ? 0.7 : 1,
+              })}
+            >
+              <Text
+                style={{
+                  fontSize: 14,
+                  lineHeight: 19,
+                  fontWeight: active ? '800' : '500',
+                  color: active ? palette.ink : palette.muted,
+                }}
+              >
+                {item}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      {tab === 'Jogadores' ? (
+        status === 'loading' ? (
+          <LoadingState label="Carregando ranking." variant="cards" />
+        ) : status === 'error' ? (
+          <StateScreen
+            icon="wifi-off"
+            title="Ranking indisponível"
+            text="Não foi possível buscar o ranking deste formato."
+            actions={
+              <Btn tone="primary" onPress={() => setRetryTick((value) => value + 1)}>
+                Tentar novamente
+              </Btn>
+            }
+          />
+        ) : entries.length === 0 ? (
+          <EmptyState
+            title="Ranking vazio"
+            text="Jogadores aparecem aqui depois das primeiras partidas ranqueadas neste formato."
+          />
+        ) : (
+          <View style={{ borderBottomWidth: 1, borderBottomColor: palette.line }}>
+            {entries.map((item) => {
+              const mine = myRating?.position === item.position;
+              return (
+                <View
+                  key={item.position}
+                  style={{
+                    paddingVertical: 12,
+                    paddingHorizontal: mine ? 12 : 0,
+                    marginHorizontal: mine ? -12 : 0,
+                    borderTopWidth: 1,
+                    borderTopColor: palette.line,
+                    borderLeftWidth: mine ? 4 : 0,
+                    borderLeftColor: mine ? palette.ink : 'transparent',
+                    backgroundColor: mine ? palette.surface2 : 'transparent',
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 12,
+                  }}
+                >
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 12,
+                      flex: 1,
+                      minWidth: 0,
+                    }}
+                  >
+                    <Text
+                      style={{
+                        width: 34,
+                        fontFamily: displayFamily,
+                        fontSize: 20,
+                        lineHeight: 22,
+                        color: mine ? palette.ink : palette.muted,
+                        fontVariant: ['tabular-nums'],
+                      }}
+                    >
+                      {`#${String(item.position).padStart(2, '0')}`}
+                    </Text>
+                    <View
+                      style={{
+                        width: 34,
+                        height: 34,
+                        borderRadius: 17,
+                        backgroundColor: mine ? palette.ink : palette.surface2,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      <Icon name="user" size={16} color={mine ? palette.onInk : palette.ink} />
+                    </View>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text
+                        numberOfLines={1}
+                        style={{
+                          fontSize: 14.5,
+                          lineHeight: 20,
+                          fontWeight: '800',
+                          color: palette.ink,
+                        }}
+                      >
+                        {mine ? `${item.name} (Você)` : item.name}
+                      </Text>
+                      <Text
+                        style={{
+                          fontSize: 12.5,
+                          lineHeight: 17,
+                          color: palette.muted,
+                          fontVariant: ['tabular-nums'],
+                        }}
+                      >
+                        {`${item.division} · ${item.matches} partidas`}
+                      </Text>
+                    </View>
+                  </View>
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      lineHeight: 16,
+                      fontWeight: '700',
+                      color: palette.muted,
+                      fontVariant: ['tabular-nums'],
+                    }}
+                  >
+                    {`${item.matches} jogos`}
+                  </Text>
+                </View>
+              );
+            })}
+          </View>
+        )
+      ) : clanStatus === 'loading' ? (
+        <LoadingState label="Carregando ranking de clãs." variant="cards" />
+      ) : clanStatus === 'error' ? (
         <StateScreen
           icon="wifi-off"
-          title="Ranking indisponível"
-          text="Não foi possível buscar o ranking deste formato."
+          title="Ranking de clãs indisponível"
+          text="Não foi possível buscar o ranking de clãs deste formato."
           actions={
             <Btn tone="primary" onPress={() => setRetryTick((value) => value + 1)}>
               Tentar novamente
             </Btn>
           }
         />
-      ) : null}
-      {status === 'ready' ? (
-        <>
-          <Card tone="blue">
-            <Row between>
-              <Badge tone="blue">SUA POSIÇÃO</Badge>
-              <Badge>{myRating?.position ? `#${myRating.position}` : '—'}</Badge>
-            </Row>
-            <Txt variant="h2" style={{ marginTop: 8 }}>
-              {ratingError
-                ? 'Posição indisponível'
-                : hasMatches
-                  ? myRating?.provisional
-                    ? 'Provisório'
-                    : myRating
-                      ? divisionLabel(myRating.division)
-                      : '—'
-                  : 'Sem partidas neste formato'}
-            </Txt>
-            <Txt variant="tiny">
-              {ratingError
-                ? 'Não foi possível carregar sua posição neste formato.'
-                : hasMatches
-                  ? `${myRating?.matches_played ?? 0} partidas · ${formatName}`
-                  : `Jogue uma partida ranqueada de ${formatName} para entrar no ranking.`}
-            </Txt>
-            {ratingError ? (
-              <TextBtn onPress={() => setRetryTick((value) => value + 1)}>
-                Tentar carregar minha posição
-              </TextBtn>
-            ) : null}
-          </Card>
-          {entries.length === 0 ? (
-            <EmptyState
-              title="Ranking vazio"
-              text="Jogadores aparecem aqui depois das primeiras partidas ranqueadas neste formato."
-            />
-          ) : (
-            <CardList>
-              {entries.map((item, index) => (
-                <ListRow key={item.position} last={index === entries.length - 1}>
-                  <Text style={{ width: 28, fontWeight: '900', color: palette.ink }}>
-                    #{item.position}
+      ) : clanEntries.length === 0 ? (
+        <EmptyState
+          title="Nenhum clã ranqueado"
+          text="Clãs aparecem aqui quando tiverem partidas neste formato."
+          actions={
+            <Btn tone="primary" go="clan-ranking">
+              Abrir ranking de clãs
+            </Btn>
+          }
+        />
+      ) : (
+        <View style={{ borderBottomWidth: 1, borderBottomColor: palette.line }}>
+          {clanEntries.map((item) => {
+            const mine = clan?.id === item.clan_id;
+            return (
+              <View
+                key={`${item.position}-${item.clan_id}`}
+                style={{
+                  paddingVertical: 12,
+                  paddingHorizontal: mine ? 12 : 0,
+                  marginHorizontal: mine ? -12 : 0,
+                  borderTopWidth: 1,
+                  borderTopColor: palette.line,
+                  borderLeftWidth: mine ? 4 : 0,
+                  borderLeftColor: mine ? palette.ink : 'transparent',
+                  backgroundColor: mine ? palette.surface2 : 'transparent',
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 12,
+                }}
+              >
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 12,
+                    flex: 1,
+                    minWidth: 0,
+                  }}
+                >
+                  <Text
+                    style={{
+                      width: 34,
+                      fontFamily: displayFamily,
+                      fontSize: 20,
+                      lineHeight: 22,
+                      color: mine ? palette.ink : palette.muted,
+                      fontVariant: ['tabular-nums'],
+                    }}
+                  >
+                    {`#${String(item.position).padStart(2, '0')}`}
                   </Text>
-                  <View style={{ flex: 1 }}>
-                    <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
-                      {item.name}
-                    </Text>
-                    <Text style={{ fontSize: 13, color: palette.muted }}>{item.division}</Text>
+                  <View
+                    style={{
+                      width: 34,
+                      height: 34,
+                      borderRadius: 10,
+                      backgroundColor: mine ? palette.ink : palette.surface2,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <Icon name="shield" size={16} color={mine ? palette.onInk : palette.ink} />
                   </View>
-                  <Txt variant="tiny">{item.matches} partidas</Txt>
-                </ListRow>
-              ))}
-            </CardList>
-          )}
-        </>
-      ) : null}
-      <Notice tone="blue" icon="info">
-        As 5 primeiras ranqueadas aparecem como “Provisório”.
-      </Notice>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text
+                      numberOfLines={1}
+                      style={{
+                        fontSize: 14.5,
+                        lineHeight: 20,
+                        fontWeight: '800',
+                        color: palette.ink,
+                      }}
+                    >
+                      {mine ? `${item.name} (Seu clã)` : item.name}
+                    </Text>
+                    <Text style={{ fontSize: 12.5, lineHeight: 17, color: palette.muted }}>
+                      {displayClanTag(item.tag)}
+                    </Text>
+                  </View>
+                </View>
+                <Text
+                  style={{
+                    fontSize: 13,
+                    lineHeight: 17,
+                    fontWeight: '800',
+                    color: palette.ink,
+                    fontVariant: ['tabular-nums'],
+                  }}
+                >
+                  {`${number(item.trophies)} troféus`}
+                </Text>
+              </View>
+            );
+          })}
+        </View>
+      )}
     </Page>
   );
 }
@@ -4938,7 +5683,7 @@ function ClanFull() {
 export const socialScreens: ScreenDef[] = [
   { id: 'friends', tab: 'social', render: () => <Friends /> },
   { id: 'add-friend', tab: 'social', render: () => <AddFriend /> },
-  { id: 'clan', tab: 'social', render: () => <ClanProfile /> },
+  { id: 'clan', tab: 'social', immersive: true, render: () => <ClanProfile /> },
   { id: 'clan-discovery', tab: 'social', render: () => <ClanDiscovery /> },
   { id: 'clan-create', tab: 'social', render: () => <ClanCreate /> },
   { id: 'clan-join', tab: 'social', render: () => <ClanJoin /> },
@@ -4946,7 +5691,7 @@ export const socialScreens: ScreenDef[] = [
   { id: 'clan-settings', tab: 'social', render: () => <ClanSettings /> },
   { id: 'clan-chat', tab: 'social', render: () => <ClanChat /> },
   { id: 'clan-ranking', tab: 'social', render: () => <ClanRanking /> },
-  { id: 'ranking', tab: 'social', render: () => <Ranking /> },
+  { id: 'ranking', tab: 'social', immersive: true, render: () => <Ranking /> },
   { id: 'notifications', tab: 'social', render: () => <Notifications /> },
   { id: 'report-profile', tab: 'social', render: () => <ReportProfile /> },
   { id: 'report-message', tab: 'social', render: () => <ReportMessage /> },

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import * as SecureStore from 'expo-secure-store';
-import { View } from 'react-native';
+import { View, Pressable } from 'react-native';
 
 import { api, ApiError, newIdempotencyKey } from '../api/client';
 import type { PassSubscription, Purchase, TermsVersion, TicketLot } from '../api/types';
@@ -28,6 +28,7 @@ import {
   Txt,
 } from '../ui/kit';
 import { cents, dateOnly } from '../ui/datetime';
+import { ScreenHero, SectionTitle } from '../ui/editorial';
 import { Icon } from '../ui/icons';
 import {
   BAND_LABELS,
@@ -56,16 +57,6 @@ function PurchaseDisabledState() {
       />
     </Page>
   );
-}
-
-function SourceBadge({ source }: { source: string }) {
-  if (source === 'consumption' || source === 'match') return null;
-  if (source === 'purchase') return <Badge>COMPRA</Badge>;
-  if (source === 'refund') return <Badge tone="blue">DEVOLUÇÃO</Badge>;
-  if (source === 'free' || source === 'free_level') return <Badge tone="lime">GRÁTIS</Badge>;
-  if (source === 'admin') return <Badge tone="blue">CORTESIA</Badge>;
-  if (source === 'pass') return <Badge tone="blue">PASSE</Badge>;
-  return <Badge>{source.toUpperCase()}</Badge>;
 }
 
 function lotSourceLabel(source: string): string {
@@ -125,7 +116,7 @@ function LotList({ lots }: { lots: TicketLot[] }) {
 function Wallet() {
   const { palette } = useTheme();
   const nav = useNav();
-  const { wallet, loadWallet } = useApp();
+  const { wallet, loadWallet, pass } = useApp();
   const [loading, setLoading] = useState(true);
   const [failure, setFailure] = useState<'unavailable' | 'network' | null>(null);
   const load = () => {
@@ -165,26 +156,6 @@ function Wallet() {
   const retry = () => {
     void load();
   };
-  const entries =
-    wallet?.entries.map((entry) => ({
-      amount: entry.amount,
-      label:
-        entry.source === 'purchase'
-          ? 'Compra de pacote'
-          : entry.source === 'refund'
-            ? 'Devolução'
-            : entry.source === 'pass'
-              ? 'Franquia do passe'
-              : entry.source === 'free' || entry.source === 'free_level'
-                ? 'Ingresso grátis'
-                : entry.source === 'admin'
-                  ? 'Cortesia'
-                  : entry.source === 'consumption' || entry.source === 'match'
-                    ? 'Uso em partida'
-                    : 'Movimentação de ingressos',
-      date: dateOnly(entry.created_at),
-      source: entry.source,
-    })) ?? [];
   const lots = [...(wallet?.lots ?? [])]
     .filter((lot) => lot.remaining > 0)
     .sort((left, right) => {
@@ -233,99 +204,129 @@ function Wallet() {
     );
   }
   return (
-    <Page title="Ingressos">
-      <Card tone="ink">
-        <Row between>
-          <Badge tone="lime">INGRESSOS</Badge>
-          <Badge>NÃO TRANSFERÍVEL</Badge>
-        </Row>
-        <Txt variant="display" color="onInk" style={{ fontSize: 54, marginTop: 12 }}>
-          {wallet ? wallet.balance : '—'}
-        </Txt>
-        <Txt variant="tiny" color="softOnInk">
-          ingressos disponíveis
-        </Txt>
-        <View style={{ flexDirection: 'row', gap: 6, marginTop: 12 }}>
-          <Badge>PASSE {sums.pass}</Badge>
-          <Badge>COMPRADOS {sums.bought}</Badge>
-          <Badge>GRÁTIS {sums.free}</Badge>
+    <Page
+      brandHeader
+      footer={
+        <Btn onPress={() => nav.go(pass ? 'pass-manage' : 'pass')}>
+          {pass ? 'Gerenciar Passe da Temporada' : 'Assinar Passe da Temporada'}
+        </Btn>
+      }
+    >
+      <ScreenHero
+        art="wallet"
+        artWidth={200}
+        artHeight={175}
+        artRight={-20}
+        titleWidth="52%"
+        title={`${wallet ? wallet.balance : '—'} INGRESSOS`}
+        titleSize={40}
+        kicker="Carteira · saldo disponível"
+        subtitle="Prontos para as próximas partidas"
+        actions={
+          <Btn small block={false} tone="primary" go="pass">
+            Ver passe
+          </Btn>
+        }
+      />
+
+      <Card padding={16}>
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+          }}
+        >
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text
+              style={{
+                fontSize: 11,
+                lineHeight: 15,
+                fontWeight: '800',
+                letterSpacing: 0.4,
+                textTransform: 'uppercase',
+                color: palette.limeDeep,
+              }}
+            >
+              {`Passe Temporada ${pass?.plan_code ? pass.plan_code.slice(-2) : '04'}`}
+            </Text>
+            <Text style={{ fontSize: 14.5, lineHeight: 20, fontWeight: '800', color: palette.ink }}>
+              {pass ? `Status: ${pass.status}` : 'Status: Plano Grátis'}
+            </Text>
+            <Text style={{ fontSize: 12.5, lineHeight: 17, color: palette.muted }}>
+              {pass
+                ? `${pass.tickets_per_month} ingressos por mês · ${pass.deliveries.length} entregas`
+                : 'Assine para liberar a faixa completa e bônus'}
+            </Text>
+          </View>
+          <Pressable
+            onPress={() => nav.go('pass')}
+            accessibilityRole="button"
+            style={({ pressed }) => ({
+              paddingHorizontal: 12,
+              paddingVertical: 8,
+              borderRadius: 999,
+              backgroundColor: palette.ink,
+              opacity: pressed ? 0.85 : 1,
+            })}
+          >
+            <Text style={{ fontSize: 12, lineHeight: 15, fontWeight: '800', color: palette.onInk }}>
+              Ver planos
+            </Text>
+          </Pressable>
         </View>
       </Card>
-      <Btn tone="ghost" go="wallet-breakdown">
-        Ver detalhes
-      </Btn>
-      <Row between>
-        <Txt variant="h3">Lotes ativos</Txt>
-        <Txt variant="tiny">{lots.length} lotes</Txt>
-      </Row>
-      <LotList lots={lots} />
-      <Notice tone="blue" icon="info">
-        Consumo: passe → nível → comprado. Cada lote mantém a própria validade.
-      </Notice>
-      <CardList>
+
+      <View style={{ gap: 10 }}>
+        <SectionTitle
+          right={
+            <Text
+              style={{ fontSize: 12, lineHeight: 16, color: palette.muted }}
+            >{`${lots.length} lotes`}</Text>
+          }
+        >
+          Seus lotes
+        </SectionTitle>
+        <LotList lots={lots} />
+      </View>
+
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 8,
+        }}
+      >
         {[
-          {
-            icon: 'cal' as const,
-            title: 'Custo da partida',
-            sub: 'Tabela por formato e faixa de horário',
-            go: 'match-cost',
-          },
-          {
-            icon: 'trophy' as const,
-            title: 'Passe JOGA',
-            sub: 'Franquia mensal, benefícios e gestão',
-            go: 'pass',
-          },
-          {
-            icon: 'cal' as const,
-            title: 'Histórico de reservas',
-            sub: 'Reservas e devoluções em ingressos',
-            go: 'booking-history',
-          },
-        ].map((item, index, all) => (
-          <ListRow key={item.title} last={index === all.length - 1} onPress={() => nav.go(item.go)}>
-            <View style={{ flex: 1 }}>
-              <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
-                {item.title}
-              </Text>
-              <Text style={{ fontSize: 13, color: palette.muted }}>{item.sub}</Text>
-            </View>
-            <Text style={{ color: palette.muted }}>›</Text>
-          </ListRow>
+          { label: 'Extrato', go: 'wallet-breakdown' },
+          { label: 'Histórico de reservas', go: 'booking-history' },
+          { label: 'Custo por formato', go: 'match-cost' },
+        ].map((item) => (
+          <Pressable
+            key={item.label}
+            onPress={() => nav.go(item.go)}
+            accessibilityRole="button"
+            style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+          >
+            <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: '600', color: palette.muted }}>
+              {item.label}
+            </Text>
+          </Pressable>
         ))}
-      </CardList>
-      <Row between>
-        <Txt variant="h3">Extrato</Txt>
-        <Txt variant="tiny">últimos 30 dias</Txt>
-      </Row>
-      {entries.length ? (
-        <CardList>
-          {entries.map((entry, index) => (
-            <ListRow key={`${entry.label}-${index}`} last={index === entries.length - 1}>
-              <View style={{ flex: 1 }}>
-                <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
-                  {entry.label}
-                </Text>
-                <Text style={{ fontSize: 13, color: palette.muted }}>{entry.date}</Text>
-              </View>
-              <View style={{ alignItems: 'flex-end', gap: 2 }}>
-                <Txt variant="num" style={{ fontSize: 18 }}>
-                  {entry.amount > 0 ? `+${entry.amount}` : `−${Math.abs(entry.amount)}`}
-                </Txt>
-                <SourceBadge source={entry.source} />
-              </View>
-            </ListRow>
-          ))}
-        </CardList>
-      ) : (
-        <EmptyState
-          title="Nenhuma movimentação"
-          text="Compras, uso em partidas e devoluções aparecem aqui."
-        />
-      )}
-      <Notice tone="blue" icon="info">
-        Ingresso comprado nunca expira. Franquia do passe e ingressos grátis têm validade própria.
-      </Notice>
+      </View>
+
+      <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+        <Badge>PASSE {sums.pass}</Badge>
+        <Badge>COMPRADOS {sums.bought}</Badge>
+        <Badge>GRÁTIS {sums.free}</Badge>
+      </View>
+
+      <Text style={{ fontSize: 12, lineHeight: 17, color: palette.muted }}>
+        Consumo: passe → nível → comprado. Ingresso comprado nunca expira; franquia do passe e
+        ingressos grátis têm validade própria.
+      </Text>
     </Page>
   );
 }
@@ -1648,7 +1649,7 @@ function RefundTickets() {
 }
 
 export const walletScreens: ScreenDef[] = [
-  { id: 'wallet', tab: 'perfil', render: () => <Wallet /> },
+  { id: 'wallet', tab: 'perfil', immersive: true, render: () => <Wallet /> },
   { id: 'wallet-breakdown', tab: 'perfil', render: () => <WalletBreakdown /> },
   { id: 'match-cost', tab: 'jogar', render: () => <MatchCost /> },
   { id: 'store', tab: 'perfil', render: () => <Store /> },

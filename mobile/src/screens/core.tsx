@@ -4,6 +4,7 @@ import {
   AppState,
   BackHandler,
   FlatList,
+  Pressable,
   ScrollView,
   View,
   useWindowDimensions,
@@ -36,7 +37,6 @@ import {
   CardList,
   Chip,
   ChipRow,
-  Divider,
   EmptyState,
   Field,
   IconBtn,
@@ -62,14 +62,13 @@ import {
   TimerCard,
   Txt,
 } from '../ui/kit';
+import { Kicker, ScreenHero, SectionTitle } from '../ui/editorial';
+import { displayFamily } from '../ui/theme';
 import {
   countdown,
   dateOnly,
   divisionLabel,
   formatSeasonCountdown,
-  greetingForHour,
-  levelLabel,
-  longDate,
   number,
   shortDate,
   timeOnly,
@@ -78,6 +77,7 @@ import {
 import { Text } from '../ui/text';
 import type { ScreenDef } from './types';
 import { QueueScreen, QueueSearch } from './queue';
+import { Icon } from '../ui/icons';
 
 const TICKET_PURCHASE_DISABLED_TEXT =
   'A compra de ingressos está desativada nesta versão do JOGA. Seus ingressos atuais continuam válidos e podem ser usados normalmente nas reservas.';
@@ -135,10 +135,8 @@ function errorDetail(error: unknown): string {
 
 function Home() {
   const nav = useNav();
-  const { palette, dark } = useTheme();
+  const { palette } = useTheme();
   const {
-    profile,
-    onboarding,
     wallet,
     progress,
     track,
@@ -147,11 +145,11 @@ function Home() {
     hydrated,
     session,
     unreadNotifications,
+    queue,
+    catalog,
   } = useApp();
   const [now, setNow] = useState(() => Date.now());
   useActiveInterval(() => setNow(Date.now()), 60_000);
-  const name = profile?.display_name ?? onboarding.displayName ?? 'Jogador';
-  const greeting = greetingForHour(new Date(now).getHours());
   const nextMatch = matches.find(
     (match) => !['CANCELLED', 'EXPIRED', 'FINALIZED', 'VOIDED'].includes(match.state),
   );
@@ -160,7 +158,6 @@ function Home() {
   const tier = progress?.tier ?? 'Bronze';
   const xp = progress?.xp_total ?? 0;
   const maxLevelXp = track?.levels[track.levels.length - 1]?.xp_required ?? 4500;
-  const remainingToMax = Math.max(0, maxLevelXp - xp);
   const percent = Math.min(100, Math.round((xp / Math.max(1, maxLevelXp)) * 100));
   const daysLeft = progress
     ? Math.max(0, Math.ceil((new Date(progress.season.ends_at).getTime() - now) / 86_400_000))
@@ -174,223 +171,354 @@ function Home() {
         : mission?.code === 'on_time_checkin'
           ? 'Check-in até o horário de início'
           : 'Missão da semana';
+  const queueEntry = queue[0];
+  const formatLabelFor = (formatId?: string) => {
+    if (!formatId) {
+      return null;
+    }
+    for (const sport of catalog) {
+      const format = sport.formats.find((item) => item.id === formatId);
+      if (format) {
+        return format.name;
+      }
+    }
+    return null;
+  };
+  const stateLabel = nextMatch
+    ? nextMatch.state === 'PENDING_CONFIRMATION'
+      ? 'Confirmar presença'
+      : nextMatch.state === 'RESULT_PENDING' || nextMatch.state === 'DISPUTED'
+        ? 'Resultado pendente'
+        : 'Aguardando presença'
+    : 'Sem partida agendada';
+  const confirmedCount =
+    nextMatch?.participants?.filter((item) => item.confirmed_at || item.checked_in_at).length ?? 0;
+  const totalCount = nextMatch?.participants?.length ?? 0;
+  const queueMinutes = queueEntry
+    ? Math.max(0, Math.floor((now - new Date(queueEntry.created_at).getTime()) / 60_000))
+    : 0;
+  const bellNode = (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+      <Pressable
+        onPress={() => nav.go('wallet')}
+        accessibilityRole="button"
+        accessibilityLabel="Ingressos e carteira"
+        style={({ pressed }) => ({
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 6,
+          paddingHorizontal: 12,
+          paddingVertical: 8,
+          borderRadius: 999,
+          backgroundColor: palette.surface2,
+          opacity: pressed ? 0.85 : 1,
+        })}
+      >
+        <Icon name="wallet" size={14} color={palette.limeDeep} />
+        <Text style={{ fontSize: 12, lineHeight: 14, fontWeight: '800', color: palette.ink }}>
+          {wallet ? `${wallet.balance} ingressos` : 'Carteira'}
+        </Text>
+      </Pressable>
+      <View>
+        <IconBtn icon="bell" label="Notificações" go="notifications" />
+        {unreadNotifications > 0 ? (
+          <View
+            pointerEvents="none"
+            style={{
+              position: 'absolute',
+              top: 1,
+              right: 1,
+              width: 8,
+              height: 8,
+              borderRadius: 4,
+              backgroundColor: palette.lime,
+            }}
+          />
+        ) : null}
+      </View>
+    </View>
+  );
   if (session && !hydrated) {
     return (
-      <Page title={`${greeting}, ${name}`} right="bell" rightGo="notifications">
+      <Page brandHeader rightNode={bellNode}>
         <LoadingState label="Buscando sua próxima partida." variant="home" />
       </Page>
     );
   }
-  const bellNode = (
-    <View>
-      <IconBtn icon="bell" label="Notificações" go="notifications" />
-      {unreadNotifications > 0 ? (
-        <View
-          pointerEvents="none"
-          style={{
-            position: 'absolute',
-            top: -3,
-            right: -3,
-            minWidth: 18,
-            height: 18,
-            borderRadius: 9,
-            paddingHorizontal: 4,
-            backgroundColor: palette.lime,
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-        >
-          <Text
-            style={{
-              color: dark ? palette.brandInk : '#F1F3F0',
-              fontSize: 10,
-              fontWeight: '900',
-            }}
-          >
-            {unreadNotifications > 9 ? '9+' : unreadNotifications}
-          </Text>
-        </View>
-      ) : null}
-    </View>
-  );
   return (
-    <Page title={`${greeting}, ${name}`} rightNode={bellNode}>
-      <Row between style={{ marginTop: -4 }}>
-        <Txt variant="tiny">{longDate()}</Txt>
-      </Row>
-      {nextMatch ? (
-        <Card tone="ink" padding={18}>
-          <Row between>
-            <Badge tone="lime">PRÓXIMA PARTIDA</Badge>
-            <Badge>CONFIRMADA</Badge>
-          </Row>
-          <Text
-            style={{
-              fontSize: 32,
-              lineHeight: 31,
-              fontWeight: '900',
-              letterSpacing: -1,
-              textTransform: 'uppercase',
-              color: palette.onInk,
-              marginTop: 14,
-              marginBottom: 4,
-            }}
-          >
-            {start ? `${shortDate(start)}\n${timeOnly(start)}` : ''}
-          </Text>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
-            <Text style={{ color: palette.softOnInk }}>◉</Text>
-            <Text style={{ color: palette.softOnInk, fontSize: 13 }}>Futebol 5x5</Text>
+    <Page brandHeader rightNode={bellNode}>
+      <ScreenHero
+        art="home"
+        artWidth={225}
+        artHeight={238}
+        title={nextMatch ? 'PRÓXIMA\nPARTIDA' : 'BUSCAR\nPARTIDA'}
+        titleSize={52}
+        kickerTone={queueEntry ? 'brand' : 'muted'}
+        kicker={
+          queueEntry
+            ? `Fila ativa · ${formatLabelFor(queueEntry.format_id) ?? 'Partida'} · ${queueMinutes} min`
+            : start
+              ? `Agenda · ${shortDate(start)} ${timeOnly(start)}`
+              : 'Agenda · livre'
+        }
+        actions={
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 2 }}>
+            <Btn
+              small
+              block={false}
+              onPress={() => {
+                if (!nextMatch) {
+                  nav.go('queue', { mode: 'casual' });
+                  return;
+                }
+                if (nextMatch.state === 'PENDING_CONFIRMATION') {
+                  nav.go('lobby-t1', { matchId: nextMatch.id });
+                  return;
+                }
+                nav.go('checkin-pre', { matchId: nextMatch.id });
+              }}
+            >
+              {nextMatch ? 'Confirmar' : 'Buscar partida'}
+            </Btn>
+            {nextMatch ? (
+              <Btn
+                small
+                block={false}
+                tone="ghost"
+                onPress={() => nav.go('lobby-detail', { matchId: nextMatch.id })}
+              >
+                Detalhes
+              </Btn>
+            ) : null}
           </View>
+        }
+      />
+
+      {nextMatch ? (
+        <View style={{ gap: 12 }}>
+          <SectionTitle right={<Badge tone="lime">{stateLabel}</Badge>}>
+            Sua próxima partida
+          </SectionTitle>
+          <Card padding={16} onPress={() => nav.go('lobby-detail', { matchId: nextMatch.id })}>
+            <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12 }}>
+              <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                <Text
+                  style={{
+                    fontSize: 11,
+                    lineHeight: 15,
+                    fontWeight: '800',
+                    letterSpacing: 0.4,
+                    textTransform: 'uppercase',
+                    color: palette.limeDeep,
+                  }}
+                >
+                  {queueEntry ? (formatLabelFor(queueEntry.format_id) ?? 'Partida') : 'Partida'}
+                </Text>
+                <Text
+                  numberOfLines={1}
+                  style={{ fontSize: 15, lineHeight: 21, fontWeight: '800', color: palette.ink }}
+                >
+                  {start ? `${shortDate(start)} · ${timeOnly(start)}` : 'Partida agendada'}
+                </Text>
+                <Text style={{ fontSize: 13, lineHeight: 18, color: palette.muted }}>
+                  {`Check-in ${countdown(nextMatch.check_in_opens_at)}`}
+                </Text>
+              </View>
+              <View
+                style={{
+                  paddingHorizontal: 11,
+                  paddingVertical: 6,
+                  borderRadius: 999,
+                  backgroundColor: palette.surface,
+                }}
+              >
+                <Text
+                  style={{
+                    fontSize: 12,
+                    lineHeight: 14,
+                    fontWeight: '800',
+                    color: palette.ink,
+                    fontVariant: ['tabular-nums'],
+                  }}
+                >
+                  {`${totalCount} jogadores`}
+                </Text>
+              </View>
+            </View>
+            <View
+              style={{
+                marginTop: 12,
+                paddingTop: 10,
+                borderTopWidth: 1,
+                borderTopColor: palette.line,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+              }}
+            >
+              <Text
+                style={{
+                  fontSize: 13,
+                  lineHeight: 18,
+                  fontWeight: '700',
+                  color: palette.ink,
+                  fontVariant: ['tabular-nums'],
+                }}
+              >
+                {`${confirmedCount} / ${totalCount} confirmados`}
+              </Text>
+              <Text style={{ fontSize: 13, lineHeight: 18, color: palette.muted }}>
+                {`Check-in às ${timeOnly(nextMatch.check_in_opens_at)}`}
+              </Text>
+            </View>
+          </Card>
+        </View>
+      ) : (
+        <Card padding={20} style={{ gap: 10 }}>
+          <Badge>Sem partida agendada</Badge>
+          <Text style={{ fontSize: 15, lineHeight: 21, fontWeight: '800', color: palette.ink }}>
+            Nenhuma partida marcada para hoje.
+          </Text>
+          <Text style={{ fontSize: 13, lineHeight: 18, color: palette.muted }}>
+            Entre na fila ou escolha uma quadra aberta perto de você.
+          </Text>
+          <Btn
+            small
+            block={false}
+            tone="primary"
+            onPress={() => nav.go('queue', { mode: 'casual' })}
+          >
+            Buscar partida
+          </Btn>
+        </Card>
+      )}
+
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={{ marginHorizontal: -20 }}
+        contentContainerStyle={{ paddingHorizontal: 20, gap: 8 }}
+      >
+        {[
+          { icon: 'cal' as const, label: 'Partidas', go: 'matches' },
+          { icon: 'pin' as const, label: 'Quadras', go: 'venues' },
+          { icon: 'clan' as const, label: 'Clã', go: 'clan' },
+          { icon: 'trophy' as const, label: 'Ranking', go: 'ranking' },
+        ].map((item) => (
+          <Pressable
+            key={item.label}
+            onPress={() => nav.go(item.go)}
+            accessibilityRole="button"
+            style={({ pressed }) => ({
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 7,
+              paddingHorizontal: 14,
+              paddingVertical: 10,
+              borderRadius: 999,
+              backgroundColor: palette.surface2,
+              opacity: pressed ? 0.85 : 1,
+            })}
+          >
+            <Icon name={item.icon} size={15} color={palette.limeDeep} />
+            <Text style={{ fontSize: 13, lineHeight: 15, fontWeight: '600', color: palette.ink }}>
+              {item.label}
+            </Text>
+          </Pressable>
+        ))}
+      </ScrollView>
+
+      <View style={{ borderTopWidth: 1, borderTopColor: palette.line }}>
+        <Pressable
+          onPress={() => nav.go('missions')}
+          accessibilityRole="button"
+          style={({ pressed }) => ({
+            paddingVertical: 14,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 16,
+            opacity: pressed ? 0.8 : 1,
+          })}
+        >
+          <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+            <Text
+              style={{
+                fontSize: 11,
+                lineHeight: 15,
+                fontWeight: '800',
+                letterSpacing: 0.4,
+                textTransform: 'uppercase',
+                color: palette.limeDeep,
+              }}
+            >
+              Missão semanal
+            </Text>
+            <Text
+              numberOfLines={1}
+              style={{ fontSize: 15, lineHeight: 21, fontWeight: '700', color: palette.ink }}
+            >
+              {mission ? missionLabel : 'Nenhuma missão ativa'}
+            </Text>
+          </View>
+          {mission ? (
+            <View style={{ alignItems: 'flex-end' }}>
+              <Text
+                style={{
+                  fontSize: 13,
+                  lineHeight: 17,
+                  fontWeight: '800',
+                  color: palette.ink,
+                  fontVariant: ['tabular-nums'],
+                }}
+              >
+                {`${Math.min(mission.progress, mission.target)} / ${mission.target}`}
+              </Text>
+              <Text style={{ fontSize: 12, lineHeight: 16, color: palette.muted }}>
+                {`+${mission.xp_reward} XP`}
+              </Text>
+            </View>
+          ) : null}
+        </Pressable>
+        <Pressable
+          onPress={() => nav.go('season')}
+          accessibilityRole="button"
+          style={({ pressed }) => ({
+            paddingVertical: 14,
+            borderTopWidth: 1,
+            borderTopColor: palette.line,
+            gap: 8,
+            opacity: pressed ? 0.8 : 1,
+          })}
+        >
           <View
             style={{
               flexDirection: 'row',
-              flexWrap: 'wrap',
-              gap: 10,
-              justifyContent: 'space-between',
               alignItems: 'center',
-              marginTop: 14,
-              paddingTop: 12,
-              borderTopWidth: 1,
-              borderTopColor: palette.lineOnInk,
+              justifyContent: 'space-between',
+              gap: 8,
             }}
           >
-            <Txt variant="tiny" color="softOnInk" style={{ flexShrink: 1 }}>
-              Check-in em {countdown(nextMatch.check_in_opens_at)}
-            </Txt>
-            <Btn
-              tone="ghost"
-              small
-              block={false}
-              onPress={() => nav.go('lobby-detail', { matchId: nextMatch.id })}
+            <Text style={{ fontSize: 14, lineHeight: 19, fontWeight: '800', color: palette.ink }}>
+              {`Temporada ${progress?.season.code?.slice(-2) ?? '04'} · Nível ${level}`}
+            </Text>
+            <Text
+              style={{
+                fontSize: 12,
+                lineHeight: 16,
+                color: palette.muted,
+                fontVariant: ['tabular-nums'],
+              }}
             >
-              Ver partida
-            </Btn>
+              {`${number(xp)} / ${number(maxLevelXp)} XP`}
+            </Text>
           </View>
-        </Card>
-      ) : (
-        <Card tone="ink" padding={18}>
-          <Row between>
-            <Badge tone="lime">PRÓXIMA PARTIDA</Badge>
-            <Badge>SEM PARTIDA</Badge>
-          </Row>
-          <Txt
-            variant="display"
-            color="onInk"
-            style={{ fontSize: 26, marginTop: 14, marginBottom: 4 }}
-          >
-            Nenhuma partida confirmada
-          </Txt>
-          <Txt variant="tiny" color="softOnInk">
-            Entre em uma fila para encontrar sua próxima partida.
-          </Txt>
-          <View style={{ marginTop: 14 }}>
-            <Btn
-              tone="ghost"
-              small
-              block={false}
-              onPress={() => nav.go('queue', { mode: 'casual' })}
-            >
-              Buscar partida
-            </Btn>
-          </View>
-        </Card>
-      )}
-      <Card onPress={() => nav.go('wallet')}>
-        <Row between>
-          <View>
-            <Txt variant="label">Ingressos</Txt>
-            <Txt variant="num" style={{ fontSize: 34, lineHeight: 34 }}>
-              {wallet ? wallet.balance : '—'}
-            </Txt>
-            <Txt variant="tiny">{wallet ? 'disponíveis' : 'saldo indisponível'}</Txt>
-          </View>
-        </Row>
-      </Card>
-      {mission ? (
-        <Card onPress={() => nav.go('missions')}>
-          <CardHeader
-            variant="label"
-            title="Missão da semana"
-            badge={<Badge tone="lime">+{mission.xp_reward} XP</Badge>}
-          />
-          <Txt variant="h3" style={{ marginTop: 7, marginBottom: 3 }}>
-            {missionLabel}
-          </Txt>
-          <Txt variant="sub">
-            {`${Math.min(mission.progress, mission.target)} de ${mission.target} nesta semana. Volte para resgatar o XP.`}
-          </Txt>
-          <View style={{ marginTop: 10 }}>
-            <Progress value={(mission.progress / Math.max(1, mission.target)) * 100} />
-          </View>
-        </Card>
-      ) : null}
-      <Card onPress={() => nav.go('season')}>
-        <CardHeader
-          variant="label"
-          title={`Temporada ${progress?.season.code ?? '2026-Q4'}`}
-          badge={<Badge>{`${tier.toUpperCase()} ${level}`}</Badge>}
-        />
-        <Row between wrap gap={8} style={{ marginTop: 8, marginBottom: 5 }}>
-          <Txt variant="h3">{number(xp)} XP</Txt>
-          <Txt variant="tiny" style={{ flexShrink: 1, textAlign: 'right' }}>
-            faltam {number(remainingToMax)} para o nível 30
-          </Txt>
-        </Row>
-        <Progress value={percent} tone="orange" />
-        <Row between style={{ marginTop: 8 }}>
-          <Txt variant="tiny">{daysLeft} dias restantes</Txt>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-            <Txt variant="tiny">Ver trilha</Txt>
-            <Text style={{ color: palette.muted }}>›</Text>
-          </View>
-        </Row>
-      </Card>
-      <Row between>
-        <Txt variant="h3">Explorar</Txt>
-      </Row>
-      <CardList>
-        {[
-          {
-            icon: 'pin' as const,
-            title: 'Quadras',
-            sub: 'Descobrir quadras e reservar',
-            go: 'venues',
-          },
-          {
-            icon: 'clan' as const,
-            title: 'Clãs',
-            sub: 'Seu clã, membros e troféus',
-            go: 'clan',
-          },
-          {
-            icon: 'trophy' as const,
-            title: 'Ranking',
-            sub: 'Sua posição por modalidade',
-            go: 'ranking',
-          },
-          {
-            icon: 'wallet' as const,
-            title: 'Ingressos',
-            sub: 'Ingressos, passe e reembolsos',
-            go: 'wallet',
-          },
-        ].map((item, index, all) => (
-          <ListRow key={item.title} last={index === all.length - 1} onPress={() => nav.go(item.go)}>
-            <IconBtn icon={item.icon} label={item.title} plain go={item.go} />
-            <View style={{ flex: 1 }}>
-              <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
-                {item.title}
-              </Text>
-              <Text style={{ fontSize: 13, color: palette.muted }}>{item.sub}</Text>
-            </View>
-            <Text style={{ color: palette.muted }}>›</Text>
-          </ListRow>
-        ))}
-      </CardList>
-      <Btn tone="primary" icon="search" onPress={() => nav.go('queue', { mode: 'casual' })}>
-        Buscar partida
-      </Btn>
+          <Progress value={percent} />
+        </Pressable>
+      </View>
+
+      <Kicker tone="muted">{`${daysLeft} dias restantes · ${tier}`}</Kicker>
     </Page>
   );
 }
@@ -1302,7 +1430,7 @@ function LobbyFull() {
 
 function ProfileMe() {
   const nav = useNav();
-  const { palette } = useTheme();
+  const { palette, dark } = useTheme();
   const {
     profile,
     progress,
@@ -1316,9 +1444,10 @@ function ProfileMe() {
     loadSeason,
     badges,
     visual,
+    wallet,
   } = useApp();
   const { width } = useWindowDimensions();
-  const identitySize = width < 360 ? 88 : 112;
+  const identitySize = width < 360 ? 78 : 92;
   const formatId = primaryFormatId;
   useEffect(() => {
     if (formatId) {
@@ -1335,8 +1464,6 @@ function ProfileMe() {
   const name = profile?.display_name ?? onboarding.displayName ?? 'Jogador';
   const personalClan = clan?.name ?? 'Sem clã';
   const level = progress?.level ?? 0;
-  const tier = progress?.tier ?? 'Bronze';
-  const xp = progress?.xp_total ?? 0;
   const matches = stats?.totals.matches ?? 0;
   const wins = stats?.totals.wins ?? 0;
   const presence =
@@ -1399,253 +1526,343 @@ function ProfileMe() {
   const seasonLine = seasonCountdown?.short ?? `${seasonLabel} · reseta na virada`;
   const seasonA11y = seasonCountdown?.long ?? `${seasonLabel}, reseta na virada`;
   return (
-    <Page title="Perfil">
-      <Card padding={18}>
-        <Row style={{ gap: 14 }}>
+    <Page
+      brandHeader
+      rightNode={
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <IconBtn icon="share" label="Compartilhar perfil" modal="share" />
+          <IconBtn icon="gear" label="Configurações" go="settings" />
+        </View>
+      }
+    >
+      <View style={{ backgroundColor: palette.surface2, borderRadius: 24, padding: 20, gap: 18 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
           <View
             style={{
-              padding: 3,
+              width: identitySize + 20,
+              height: identitySize + 20,
+              borderRadius: (identitySize + 20) / 2,
               borderWidth: 2,
-              borderColor: palette.lineStrong,
-              borderRadius: identitySize / 2 + 4,
+              borderStyle: 'dashed',
+              borderColor: palette.ink,
+              alignItems: 'center',
+              justifyContent: 'center',
             }}
           >
             <IdentityBadge size={identitySize} identity={visual} palette={palette} />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Txt variant="h1" style={{ fontSize: 26 }}>
-              {name}
-            </Txt>
-            <Txt variant="tiny">
-              #{tag} · {personalClan}
-            </Txt>
-            <View style={{ flexDirection: 'row', gap: 6, marginTop: 7, flexWrap: 'wrap' }}>
-              <Badge>{`${tier.toUpperCase()} ${level}`}</Badge>
-              <Badge tone="blue">{division}</Badge>
+            <View
+              style={{
+                position: 'absolute',
+                bottom: -4,
+                paddingHorizontal: 8,
+                paddingVertical: 2,
+                borderRadius: 999,
+                backgroundColor: palette.ink,
+              }}
+            >
+              <Text
+                style={{
+                  fontSize: 9,
+                  lineHeight: 13,
+                  fontWeight: '800',
+                  letterSpacing: 0.8,
+                  textTransform: 'uppercase',
+                  color: dark ? palette.bg : palette.onInk,
+                }}
+              >
+                {division}
+              </Text>
             </View>
           </View>
-        </Row>
-        <Row
-          between
-          wrap
-          gap={12}
-          style={{
-            marginTop: 14,
-            paddingTop: 12,
-            borderTopWidth: 1.5,
-            borderTopColor: palette.line,
-          }}
-        >
-          <View style={{ flexShrink: 0, minWidth: 160 }}>
-            <Txt variant="label">Divisão</Txt>
-            <Txt variant="h3">{division}</Txt>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Kicker>{division}</Kicker>
             <Text
-              accessibilityLabel={seasonA11y}
-              numberOfLines={seasonCountdown ? 1 : 2}
-              maxFontSizeMultiplier={1.3}
+              numberOfLines={2}
+              adjustsFontSizeToFit
+              minimumFontScale={0.72}
+              maxFontSizeMultiplier={1.1}
               style={{
-                fontSize: 14,
-                lineHeight: 19.6,
-                color: palette.muted,
-                fontVariant: ['tabular-nums'],
+                fontFamily: displayFamily,
+                fontSize: 44,
+                lineHeight: 42,
+                letterSpacing: -0.9,
+                textTransform: 'uppercase',
+                color: palette.ink,
+                marginTop: 4,
                 includeFontPadding: false,
               }}
             >
-              {seasonLine}
+              {name}
+            </Text>
+            <Text
+              numberOfLines={2}
+              style={{
+                fontSize: 14,
+                lineHeight: 20,
+                fontWeight: '500',
+                color: palette.muted,
+                marginTop: 2,
+              }}
+            >
+              {`#${tag} · Nível ${level} · ${personalClan}`}
             </Text>
           </View>
-          <View style={{ alignItems: 'flex-end' }}>
-            <Txt variant="label">Nível</Txt>
-            <Txt variant="h3">{`${tier} ${level}`}</Txt>
-            <Txt variant="tiny">temporada · {number(xp)} XP</Txt>
+        </View>
+
+        <View
+          style={{
+            borderTopWidth: 1,
+            borderTopColor: palette.line,
+            paddingTop: 14,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 16,
+          }}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            <Text
+              style={{
+                fontFamily: displayFamily,
+                fontSize: 32,
+                lineHeight: 34,
+                color: palette.ink,
+                fontVariant: ['tabular-nums'],
+              }}
+            >
+              {progress?.streak.current ?? 0}
+            </Text>
+            <View>
+              <Text
+                style={{
+                  fontSize: 11,
+                  lineHeight: 15,
+                  fontWeight: '800',
+                  letterSpacing: 0.6,
+                  textTransform: 'uppercase',
+                  color: palette.ink,
+                }}
+              >
+                Win streak
+              </Text>
+              <Text style={{ fontSize: 12, lineHeight: 16, color: palette.muted }}>
+                vitórias seguidas
+              </Text>
+            </View>
           </View>
-        </Row>
-        <View style={{ marginTop: 10 }}>
-          <Progress value={Math.min(100, Math.round((rating?.progress ?? 0) * 100))} />
+          <View style={{ alignItems: 'flex-end', gap: 2 }}>
+            <Text
+              style={{
+                fontSize: 13,
+                lineHeight: 17,
+                fontWeight: '800',
+                color: palette.ink,
+                fontVariant: ['tabular-nums'],
+              }}
+            >
+              {`Check-in ${presence}`}
+            </Text>
+            <Text style={{ fontSize: 12, lineHeight: 16, color: palette.muted }}>
+              {wallet ? `${wallet.balance} ingressos na carteira` : 'Carteira indisponível'}
+            </Text>
+          </View>
         </View>
-      </Card>
-      <View style={{ flexDirection: 'row', gap: 8 }}>
-        <Card style={{ flex: 1 }} padding={12}>
-          <Txt variant="num" align="center" style={{ fontSize: 24 }}>
-            {matches}
-          </Txt>
-          <Txt variant="tiny" align="center">
-            partidas
-          </Txt>
-        </Card>
-        <Card style={{ flex: 1 }} padding={12}>
-          <Txt variant="num" align="center" style={{ fontSize: 24 }}>
-            {wins}
-          </Txt>
-          <Txt variant="tiny" align="center">
-            vitórias
-          </Txt>
-        </Card>
-        <Card style={{ flex: 1 }} padding={12}>
-          <Txt variant="num" align="center" style={{ fontSize: 24 }}>
-            {presence}
-          </Txt>
-          <Txt variant="tiny" align="center">
-            presença
-          </Txt>
-        </Card>
+
+        <Pressable
+          onPress={() => nav.go('badges')}
+          accessibilityRole="button"
+          style={({ pressed }) => ({
+            borderTopWidth: 1,
+            borderTopColor: palette.line,
+            paddingTop: 12,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+            opacity: pressed ? 0.7 : 1,
+          })}
+        >
+          <View
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1, minWidth: 0 }}
+          >
+            <Icon name="shield" size={16} color={palette.ink} />
+            <Text
+              numberOfLines={1}
+              style={{ fontSize: 12.5, lineHeight: 17, fontWeight: '700', color: palette.ink }}
+            >
+              {`${badges.length} ${badges.length === 1 ? 'insígnia conquistada' : 'insígnias conquistadas'}`}
+            </Text>
+          </View>
+          <Text style={{ fontSize: 12, lineHeight: 16, color: palette.muted }}>Ver todas →</Text>
+        </Pressable>
+
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+          }}
+        >
+          <Btn small block={false} tone="primary" go="profile-edit">
+            Editar perfil
+          </Btn>
+          <Text
+            accessibilityLabel={seasonA11y}
+            numberOfLines={1}
+            style={{
+              flexShrink: 1,
+              fontSize: 12,
+              lineHeight: 16,
+              fontWeight: '600',
+              color: palette.muted,
+              textAlign: 'right',
+              fontVariant: ['tabular-nums'],
+            }}
+          >
+            {seasonLine}
+          </Text>
+        </View>
       </View>
-      <CardList>
+
+      <View
+        style={{
+          flexDirection: 'row',
+          borderTopWidth: 1,
+          borderBottomWidth: 1,
+          borderColor: palette.line,
+          paddingVertical: 12,
+        }}
+      >
         {[
-          {
-            icon: 'trophy' as const,
-            title: 'Minha evolução',
-            sub: 'Divisão por formato',
-            go: 'stats-evolution',
-          },
-          {
-            icon: 'pin' as const,
-            title: 'Minhas quadras',
-            sub: 'Histórico por quadra',
-            go: 'stats-venues',
-          },
-          {
-            icon: 'globe' as const,
-            title: 'Meu passaporte',
-            sub: 'Quadras visitadas',
-            go: 'stats-passport',
-          },
-          {
-            icon: 'clock' as const,
-            title: 'Meus horários',
-            sub: 'Dias e formatos',
-            go: 'stats-times',
-          },
-          {
-            icon: 'globe' as const,
-            title: 'Rede',
-            sub: 'Onde e quando tem mais jogo',
-            go: 'stats',
-          },
-        ].map((item, index, all) => (
-          <ListRow key={item.title} last={index === all.length - 1} onPress={() => nav.go(item.go)}>
-            <IconBtn icon={item.icon} label={item.title} plain go={item.go} />
-            <View style={{ flex: 1 }}>
-              <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
-                {item.title}
-              </Text>
-              <Text style={{ fontSize: 13, color: palette.muted }}>{item.sub}</Text>
-            </View>
-            <Text style={{ color: palette.muted }}>›</Text>
-          </ListRow>
+          { value: matches, label: 'Partidas' },
+          { value: presence, label: 'Presença' },
+          { value: matches ? `${Math.round((wins / matches) * 100)}%` : '—', label: 'Vitórias' },
+        ].map((item, index) => (
+          <View
+            key={item.label}
+            style={{
+              flex: 1,
+              alignItems: 'center',
+              gap: 2,
+              borderLeftWidth: index === 0 ? 0 : 1,
+              borderLeftColor: palette.line,
+              paddingHorizontal: 8,
+            }}
+          >
+            <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              style={{
+                fontFamily: displayFamily,
+                fontSize: 26,
+                lineHeight: 28,
+                color: palette.ink,
+                fontVariant: ['tabular-nums'],
+              }}
+            >
+              {item.value}
+            </Text>
+            <Text style={{ fontSize: 12, lineHeight: 16, color: palette.muted }}>{item.label}</Text>
+          </View>
         ))}
-      </CardList>
-      <CardList>
-        {[
-          {
-            icon: 'search' as const,
-            title: 'Quadras',
-            sub: 'Descobrir e reservar',
-            go: 'venues',
-          },
-          {
-            icon: 'wallet' as const,
-            title: 'Ingressos',
-            sub: 'Ingressos, passe e extrato',
-            go: 'wallet',
-          },
-          {
-            icon: 'cal' as const,
-            title: 'Histórico de reservas',
-            sub: 'Reservas, status e comprovantes',
-            go: 'booking-history',
-          },
-          {
-            icon: 'clan' as const,
-            title: 'Meu clã',
-            sub: 'Membros, chat e troféus',
-            go: 'clan',
-          },
-          {
-            icon: 'trophy' as const,
-            title: 'Ranking',
-            sub: 'Sua posição por modalidade',
-            go: 'ranking',
-          },
-          {
-            icon: 'gear' as const,
-            title: 'Configurações',
-            sub: 'Conta, segurança, privacidade e LGPD',
-            go: 'settings',
-          },
-        ].map((item, index, all) => (
-          <ListRow key={item.title} last={index === all.length - 1} onPress={() => nav.go(item.go)}>
-            <IconBtn icon={item.icon} label={item.title} plain go={item.go} />
-            <View style={{ flex: 1 }}>
-              <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
-                {item.title}
-              </Text>
-              <Text style={{ fontSize: 13, color: palette.muted }}>{item.sub}</Text>
-            </View>
-            <Text style={{ color: palette.muted }}>›</Text>
-          </ListRow>
-        ))}
-      </CardList>
-      <Card>
-        <Row between>
-          <Txt variant="h3">Insígnias</Txt>
-          <Txt variant="tiny">{Math.min(badges.length, 3)}/3 em destaque</Txt>
-        </Row>
-        <View style={{ flexDirection: 'row', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
-          {badges.length ? (
-            badges.slice(0, 3).map((badge) => (
-              <Badge key={badge.badge_id} tone={badge.kind === 'founder' ? 'default' : 'lime'}>
-                {badge.name.toUpperCase()}
-              </Badge>
-            ))
-          ) : (
-            <Txt variant="tiny">Nenhuma insígnia ainda.</Txt>
-          )}
+      </View>
+
+      <View style={{ borderBottomWidth: 1, borderBottomColor: palette.line }}>
+        <View
+          style={{
+            paddingVertical: 12,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+          }}
+        >
+          <Text style={{ fontSize: 12.5, lineHeight: 17, color: palette.muted }}>Modalidades</Text>
+          <Text
+            numberOfLines={1}
+            style={{
+              flexShrink: 1,
+              fontSize: 13.5,
+              lineHeight: 18,
+              fontWeight: '700',
+              color: palette.ink,
+              textAlign: 'right',
+            }}
+          >
+            {sports.length
+              ? sports.map((sport) => sport.format_name).join(' · ')
+              : 'Nenhuma modalidade cadastrada'}
+          </Text>
         </View>
-        <Row between style={{ marginTop: 12 }}>
-          <Txt variant="h3">Medalhas</Txt>
-          <TextBtn go="badges">Ver todas</TextBtn>
-        </Row>
-        <Txt variant="tiny" style={{ marginTop: 4 }}>
+        <View
+          style={{
+            paddingVertical: 12,
+            borderTopWidth: 1,
+            borderTopColor: palette.line,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+          }}
+        >
+          <Text style={{ fontSize: 12.5, lineHeight: 17, color: palette.muted }}>
+            Disponibilidade
+          </Text>
+          <Text
+            numberOfLines={1}
+            style={{
+              flexShrink: 1,
+              fontSize: 13.5,
+              lineHeight: 18,
+              fontWeight: '700',
+              color: palette.ink,
+              textAlign: 'right',
+            }}
+          >
+            {availability}
+          </Text>
+        </View>
+      </View>
+
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        {[
+          { label: 'Carteira', go: 'wallet' },
+          { label: 'Estatísticas', go: 'stats' },
+          { label: 'Reservas', go: 'booking-history' },
+          { label: 'Clã', go: 'clan' },
+          { label: 'Ranking', go: 'ranking' },
+        ].map((item) => (
+          <Pressable
+            key={item.label}
+            onPress={() => nav.go(item.go)}
+            accessibilityRole="button"
+            style={({ pressed }) => ({
+              paddingHorizontal: 14,
+              paddingVertical: 9,
+              borderRadius: 999,
+              backgroundColor: palette.surface2,
+              opacity: pressed ? 0.8 : 1,
+            })}
+          >
+            <Text style={{ fontSize: 12.5, lineHeight: 15, fontWeight: '600', color: palette.ink }}>
+              {item.label}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
+
+      <Pressable
+        onPress={() => nav.go('badges')}
+        accessibilityRole="button"
+        style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1, alignSelf: 'flex-start' })}
+      >
+        <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: '700', color: palette.muted }}>
           {badges.some((badge) => badge.kind === 'medal')
-            ? 'Medalha é conquista competitiva; insígnia marca temporada ou fundador.'
-            : 'Nenhuma medalha ainda.'}
-        </Txt>
-      </Card>
-      <Card>
-        <Row between>
-          <Txt variant="h3">Modalidades</Txt>
-          <TextBtn go="sports">Editar</TextBtn>
-        </Row>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
-          {sports.length ? (
-            <>
-              {sports.map((sport) => (
-                <Badge key={sport.format_id}>{sport.format_name.toUpperCase()}</Badge>
-              ))}
-              <Badge>{levelLabel(sports[0].level).toUpperCase()}</Badge>
-            </>
-          ) : (
-            <Txt variant="tiny">Nenhuma modalidade cadastrada.</Txt>
-          )}
-        </View>
-        <Divider style={{ marginVertical: 12 }} />
-        <Row between>
-          <Txt variant="h3">Disponibilidade</Txt>
-          <TextBtn go="availability">Editar</TextBtn>
-        </Row>
-        <Txt variant="tiny" style={{ marginTop: 5 }}>
-          {availability}
-        </Txt>
-      </Card>
-      <BtnRow>
-        <Btn tone="primary" go="profile-edit">
-          Editar perfil
-        </Btn>
-        <Btn tone="ghost" modal="share">
-          Compartilhar
-        </Btn>
-      </BtnRow>
+            ? 'Medalhas e insígnias →'
+            : 'Nenhuma medalha ainda · ver insígnias →'}
+        </Text>
+      </Pressable>
     </Page>
   );
 }
@@ -2502,8 +2719,8 @@ function RegionCepLocked() {
 
 export const coreScreens: ScreenDef[] = [
   { id: 'home', tab: 'jogar', render: () => <Home /> },
-  { id: 'queue', tab: 'jogar', render: () => <QueueScreen /> },
-  { id: 'queue-search', tab: 'jogar', render: () => <QueueSearch /> },
+  { id: 'queue', tab: 'jogar', immersive: true, render: () => <QueueScreen /> },
+  { id: 'queue-search', tab: 'jogar', immersive: true, render: () => <QueueSearch /> },
   { id: 'queue-empty', tab: 'jogar', render: () => <QueueEmpty /> },
   { id: 'queue-restricted', tab: 'jogar', render: () => <QueueRestricted /> },
   { id: 'lobby-found', tab: 'jogar', render: () => <LobbyFound /> },

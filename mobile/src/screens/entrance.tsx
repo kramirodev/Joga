@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ElementRef } from 'react';
-import { Platform, ScrollView, TextInput, View } from 'react-native';
+import { Platform, Image, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import * as Location from 'expo-location';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -35,10 +35,11 @@ import {
   StateScreen,
   TextBtn,
   Txt,
-  WelcomeCourt,
 } from '../ui/kit';
 import { courtFromLabel, levelFromLabel } from '../ui/datetime';
 import { Text } from '../ui/text';
+import { BottomScrim } from '../ui/editorial';
+import { displayFamily } from '../ui/theme';
 import type { ScreenDef } from './types';
 
 function errorText(error: unknown): string {
@@ -113,160 +114,172 @@ function PhoneMethodUnavailable() {
 function Welcome() {
   const nav = useNav();
   const { setAuth } = useApp();
-  const { palette, dark } = useTheme();
-  // Sem tab bar neste fluxo. O Expo Go pode devolver 0 para a barra de 3
-  // botões; 34 dp é só o piso quando não há inset (nunca sobrepõe um inset
-  // real de gesto/3 botões). O CTA vive num footer fora do scroll para não
-  // nascer cortado atrás da barra do sistema.
   const insets = useSafeAreaInsets();
-  const bottomInset = insets.bottom || 34;
+  const { palette } = useTheme();
+  const bottomInset = insets.bottom || 24;
+  const authArt = require('../../assets/editorial/auth.png');
+  const startSignup = (method: 'signup-email' | 'signup-phone') => {
+    setAuth({ purpose: 'registration' });
+    nav.go(method);
+  };
+  const emailPrimary = authConfig.signupMethod !== 'phone';
   return (
-    <View style={{ flex: 1, backgroundColor: palette.bg }}>
-      <ScrollView
-        style={{ flex: 1 }}
-        contentContainerStyle={{
-          paddingHorizontal: 16,
-          paddingBottom: 18,
-          gap: 10,
-          flexGrow: 1,
+    <View style={{ flex: 1, backgroundColor: '#111111' }}>
+      <Image source={authArt} style={StyleSheet.absoluteFill} resizeMode="cover" />
+      <View
+        pointerEvents="none"
+        style={{
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          right: 0,
+          height: 130,
+          backgroundColor: 'rgba(17,17,17,0.45)',
         }}
-        showsVerticalScrollIndicator={false}
-      >
-        <View style={{ height: 10 }} />
-        <View
-          style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}
-        >
-          <Text
-            style={{
-              fontSize: 28,
-              lineHeight: 26,
-              fontWeight: '900',
-              letterSpacing: -1.7,
-              textTransform: 'uppercase',
-              color: palette.ink,
-            }}
-          >
-            JOGA <Text style={{ color: palette.lime }}>Y</Text> JOGA
-          </Text>
-          <Badge>ANDROID · iOS</Badge>
-        </View>
-        <View
-          style={{
-            backgroundColor: '#15171A',
-            borderWidth: 1.5,
-            borderColor: palette.line,
-            borderRadius: 20,
-            overflow: 'hidden',
-          }}
-        >
-          <WelcomeCourt />
-          <View
-            style={{
-              paddingHorizontal: 14,
-              paddingVertical: 8,
-              borderTopWidth: 1,
-              borderTopColor: palette.lineOnInk,
-            }}
-          >
-            <Text
-              style={{
-                fontSize: 11,
-                lineHeight: 15,
-                fontWeight: '800',
-                letterSpacing: 1.4,
-                textTransform: 'uppercase',
-                color: palette.softOnInk,
-              }}
-            >
-              Hoje · 20:00 · Futebol 5x5
-            </Text>
-          </View>
-        </View>
-        <View style={{ paddingTop: 2 }}>
-          <Txt variant="label">Futebol e vôlei, quadra de verdade</Txt>
-          <Txt variant="h1xl" style={{ marginTop: 6, marginBottom: 6 }}>
-            Encontre sua{'\n'}próxima partida.
-          </Txt>
-          <Txt variant="lead">Jogue com pessoas do seu nível, no seu tempo e perto de você.</Txt>
-        </View>
-        <View style={{ gap: 9 }}>
-          {[
-            'Partidas casuais e ranqueadas com times equilibrados.',
-            'Horário, região e tipo de quadra que combinam com você.',
-            'Histórico, amigos e sua divisão sempre à mão.',
-          ].map((item) => (
-            <View key={item} style={{ flexDirection: 'row', gap: 10, alignItems: 'flex-start' }}>
-              <View
-                style={{
-                  width: 24,
-                  height: 24,
-                  borderRadius: 12,
-                  marginTop: -1,
-                  backgroundColor: palette.lime,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <Text
-                  style={{
-                    color: dark ? palette.brandInk : '#F1F3F0',
-                    fontSize: 15,
-                    fontWeight: '900',
-                    lineHeight: 18,
-                  }}
-                >
-                  ✓
-                </Text>
-              </View>
-              <Txt variant="tiny" style={{ flex: 1 }}>
-                {item}
-              </Txt>
-            </View>
-          ))}
-        </View>
-      </ScrollView>
+      />
+      <BottomScrim height={560} />
       <View
         style={{
-          paddingHorizontal: 16,
-          paddingTop: 10,
-          paddingBottom: 18 + bottomInset,
-          backgroundColor: palette.bg,
-          gap: 9,
+          flex: 1,
+          justifyContent: 'space-between',
+          paddingHorizontal: 24,
+          paddingTop: insets.top + 18,
+          paddingBottom: bottomInset + 16,
         }}
       >
-        <Btn
-          tone="primary"
-          icon="arrow"
-          onPress={() => {
-            setAuth({ purpose: 'registration' });
-            nav.go(authConfig.signupMethod === 'phone' ? 'signup-phone' : 'signup-email');
-          }}
-        >
-          Criar conta
-        </Btn>
-        <Btn
-          tone="ghost"
-          onPress={() => {
-            setAuth({ purpose: 'login' });
-            nav.go('login');
-          }}
-        >
-          Já tenho conta
-        </Btn>
-        {authConfig.signupMethod === 'phone' && authConfig.emailEnabled ? (
-          <TextBtn
-            muted
-            onPress={() => {
-              setAuth({ purpose: 'registration' });
-              nav.go('signup-email');
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+          <Text
+            maxFontSizeMultiplier={1.2}
+            style={{
+              fontFamily: displayFamily,
+              fontSize: 30,
+              lineHeight: 32,
+              letterSpacing: 0.8,
+              textTransform: 'uppercase',
+              color: '#F5F5F7',
+              includeFontPadding: false,
             }}
           >
-            Criar conta com e-mail
-          </TextBtn>
-        ) : null}
-        <TextBtn muted go="login">
-          Entrar com passkey
-        </TextBtn>
+            JOGA
+          </Text>
+          <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: palette.lime }} />
+        </View>
+
+        <View style={{ gap: 20 }}>
+          <View style={{ gap: 8 }}>
+            <Text
+              maxFontSizeMultiplier={1.1}
+              style={{
+                fontFamily: displayFamily,
+                fontSize: 48,
+                lineHeight: 44,
+                letterSpacing: -0.8,
+                textTransform: 'uppercase',
+                color: '#F5F5F7',
+                includeFontPadding: false,
+              }}
+            >
+              Crie sua conta
+            </Text>
+            <Text style={{ fontSize: 15, lineHeight: 22, color: '#D4D4D8' }}>
+              Escolha como começar no JOGA e entre em quadra.
+            </Text>
+          </View>
+
+          <View style={{ gap: 12 }}>
+            <Pressable
+              onPress={() => startSignup(emailPrimary ? 'signup-email' : 'signup-phone')}
+              accessibilityRole="button"
+              style={({ pressed }) => ({
+                minHeight: 52,
+                borderRadius: 999,
+                backgroundColor: palette.lime,
+                alignItems: 'center',
+                justifyContent: 'center',
+                opacity: pressed ? 0.88 : 1,
+              })}
+            >
+              <Text style={{ fontSize: 15, lineHeight: 20, fontWeight: '800', color: '#FFFFFF' }}>
+                {emailPrimary ? 'Criar conta com e-mail' : 'Criar conta com telefone'}
+              </Text>
+            </Pressable>
+
+            {authConfig.emailEnabled && authConfig.phoneEnabled ? (
+              <Pressable
+                onPress={() => startSignup(emailPrimary ? 'signup-phone' : 'signup-email')}
+                accessibilityRole="button"
+                style={({ pressed }) => ({
+                  minHeight: 50,
+                  borderRadius: 999,
+                  backgroundColor: 'rgba(245,245,247,0.14)',
+                  borderWidth: 1,
+                  borderColor: 'rgba(245,245,247,0.25)',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  opacity: pressed ? 0.82 : 1,
+                })}
+              >
+                <Text style={{ fontSize: 15, lineHeight: 20, fontWeight: '700', color: '#F5F5F7' }}>
+                  {emailPrimary ? 'Criar conta com telefone' : 'Criar conta com e-mail'}
+                </Text>
+              </Pressable>
+            ) : null}
+          </View>
+
+          <Pressable onPress={() => nav.go('terms')} accessibilityRole="link">
+            <Text
+              style={{
+                fontSize: 12,
+                lineHeight: 18,
+                color: 'rgba(212,212,216,0.9)',
+                textAlign: 'center',
+              }}
+            >
+              Ao continuar, você concorda com os{' '}
+              <Text style={{ color: '#F5F5F7', textDecorationLine: 'underline' }}>
+                Termos de uso
+              </Text>{' '}
+              e a{' '}
+              <Text style={{ color: '#F5F5F7', textDecorationLine: 'underline' }}>
+                Política de privacidade
+              </Text>
+              .
+            </Text>
+          </Pressable>
+
+          <View style={{ alignItems: 'center', gap: 4 }}>
+            <Pressable
+              onPress={() => {
+                setAuth({ purpose: 'login' });
+                nav.go('login');
+              }}
+              accessibilityRole="button"
+              style={({ pressed }) => ({ paddingVertical: 6, opacity: pressed ? 0.7 : 1 })}
+            >
+              <Text
+                style={{
+                  fontSize: 13.5,
+                  lineHeight: 18,
+                  fontWeight: '700',
+                  color: '#F5F5F7',
+                  textDecorationLine: 'underline',
+                  textAlign: 'center',
+                }}
+              >
+                Já tem uma conta? Entrar aqui
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => nav.go('login')}
+              accessibilityRole="button"
+              style={({ pressed }) => ({ paddingVertical: 4, opacity: pressed ? 0.7 : 1 })}
+            >
+              <Text style={{ fontSize: 12, lineHeight: 16, color: 'rgba(212,212,216,0.85)' }}>
+                Entrar com passkey
+              </Text>
+            </Pressable>
+          </View>
+        </View>
       </View>
     </View>
   );

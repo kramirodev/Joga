@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, View } from 'react-native';
+import { AccessibilityInfo, Animated, Pressable, View } from 'react-native';
 
 import { describeApiError, ApiError } from '../api/client';
 import type {
@@ -66,6 +66,8 @@ import {
 } from '../ui/kit';
 import { duration, easing, motionDuration, useReducedMotion } from '../ui/motion';
 import { PulseDot } from '../ui/PulseDot';
+import { ScreenHero, SectionTitle } from '../ui/editorial';
+import { Icon } from '../ui/icons';
 import { Text } from '../ui/text';
 
 type QueueStep = 1 | 2;
@@ -255,7 +257,7 @@ function SportConfigCard({
 
 export function QueueScreen() {
   const nav = useNav();
-  const { palette } = useTheme();
+  const { palette, dark } = useTheme();
   const {
     catalog,
     profile,
@@ -805,9 +807,52 @@ export function QueueScreen() {
 
   const sub = step === 1 ? 'Passo 1 de 2 · Esportes' : 'Passo 2 de 2 · Ajustes';
   const keptSince = oldestCreatedAt(continuity.kept);
+  const courtChoices = selection.formats.map((formatId) => courtFor(formatId) ?? 'ANY');
+  const globalCourt: QueueCourtPreference =
+    selection.formats.length > 0 && courtChoices.every((value) => value === 'PUBLIC_ONLY')
+      ? 'PUBLIC_ONLY'
+      : selection.formats.length > 0 && courtChoices.every((value) => value === 'PRIVATE_ONLY')
+        ? 'PRIVATE_ONLY'
+        : 'ANY';
+  const setGlobalCourt = (value: QueueCourtPreference) => {
+    markTouched();
+    setSelection((current) =>
+      current.formats.reduce((acc, formatId) => withCourt(acc, formatId, value), current),
+    );
+  };
+  const regionLabel = profile?.region
+    ? `${[profile.region.city, profile.region.state].filter(Boolean).join(' · ') || 'Região definida'} · ${profile.region.radius_km} km`
+    : 'Definir região e raio';
 
   return (
-    <Page title="Buscar partida" sub={sub}>
+    <Page
+      brandHeader
+      footer={
+        step === 1 ? (
+          <Btn
+            tone="primary"
+            onPress={goToStep2}
+            disabled={catalogBusy || formats.length === 0 || selectionError(selection) !== null}
+          >
+            Continuar
+          </Btn>
+        ) : undefined
+      }
+    >
+      {step === 2 ? (
+        <Text
+          style={{
+            fontSize: 11,
+            lineHeight: 15,
+            fontWeight: '800',
+            letterSpacing: 1.4,
+            textTransform: 'uppercase',
+            color: palette.muted,
+          }}
+        >
+          {sub}
+        </Text>
+      ) : null}
       {syncError ? (
         <View style={{ gap: 8 }}>
           <Notice tone="orange" icon="alert">
@@ -845,72 +890,289 @@ export function QueueScreen() {
       <Appear key={step} trigger={step} style={{ gap: 14 }}>
         {step === 1 ? (
           <>
-            <Card>
-              <CardHeader
-                title="Escolha os esportes"
-                badge={<Txt variant="tiny">{formats.length} no catálogo</Txt>}
-              />
+            <ScreenHero
+              art="queue"
+              artWidth={200}
+              artHeight={175}
+              artRight={-34}
+              titleWidth="58%"
+              title={'BUSCAR\nJOGO'}
+              titleSize={60}
+              kicker="Fila de jogo · sem trava de nível"
+              subtitle="Escolha os formatos e a preferência de quadra. O matching usa seu perfil e sua região."
+            />
+
+            <View style={{ gap: 10 }}>
+              <SectionTitle
+                right={
+                  <Text style={{ fontSize: 12, lineHeight: 16, color: palette.muted }}>
+                    Selecione 1 ou mais
+                  </Text>
+                }
+              >
+                Formatos
+              </SectionTitle>
               {catalogBusy ? (
                 <LoadingState label="Carregando esportes…" />
               ) : formats.length === 0 ? (
-                <View style={{ gap: 8, marginTop: 8 }}>
-                  <Txt variant="tiny">Catálogo indisponível. Tente novamente.</Txt>
+                <View style={{ gap: 8 }}>
+                  <Text style={{ fontSize: 13, lineHeight: 18, color: palette.muted }}>
+                    Catálogo indisponível. Tente novamente.
+                  </Text>
                   <TextBtn onPress={() => void retryCatalog()}>Tentar novamente</TextBtn>
                 </View>
               ) : (
-                <ChipRow style={{ marginTop: 8 }}>
-                  {formats.map((format) => (
-                    <Chip
-                      key={format.id}
-                      on={isFormatSelected(selection, format.id)}
-                      accessibilityLabel={`${format.name}, ${isFormatSelected(selection, format.id) ? 'selecionado' : 'não selecionado'}`}
-                      onPress={() => toggleFormat(format.id)}
-                    >
-                      {format.name}
-                    </Chip>
-                  ))}
-                </ChipRow>
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    flexWrap: 'wrap',
+                    justifyContent: 'space-between',
+                    rowGap: 8,
+                  }}
+                >
+                  {formats.map((format) => {
+                    const selected = isFormatSelected(selection, format.id);
+                    return (
+                      <Pressable
+                        key={format.id}
+                        onPress={() => toggleFormat(format.id)}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected }}
+                        accessibilityLabel={`${format.name}, ${selected ? 'selecionado' : 'não selecionado'}`}
+                        style={({ pressed }) => ({
+                          width: '48.5%',
+                          minHeight: 56,
+                          borderRadius: 16,
+                          paddingHorizontal: 14,
+                          paddingVertical: 12,
+                          backgroundColor: selected ? palette.ink : palette.surface2,
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 8,
+                          opacity: pressed ? 0.85 : 1,
+                        })}
+                      >
+                        <Text
+                          numberOfLines={2}
+                          style={{
+                            flexShrink: 1,
+                            fontSize: 12.5,
+                            lineHeight: 16,
+                            fontWeight: '800',
+                            color: selected ? (dark ? palette.bg : palette.onInk) : palette.ink,
+                          }}
+                        >
+                          {format.name}
+                        </Text>
+                        {selected ? (
+                          <Icon name="check" size={14} color={dark ? palette.bg : palette.onInk} />
+                        ) : null}
+                      </Pressable>
+                    );
+                  })}
+                </View>
               )}
+            </View>
+
+            <View style={{ gap: 8 }}>
+              <Text style={{ fontSize: 13, lineHeight: 18, fontWeight: '800', color: palette.ink }}>
+                Preferência de quadra
+              </Text>
+              <View
+                style={{
+                  flexDirection: 'row',
+                  padding: 4,
+                  borderRadius: 16,
+                  backgroundColor: palette.surface2,
+                  gap: 4,
+                }}
+              >
+                {[
+                  { value: 'PUBLIC_ONLY' as const, label: 'Pública' },
+                  { value: 'PRIVATE_ONLY' as const, label: 'Particular' },
+                  { value: 'ANY' as const, label: 'Tanto faz' },
+                ].map((option) => {
+                  const active = globalCourt === option.value;
+                  return (
+                    <Pressable
+                      key={option.value}
+                      onPress={() => setGlobalCourt(option.value)}
+                      disabled={selection.formats.length === 0}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: active }}
+                      style={({ pressed }) => ({
+                        flex: 1,
+                        minHeight: 38,
+                        borderRadius: 12,
+                        backgroundColor: active ? palette.surface : 'transparent',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        opacity: selection.formats.length === 0 ? 0.5 : pressed ? 0.8 : 1,
+                        shadowColor: '#000000',
+                        shadowOpacity: active && !dark ? 0.06 : 0,
+                        shadowRadius: 6,
+                        shadowOffset: { width: 0, height: 2 },
+                      })}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 12,
+                          lineHeight: 16,
+                          fontWeight: active ? '800' : '500',
+                          color: active ? palette.ink : palette.muted,
+                        }}
+                      >
+                        {option.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+
+            <View style={{ borderTopWidth: 1, borderBottomWidth: 1, borderColor: palette.line }}>
+              <View
+                style={{
+                  paddingVertical: 12,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 12,
+                }}
+              >
+                <View>
+                  <Text style={{ fontSize: 12, lineHeight: 16, color: palette.muted }}>
+                    Região e raio
+                  </Text>
+                  <Text
+                    style={{
+                      fontSize: 14.5,
+                      lineHeight: 20,
+                      fontWeight: '700',
+                      color: palette.ink,
+                    }}
+                  >
+                    {regionLabel}
+                  </Text>
+                </View>
+                <Pressable
+                  onPress={() => nav.go('region')}
+                  accessibilityRole="button"
+                  style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+                >
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      lineHeight: 16,
+                      fontWeight: '800',
+                      color: palette.limeDeep,
+                    }}
+                  >
+                    Alterar
+                  </Text>
+                </Pressable>
+              </View>
+              <View
+                style={{
+                  paddingVertical: 10,
+                  borderTopWidth: 1,
+                  borderTopColor: palette.line,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                }}
+              >
+                {[
+                  { label: 'Disponibilidade', go: 'availability' },
+                  { label: 'Ajustes', go: 'sports' },
+                  { label: 'Meu perfil', go: 'profile-me' },
+                ].map((item) => (
+                  <Pressable
+                    key={item.label}
+                    onPress={() => nav.go(item.go)}
+                    accessibilityRole="button"
+                    style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+                  >
+                    <Text
+                      style={{
+                        fontSize: 12,
+                        lineHeight: 16,
+                        fontWeight: '600',
+                        color: palette.muted,
+                      }}
+                    >
+                      {item.label}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+            </View>
+
+            <Card padding={14}>
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 12,
+                }}
+              >
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={{ fontSize: 12, lineHeight: 16, color: palette.muted }}>
+                    Resumo da busca
+                  </Text>
+                  <Text
+                    numberOfLines={1}
+                    style={{
+                      fontSize: 13.5,
+                      lineHeight: 18,
+                      fontWeight: '800',
+                      color: palette.ink,
+                    }}
+                  >
+                    {selection.formats.length
+                      ? `${selection.formats.length} ${selection.formats.length === 1 ? 'formato' : 'formatos'} · ${courtLabel(globalCourt)}`
+                      : 'Nenhum formato selecionado'}
+                  </Text>
+                </View>
+                <Text
+                  style={{
+                    fontSize: 12,
+                    lineHeight: 16,
+                    fontWeight: '800',
+                    color: palette.limeDeep,
+                    fontVariant: ['tabular-nums'],
+                  }}
+                >
+                  {`${count} ${count === 1 ? 'envio' : 'envios'}`}
+                </Text>
+              </View>
             </Card>
 
-            <Card tone="flat">
-              <CardHeader variant="label" title="Serão enviadas" badge={<Badge>{count}</Badge>} />
-              <Txt variant="num" style={{ marginTop: 4 }}>
-                {count} {count === 1 ? 'busca' : 'buscas'}
-              </Txt>
-              <Txt variant="tiny" style={{ marginTop: 4 }}>
-                {selection.formats.length}{' '}
-                {selection.formats.length === 1 ? 'esporte selecionado' : 'esportes selecionados'} ·{' '}
-                {count} {count === 1 ? 'par real' : 'pares reais'}.
-              </Txt>
-              {selection.formats.length > 0 ? (
-                <View style={{ marginTop: 8, gap: 4 }}>
-                  {selection.formats.map((formatId) => (
-                    <Txt key={formatId} variant="tiny">
-                      {formatName(catalog, formatId)} · {modesLabel(modesFor(formatId))}
-                    </Txt>
-                  ))}
-                </View>
-              ) : null}
-              {hasConfirmed && continuity.kept.length > 0 ? (
-                <Txt variant="tiny" style={{ marginTop: 6 }}>
-                  {continuity.kept.length}{' '}
-                  {continuity.kept.length === 1
-                    ? 'busca ativa continua'
-                    : 'buscas ativas continuam'}{' '}
-                  com o mesmo tempo de espera.
-                </Txt>
-              ) : null}
-              {hasConfirmed && continuity.removed.length > 0 ? (
-                <Txt variant="tiny" style={{ marginTop: 4 }}>
-                  {continuity.removed.length}{' '}
-                  {continuity.removed.length === 1
-                    ? 'busca ativa será cancelada'
-                    : 'buscas ativas serão canceladas'}{' '}
-                  ao confirmar.
-                </Txt>
-              ) : null}
-            </Card>
+            {selection.formats.length > 0 ? (
+              <View style={{ gap: 4 }}>
+                {selection.formats.map((formatId) => (
+                  <Text
+                    key={formatId}
+                    style={{ fontSize: 12, lineHeight: 17, color: palette.muted }}
+                  >
+                    {`${formatName(catalog, formatId)} · ${modesLabel(modesFor(formatId))}`}
+                  </Text>
+                ))}
+                {hasConfirmed && continuity.kept.length > 0 ? (
+                  <Text style={{ fontSize: 12, lineHeight: 17, color: palette.muted }}>
+                    {`${continuity.kept.length} ${continuity.kept.length === 1 ? 'busca ativa continua' : 'buscas ativas continuam'} com o mesmo tempo de espera.`}
+                  </Text>
+                ) : null}
+                {hasConfirmed && continuity.removed.length > 0 ? (
+                  <Text style={{ fontSize: 12, lineHeight: 17, color: palette.muted }}>
+                    {`${continuity.removed.length} ${continuity.removed.length === 1 ? 'busca ativa será cancelada' : 'buscas ativas serão canceladas'} ao confirmar.`}
+                  </Text>
+                ) : null}
+              </View>
+            ) : null}
 
             {failure ? (
               <View style={{ gap: 8 }}>
@@ -920,13 +1182,6 @@ export function QueueScreen() {
               </View>
             ) : null}
 
-            <Btn
-              tone="primary"
-              onPress={goToStep2}
-              disabled={catalogBusy || formats.length === 0 || selectionError(selection) !== null}
-            >
-              Continuar
-            </Btn>
             {stepOneBack ? <TextBtn onPress={stepOneBack}>Voltar</TextBtn> : null}
           </>
         ) : (

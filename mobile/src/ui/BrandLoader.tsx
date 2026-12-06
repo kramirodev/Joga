@@ -4,8 +4,8 @@ import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
 import { easing, loops, useReducedMotion } from './motion';
 
-const BRAND_BG = '#0F1214';
-const BRAND_DEEP = '#191A1E';
+const BRAND_BG = '#0E0E10';
+const BRAND_DEEP = '#1A1A1F';
 
 /**
  * Loader de abertura. Fica sobre o mesmo `#0F1214` do splash nativo e usa o

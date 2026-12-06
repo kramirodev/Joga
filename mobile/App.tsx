@@ -1,4 +1,5 @@
 import * as SplashScreen from 'expo-splash-screen';
+import { useFonts } from 'expo-font';
 import { StatusBar as ExpoStatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -152,11 +153,11 @@ function TabButton({
       accessibilityState={{ selected: active }}
       style={({ pressed }) => ({
         flex: 1,
-        minHeight: largeTargets ? 56 : 48,
+        minHeight: largeTargets ? 56 : 46,
         borderRadius: 12,
         alignItems: 'center',
         justifyContent: 'center',
-        gap: 1,
+        gap: 2,
         opacity: pressed ? 0.86 : 1,
         transform: pressed ? [{ scale: scale.press }] : [],
       })}
@@ -170,7 +171,12 @@ function TabButton({
           ],
         }}
       >
-        <Icon name={icon} size={24} color={active ? palette.lime : palette.muted} />
+        <Icon
+          name={icon}
+          size={23}
+          strokeWidth={active ? 2.3 : 1.8}
+          color={active ? palette.lime : palette.muted}
+        />
       </Animated.View>
       <Text
         numberOfLines={1}
@@ -180,8 +186,8 @@ function TabButton({
         style={{
           fontSize: 11,
           lineHeight: 14,
-          fontWeight: active ? '900' : '700',
-          letterSpacing: 0.2,
+          fontWeight: active ? '800' : '500',
+          letterSpacing: 0,
           color: active ? palette.ink : palette.muted,
         }}
       >
@@ -200,81 +206,37 @@ function TabBar({
   onSelect: (tab: TabKey) => void;
   bottomInset: number;
 }) {
-  const { palette } = useTheme();
-  const reduceMotion = useReducedMotion();
-  const paddingBottom = Math.max(0, bottomInset);
-  const activeIndex = Math.max(
-    0,
-    TABS.findIndex((item) => item.key === tab),
-  );
-  const [barWidth, setBarWidth] = useState(0);
-  const [slot] = useState(() => new Animated.Value(activeIndex));
-
-  useEffect(() => {
-    if (reduceMotion) {
-      slot.stopAnimation();
-      slot.setValue(activeIndex);
-      return;
-    }
-    const animation = Animated.timing(slot, {
-      toValue: activeIndex,
-      duration: duration.medium,
-      easing: easing.standard,
-      useNativeDriver: true,
-    });
-    animation.start();
-    return () => animation.stop();
-  }, [activeIndex, reduceMotion, slot]);
-
-  // Mesmo trilho do conteúdo: 5 alvos iguais, gap de 3 e padding de 5.
-  const tabGap = 3;
-  const tabPadding = 5;
-  const innerWidth = Math.max(0, barWidth - tabPadding * 2 - tabGap * (TABS.length - 1));
-  const itemWidth = innerWidth / TABS.length;
-  const indicatorWidth = itemWidth * 0.56;
-  const indicatorTravel = slot.interpolate({
-    inputRange: [0, TABS.length - 1],
-    outputRange: [0, (itemWidth + tabGap) * (TABS.length - 1)],
-  });
-
+  const { palette, dark } = useTheme();
+  const paddingBottom = Math.max(bottomInset, 6);
   return (
-    <View style={{ flexShrink: 0, backgroundColor: palette.bg }}>
+    <View
+      style={{
+        flexShrink: 0,
+        backgroundColor: palette.bg,
+        paddingHorizontal: 16,
+        paddingTop: 6,
+        paddingBottom,
+      }}
+    >
       <View
-        onLayout={(event) => {
-          const next = event.nativeEvent.layout.width;
-          if (Math.abs(next - barWidth) > 0.5) {
-            setBarWidth(next);
-          }
-        }}
         style={{
-          minHeight: 54,
-          borderTopWidth: 1,
-          borderTopColor: palette.lineSubtle,
+          minHeight: 58,
+          borderRadius: 18,
+          borderWidth: 1,
+          borderColor: palette.line,
           backgroundColor: palette.surface,
           flexDirection: 'row',
-          gap: tabGap,
-          paddingTop: 3,
-          paddingHorizontal: tabPadding,
-          paddingBottom: 3,
-          position: 'relative',
+          alignItems: 'center',
+          gap: 2,
+          paddingHorizontal: 12,
+          paddingVertical: 6,
+          shadowColor: '#000000',
+          shadowOpacity: dark ? 0 : 0.07,
+          shadowRadius: 16,
+          shadowOffset: { width: 0, height: 6 },
+          elevation: dark ? 0 : 6,
         }}
       >
-        {indicatorWidth > 0.5 ? (
-          <Animated.View
-            pointerEvents="none"
-            style={{
-              position: 'absolute',
-              top: 0,
-              left: tabPadding + (itemWidth - indicatorWidth) / 2,
-              width: indicatorWidth,
-              height: 3,
-              borderBottomLeftRadius: 3,
-              borderBottomRightRadius: 3,
-              backgroundColor: palette.lime,
-              transform: [{ translateX: indicatorTravel }],
-            }}
-          />
-        ) : null}
         {TABS.map((item) => (
           <TabButton
             key={item.key}
@@ -285,9 +247,6 @@ function TabBar({
           />
         ))}
       </View>
-      {paddingBottom > 0 ? (
-        <View style={{ height: paddingBottom, backgroundColor: palette.bg }} />
-      ) : null}
     </View>
   );
 }
@@ -792,7 +751,7 @@ function Shell() {
     [stack, signedIn],
   );
   const screen = REGISTRY[current.id] ?? REGISTRY.welcome;
-  const showTabBar = !app.suspended && signedIn && !!screen.tab;
+  const showTabBar = !app.suspended && signedIn && !!screen.tab && !screen.immersive;
   const canGoBack = stack.length > 1 && !app.suspended;
   // Regra única do indicador: aparece sempre que há sessão ativa, nenhuma
   // suspensão e alguma busca/aviso — inclusive em `queue` e `queue-search`,
@@ -1176,6 +1135,21 @@ function Shell() {
 }
 
 export default function App() {
+  const [fontsLoaded] = useFonts({
+    Anton_400Regular: require('./assets/fonts/Anton-Regular.ttf'),
+    Jakarta_400Regular: require('./assets/fonts/PlusJakartaSans-Regular.ttf'),
+    Jakarta_500Medium: require('./assets/fonts/PlusJakartaSans-Medium.ttf'),
+    Jakarta_600SemiBold: require('./assets/fonts/PlusJakartaSans-SemiBold.ttf'),
+    Jakarta_700Bold: require('./assets/fonts/PlusJakartaSans-Bold.ttf'),
+    Jakarta_800ExtraBold: require('./assets/fonts/PlusJakartaSans-ExtraBold.ttf'),
+  });
+  if (!fontsLoaded) {
+    return (
+      <SafeAreaProvider>
+        <BrandLoader />
+      </SafeAreaProvider>
+    );
+  }
   return (
     <SafeAreaProvider>
       <AppProvider>

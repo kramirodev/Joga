@@ -50,7 +50,7 @@ import {
   useSelectionScale,
 } from './motion';
 import { Text } from './text';
-import { space, type, type TextVariant } from './theme';
+import { bodyFamilyFor, displayFamily, space, type, type TextVariant } from './theme';
 
 type ColorToken = 'ink' | 'soft' | 'onInk' | 'softOnInk' | 'lime' | 'limeDeep' | 'white' | 'red';
 
@@ -90,6 +90,8 @@ export function Txt({
   const flat = StyleSheet.flatten(style) as TextStyle | undefined;
   const size = flat?.fontSize ?? spec.fontSize;
   const line = flat?.lineHeight ?? (flat?.fontSize ? Math.round(size * 1.02) : spec.lineHeight);
+  const effectiveWeight = weight ?? spec.fontWeight;
+  const family = spec.family === 'display' ? displayFamily : bodyFamilyFor(effectiveWeight);
   return (
     <Text
       numberOfLines={numberOfLines}
@@ -101,7 +103,8 @@ export function Txt({
           fontSize: size,
           lineHeight: line,
           letterSpacing: spec.letterSpacing,
-          fontWeight: weight ?? spec.fontWeight,
+          fontWeight: effectiveWeight,
+          fontFamily: family,
           textTransform: spec.uppercase ? 'uppercase' : 'none',
           color: tokens[color ?? (softByDefault.includes(variant) ? 'soft' : 'ink')],
           includeFontPadding: false,
@@ -176,36 +179,26 @@ export function Card({
   accessibilityLabel?: string;
 }>) {
   const { palette, dark } = useTheme();
-  // Contêiner estático usa `lineSubtle` (visível sem competir com interativo);
-  // card clicável usa `lineStrong`. No claro os três tokens têm o mesmo pixel.
-  const outline = onPress ? palette.lineStrong : palette.lineSubtle;
   const toneStyle: Record<CardTone, ViewStyle> = {
-    surface: { backgroundColor: palette.surface, borderColor: outline },
+    surface: { backgroundColor: palette.surface2, borderColor: 'transparent' },
     flat: {
       backgroundColor: palette.surface2,
-      borderColor: dark ? palette.lineSubtle : palette.surface2,
+      borderColor: 'transparent',
     },
-    ink: { backgroundColor: dark ? palette.surface2 : palette.ink, borderColor: outline },
-    lime: { backgroundColor: palette.limeSoft, borderColor: outline },
-    blue: { backgroundColor: palette.blueSoft, borderColor: outline },
-    green: { backgroundColor: palette.greenSoft, borderColor: outline },
-    orange: { backgroundColor: palette.orangeSoft, borderColor: outline },
-    red: { backgroundColor: palette.redSoft, borderColor: outline },
+    ink: { backgroundColor: dark ? palette.surface2 : palette.ink, borderColor: 'transparent' },
+    lime: { backgroundColor: palette.limeSoft, borderColor: 'transparent' },
+    blue: { backgroundColor: palette.blueSoft, borderColor: 'transparent' },
+    green: { backgroundColor: palette.greenSoft, borderColor: 'transparent' },
+    orange: { backgroundColor: palette.orangeSoft, borderColor: 'transparent' },
+    red: { backgroundColor: palette.redSoft, borderColor: 'transparent' },
   };
   const cardStyle = [
     {
       borderRadius: space.radius,
-      borderWidth: 1.5,
+      borderWidth: 1,
       padding,
-      shadowColor: '#17191B',
-      // No escuro a separação é o contorno, não sombra/brilho.
-      shadowOpacity: dark ? 0 : 0.04,
-      shadowRadius: 12,
-      shadowOffset: { width: 0, height: 8 },
-      elevation: dark ? 0 : 1,
     },
     toneStyle[tone],
-    tone === 'flat' ? { shadowOpacity: 0, elevation: 0 } : null,
     style,
   ];
 
@@ -235,21 +228,15 @@ type BadgeTone = 'default' | 'lime' | 'blue' | 'green' | 'orange' | 'red' | 'ink
 export function Badge({ children, tone = 'default' }: PropsWithChildren<{ tone?: BadgeTone }>) {
   const { palette, dark } = useTheme();
   let bg = palette.surface2;
-  let border = dark ? palette.lineSubtle : palette.line;
-  let color = palette.ink;
+  let color = palette.muted;
   if (tone === 'lime') {
-    bg = dark ? palette.surface2 : palette.ink;
-    border = dark ? palette.lineSubtle : palette.ink;
-    // Marca como texto pequeno sobre superfície escura exige `brandStrong`.
+    bg = palette.limeSoft;
     color = dark ? palette.brandStrong : palette.lime;
   } else if (tone === 'ink') {
-    bg = dark ? palette.surface2 : palette.ink;
-    border = dark ? palette.lineSubtle : palette.ink;
-    color = dark ? palette.brandStrong : palette.onInk;
+    bg = dark ? palette.surface3 : palette.ink;
+    color = dark ? palette.ink : palette.onInk;
   } else if (tone !== 'default') {
     bg = palette.surface2;
-    border = palette.lineSubtle;
-    // Semânticos têm papel próprio: não viram vermelho de marca.
     color = dark
       ? tone === 'blue'
         ? palette.info
@@ -265,19 +252,17 @@ export function Badge({ children, tone = 'default' }: PropsWithChildren<{ tone?:
       style={{
         alignSelf: 'flex-start',
         backgroundColor: bg,
-        borderColor: border,
-        borderWidth: 1,
-        borderRadius: 5,
-        paddingHorizontal: 7,
+        borderRadius: 999,
+        paddingHorizontal: 9,
         paddingVertical: 4,
       }}
     >
       <Text
         style={{
-          fontSize: 10.5,
-          lineHeight: 11,
+          fontSize: 10,
+          lineHeight: 12,
           fontWeight: '800',
-          letterSpacing: 0.6,
+          letterSpacing: 0.5,
           textTransform: 'uppercase',
           color,
         }}
@@ -389,9 +374,7 @@ export function Progress({ value, tone }: { value: number; tone?: string }) {
   return (
     <View
       style={{
-        height: 14,
-        borderWidth: 1.5,
-        borderColor: palette.lineSubtle,
+        height: 8,
         borderRadius: 999,
         backgroundColor: palette.progressTrack,
         overflow: 'hidden',
@@ -401,9 +384,8 @@ export function Progress({ value, tone }: { value: number; tone?: string }) {
         style={{
           height: '100%',
           width: `${clamped}%`,
-          backgroundColor: palette.lime,
-          borderRightWidth: clamped > 0 ? 1.5 : 0,
-          borderRightColor: palette.line,
+          backgroundColor: tone === 'ink' ? palette.ink : palette.lime,
+          borderRadius: 999,
         }}
       />
     </View>
@@ -488,44 +470,26 @@ export function Btn({
   const { palette, dark, largeTargets } = useTheme();
   const run = useAction();
   const inRow = useContext(BtnRowContext);
-  const cardTone = useContext(CardToneContext);
-  const ghostOutline =
-    tone === 'ghost' &&
-    ((dark && cardTone === 'ink') ||
-      cardTone === 'lime' ||
-      cardTone === 'blue' ||
-      cardTone === 'green' ||
-      cardTone === 'orange' ||
-      cardTone === 'red');
   const textColor =
     action.disabled && dark
       ? palette.muted
       : tone === 'primary' || tone === 'danger'
-        ? dark
-          ? palette.brandInk
-          : '#F1F3F0'
+        ? palette.brandInk
         : tone === 'ghost' || tone === 'soft'
           ? palette.ink
           : dark
             ? palette.bg
             : palette.onInk;
   let backgroundColor = palette.ink;
-  let borderColor: string = palette.lineStrong;
   if (tone === 'primary') {
     backgroundColor = palette.lime;
-    borderColor = dark ? palette.lime : palette.lineStrong;
-  } else if (tone === 'ghost') {
+  } else if (tone === 'ghost' || tone === 'soft') {
     backgroundColor = palette.surface2;
-    borderColor = dark ? palette.lineStrong : ghostOutline ? palette.lime : 'transparent';
-  } else if (tone === 'soft') {
-    backgroundColor = dark ? palette.surface3 : palette.surface2;
-    borderColor = dark ? palette.lineStrong : palette.surface3;
   } else if (tone === 'danger') {
-    backgroundColor = palette.red;
-    borderColor = palette.red;
+    backgroundColor = palette.lime;
   }
   // Desabilitado no escuro não usa opacidade (que apaga o texto): vira uma
-  // placa neutra com contorno, mantendo o texto legível e a geometria.
+  // placa neutra, mantendo o texto legível e a geometria.
   const disabledNeutral = !!action.disabled && dark;
   return (
     <Pressable
@@ -536,21 +500,21 @@ export function Btn({
       style={({ pressed }) => ({
         width: inRow ? undefined : block ? '100%' : small ? undefined : '100%',
         flex: inRow ? 1 : undefined,
-        minHeight: largeTargets ? (small ? 54 : 60) : small ? 46 : 52,
-        borderRadius: small ? 11 : 14,
-        borderWidth: 1.5,
-        borderColor: disabledNeutral ? palette.lineStrong : borderColor,
+        minHeight: largeTargets ? (small ? 50 : 56) : small ? 40 : 50,
+        borderRadius: 999,
+        borderWidth: 0,
+        borderColor: 'transparent',
         backgroundColor: disabledNeutral ? palette.surface3 : backgroundColor,
-        opacity: action.disabled ? (dark ? 1 : 0.38) : pressed ? 0.92 : 1,
+        opacity: action.disabled ? (dark ? 1 : 0.38) : pressed ? 0.9 : 1,
         transform: pressed && !action.disabled ? [{ scale: scale.button }] : [],
-        paddingHorizontal: small ? 14 : 16,
+        paddingHorizontal: small ? 16 : 20,
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
-        gap: 9,
+        gap: 8,
       })}
     >
-      {icon ? <Icon name={icon} size={18} color={textColor} /> : null}
+      {icon ? <Icon name={icon} size={17} color={textColor} /> : null}
       <Text
         numberOfLines={2}
         adjustsFontSizeToFit
@@ -558,10 +522,10 @@ export function Btn({
         maxFontSizeMultiplier={1.2}
         style={{
           flexShrink: 1,
-          fontSize: small ? 14 : 15,
-          lineHeight: small ? 18 : 20,
-          fontWeight: '800',
-          letterSpacing: 0.1,
+          fontSize: small ? 13 : 14.5,
+          lineHeight: small ? 17 : 19,
+          fontWeight: '700',
+          letterSpacing: 0,
           color: textColor,
           textAlign: 'center',
         }}
@@ -638,8 +602,8 @@ export function IconBtn({
 }) {
   const { palette, dark, largeTargets } = useTheme();
   const run = useAction();
-  let bg = palette.surface;
-  let border = palette.lineStrong;
+  let bg = palette.surface2;
+  let border = 'transparent';
   let color = palette.ink;
   if (plain) {
     bg = 'transparent';
@@ -657,20 +621,20 @@ export function IconBtn({
       accessibilityLabel={label}
       accessibilityState={{ disabled: !!action.disabled, expanded: !!expanded }}
       style={({ pressed }) => ({
-        width: largeTargets ? 54 : 48,
-        height: largeTargets ? 54 : 48,
+        width: largeTargets ? 50 : 38,
+        height: largeTargets ? 50 : 38,
         flexShrink: 0,
-        borderRadius: largeTargets ? 27 : 24,
-        borderWidth: 1.5,
+        borderRadius: largeTargets ? 25 : 19,
+        borderWidth: 1,
         borderColor: border,
         backgroundColor: bg,
         alignItems: 'center',
         justifyContent: 'center',
-        opacity: action.disabled ? 0.38 : pressed ? 0.85 : 1,
+        opacity: action.disabled ? 0.38 : pressed ? 0.75 : 1,
         transform: pressed && !action.disabled ? [{ scale: scale.iconButton }] : [],
       })}
     >
-      <Icon name={icon} size={20} color={color} />
+      <Icon name={icon} size={19} color={color} />
     </Pressable>
   );
 }
@@ -701,16 +665,13 @@ export function Chip({
   const { palette, dark, largeTargets } = useTheme();
   const nav = useNav();
   const selectionScale = useSelectionScale(!!on);
-  let bg = palette.surface;
-  let border = palette.lineStrong;
+  let bg = palette.surface2;
   let color = palette.ink;
   if (on && tone === 'lime') {
     bg = palette.lime;
-    border = dark ? palette.lime : palette.ink;
-    color = dark ? palette.brandInk : palette.ink;
+    color = palette.brandInk;
   } else if (on) {
     bg = dark ? palette.surface3 : palette.ink;
-    border = dark ? palette.lime : palette.ink;
     color = dark ? palette.ink : palette.onInk;
   }
   const press = () => {
@@ -735,12 +696,12 @@ export function Chip({
         accessibilityLabel={accessibilityLabel}
         accessibilityState={{ selected: !!on, disabled: !!disabled }}
         style={({ pressed }) => ({
-          minHeight: largeTargets ? 54 : 48,
+          minHeight: largeTargets ? 54 : 42,
           borderRadius: 999,
-          borderWidth: 1.5,
-          borderColor: border,
+          borderWidth: 0,
+          borderColor: 'transparent',
           backgroundColor: bg,
-          paddingHorizontal: 12,
+          paddingHorizontal: 14,
           paddingVertical: 9,
           flexDirection: 'row',
           alignItems: 'center',
@@ -766,7 +727,7 @@ export function ChipRow({ children, style }: PropsWithChildren<{ style?: StylePr
 }
 
 /** Medidas do trilho; o indicador usa as mesmas bordas/padding/gap do container. */
-const SEG_BORDER = 1.5;
+const SEG_BORDER = 0;
 const SEG_PADDING = 4;
 const SEG_GAP = 4;
 
@@ -831,9 +792,7 @@ export function Seg({ children, style }: PropsWithChildren<{ style?: StyleProp<V
         {
           flexDirection: 'row',
           backgroundColor: palette.surface2,
-          borderWidth: SEG_BORDER,
-          borderColor: palette.lineStrong,
-          borderRadius: 12,
+          borderRadius: 14,
           padding: SEG_PADDING,
           gap: SEG_GAP,
           position: 'relative',
@@ -850,11 +809,13 @@ export function Seg({ children, style }: PropsWithChildren<{ style?: StyleProp<V
             bottom: SEG_BORDER + SEG_PADDING,
             left: SEG_BORDER + SEG_PADDING,
             width: itemWidth,
-            borderRadius: 8,
-            backgroundColor: dark ? palette.lime : palette.ink,
-            // Mesma largura nos dois temas: transparente no claro não pinta.
-            borderWidth: 1,
-            borderColor: dark ? palette.lime : 'transparent',
+            borderRadius: 11,
+            backgroundColor: dark ? palette.surface3 : palette.surface,
+            shadowColor: '#000000',
+            shadowOpacity: dark ? 0 : 0.06,
+            shadowRadius: 6,
+            shadowOffset: { width: 0, height: 2 },
+            elevation: dark ? 0 : 2,
             transform: [{ translateX: travel }],
           }}
         />
@@ -882,8 +843,8 @@ export function SegBtn({
         style={({ pressed }) => ({
           flex: 1,
           minWidth: 0,
-          minHeight: largeTargets ? 54 : 48,
-          borderRadius: 8,
+          minHeight: largeTargets ? 54 : 38,
+          borderRadius: 11,
           paddingHorizontal: 4,
           paddingVertical: 6,
           alignItems: 'center',
@@ -900,8 +861,8 @@ export function SegBtn({
           style={{
             fontSize: 13,
             lineHeight: 17,
-            fontWeight: '800',
-            color: on ? (dark ? palette.brandInk : palette.onInk) : palette.muted,
+            fontWeight: on ? '800' : '600',
+            color: on ? (dark ? palette.ink : palette.ink) : palette.muted,
             textAlign: 'center',
           }}
         >
@@ -2090,9 +2051,7 @@ export function CardList({ children }: PropsWithChildren) {
   return (
     <View
       style={{
-        backgroundColor: palette.surface,
-        borderWidth: 1.5,
-        borderColor: palette.lineSubtle,
+        backgroundColor: palette.surface2,
         borderRadius: space.radius,
         overflow: 'hidden',
       }}
@@ -2240,6 +2199,8 @@ export function Page({
   hideHeader,
   scroll = true,
   onBack,
+  brandHeader,
+  footer,
 }: PropsWithChildren<{
   title?: string;
   sub?: string;
@@ -2257,6 +2218,14 @@ export function Page({
    * formulário sujo). Sem a prop, o comportamento continua sendo `nav.back()`.
    */
   onBack?: () => void;
+  /**
+   * Cabeçalho editorial das telas do protótipo: wordmark JOGA + ponto vermelho
+   * à esquerda, ações circulares e voltar à direita. O título da página não é
+   * impresso — o herói da própria tela cumpre esse papel.
+   */
+  brandHeader?: boolean;
+  /** Ação fixa fora do scroll (CTA de rodapé do protótipo). */
+  footer?: ReactNode;
 }>) {
   const { palette, contentBottomInset } = useTheme();
   const nav = useNav();
@@ -2276,7 +2245,56 @@ export function Page({
     }
   };
 
-  const header = hideHeader ? null : (
+  const backButton =
+    back && nav.canGoBack ? (
+      onBack ? (
+        <IconBtn icon="back" label="Voltar" plain onPress={onBack} />
+      ) : (
+        <IconBtn icon="back" label="Voltar" plain back />
+      )
+    ) : null;
+
+  const header = hideHeader ? null : brandHeader ? (
+    <View
+      style={{
+        minHeight: 54,
+        paddingTop: 8,
+        paddingBottom: 2,
+        marginHorizontal: flush ? 16 : 0,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 10,
+        backgroundColor: 'transparent',
+        zIndex: 5,
+      }}
+    >
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+        <Text
+          accessibilityRole="header"
+          accessibilityLabel="JOGA"
+          maxFontSizeMultiplier={1.2}
+          style={{
+            fontFamily: displayFamily,
+            fontSize: 24,
+            lineHeight: 26,
+            letterSpacing: 0.6,
+            textTransform: 'uppercase',
+            color: palette.ink,
+            includeFontPadding: false,
+          }}
+        >
+          JOGA
+        </Text>
+        <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: palette.lime }} />
+      </View>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        {rightNode ??
+          (right ? <IconBtn icon={right} label={title ?? 'Ação'} go={rightGo} /> : null)}
+        {backButton}
+      </View>
+    </View>
+  ) : (
     <View
       style={{
         minHeight: 54,
@@ -2286,17 +2304,11 @@ export function Page({
         flexDirection: 'row',
         alignItems: 'center',
         gap: 10,
-        backgroundColor: palette.bg,
+        backgroundColor: 'transparent',
         zIndex: 5,
       }}
     >
-      {back && nav.canGoBack ? (
-        onBack ? (
-          <IconBtn icon="back" label="Voltar" plain onPress={onBack} />
-        ) : (
-          <IconBtn icon="back" label="Voltar" plain back />
-        )
-      ) : null}
+      {backButton}
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text
           accessibilityRole="header"
@@ -2306,10 +2318,9 @@ export function Page({
           maxFontSizeMultiplier={1.2}
           style={{
             fontSize: 16,
-            lineHeight: 18,
-            fontWeight: '900',
-            letterSpacing: 0.4,
-            textTransform: 'uppercase',
+            lineHeight: 19,
+            fontWeight: '800',
+            letterSpacing: -0.1,
             color: palette.ink,
           }}
         >
@@ -2329,20 +2340,33 @@ export function Page({
     </View>
   );
 
+  const footerNode = footer ? (
+    <View
+      style={{
+        paddingHorizontal: flush ? 0 : space.screenX,
+        paddingTop: 10,
+        paddingBottom: 12 + contentBottomInset,
+      }}
+    >
+      {footer}
+    </View>
+  ) : null;
+
   if (!scroll) {
     return (
       <KeyboardAvoidingView style={{ flex: 1, backgroundColor: palette.bg }} behavior="padding">
         <View
           style={{
             flex: 1,
-            paddingHorizontal: flush ? 0 : 16,
+            paddingHorizontal: flush ? 0 : space.screenX,
             paddingBottom: contentBottomInset,
             alignItems: center ? 'center' : 'stretch',
           }}
         >
           {header}
-          <View style={{ flex: 1, gap: 14 }}>{children}</View>
+          <View style={{ flex: 1, gap: space.gap }}>{children}</View>
         </View>
+        {footerNode}
       </KeyboardAvoidingView>
     );
   }
@@ -2361,9 +2385,9 @@ export function Page({
         onLayout={restoreOffset}
         onContentSizeChange={restoreOffset}
         contentContainerStyle={{
-          paddingHorizontal: flush ? 0 : 16,
-          paddingBottom: 26 + contentBottomInset,
-          gap: 14,
+          paddingHorizontal: flush ? 0 : space.screenX,
+          paddingBottom: (footerNode ? 18 : 26) + contentBottomInset,
+          gap: space.gap,
           alignItems: center ? 'center' : 'stretch',
         }}
         showsVerticalScrollIndicator={false}
@@ -2371,6 +2395,7 @@ export function Page({
         {header}
         {children}
       </ScrollView>
+      {footerNode}
     </KeyboardAvoidingView>
   );
 }

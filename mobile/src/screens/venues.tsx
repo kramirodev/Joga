@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Image, Linking, View } from 'react-native';
+import { Image, Linking, Pressable, View } from 'react-native';
 import * as Location from 'expo-location';
 
 import { api, apiAssetUrl, ApiError } from '../api/client';
@@ -30,6 +30,7 @@ import {
   Chip,
   ChipRow,
   EmptyState,
+  IconBtn,
   Input,
   Kv,
   ListRow,
@@ -39,9 +40,6 @@ import {
   Photo,
   PlayerRow,
   Row,
-  Seg,
-  SegBtn,
-  SegContent,
   StateScreen,
   Textarea,
   TextBtn,
@@ -77,6 +75,8 @@ import {
   type VenueFilters,
 } from '../ui/venueFilters';
 import { Text } from '../ui/text';
+import { Muted, Kicker, ScreenHero } from '../ui/editorial';
+import { displayFamily } from '../ui/theme';
 import type { ScreenDef } from './types';
 
 type ToastNav = {
@@ -2449,14 +2449,11 @@ function matchBadge(state: string) {
   return <Badge tone="lime">CONFIRMADA</Badge>;
 }
 
-function averageMatchTitle(match: MatchSummary) {
-  return `${shortDateTime(match.scheduled_start_at)}`;
-}
-
 function Matches() {
   const nav = useNav();
+  const { palette } = useTheme();
   const { matches, loadMatches } = useApp();
-  const [tab, setTab] = useState('Em andamento');
+  const [tab, setTab] = useState('Próximas');
   const [now] = useState(() => Date.now());
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
@@ -2500,114 +2497,328 @@ function Matches() {
       ),
     );
   }, [matches, tab, now]);
+  const sorted = useMemo(
+    () =>
+      [...filtered].sort(
+        (left, right) =>
+          new Date(left.scheduled_start_at).getTime() -
+          new Date(right.scheduled_start_at).getTime(),
+      ),
+    [filtered],
+  );
+
+  const dayLabel = (iso: string) => {
+    const value = new Date(iso);
+    const today = new Date();
+    const startOfDay = (date: Date) =>
+      new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+    const diff = Math.round((startOfDay(value) - startOfDay(today)) / 86_400_000);
+    if (diff === 0) return 'Hoje';
+    if (diff === 1) return 'Amanhã';
+    if (diff === -1) return 'Ontem';
+    return value.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '');
+  };
+
+  const stateLine = (value: string) => {
+    if (value === 'PENDING_CONFIRMATION') return 'Aguardando confirmação';
+    if (value === 'READY') return 'Confirmada';
+    if (value === 'IN_PROGRESS') return 'Em andamento';
+    if (value === 'RESULT_PENDING') return 'Resultado pendente';
+    if (value === 'DISPUTED') return 'Resultado contestado';
+    if (value === 'FINALIZED') return 'Encerrada';
+    if (value === 'CANCELLED') return 'Cancelada';
+    if (value === 'EXPIRED') return 'Expirada';
+    return 'Anulada';
+  };
+  const nextId = sorted.find(
+    (match) => !['FINALIZED', 'CANCELLED', 'EXPIRED', 'VOIDED'].includes(match.state),
+  )?.id;
   return (
-    <Page title="Partidas">
-      <Seg>
-        {['Em andamento', 'Próximas', 'Histórico'].map((item) => (
-          <SegBtn key={item} on={tab === item} onPress={() => setTab(item)}>
-            {item}
-          </SegBtn>
-        ))}
-      </Seg>
-      <SegContent value={tab}>
-        {loading ? (
-          <LoadingState label="Buscando suas partidas." variant="cards" />
-        ) : failed ? (
-          <StateScreen
-            icon="wifi-off"
-            title="Não foi possível carregar suas partidas"
-            text="Verifique a conexão e tente novamente. A partida em andamento continua reservada."
-            actions={
-              <Btn tone="primary" onPress={retry}>
-                Tentar novamente
-              </Btn>
-            }
-          />
-        ) : filtered.length > 0 ? (
-          filtered.map((match) => (
-            <View key={match.id} style={{ gap: 8 }}>
-              <Card
-                onPress={() =>
-                  nav.go(match.state === 'FINALIZED' ? 'match-detail' : 'lobby-detail', {
-                    matchId: match.id,
-                  })
-                }
+    <Page brandHeader rightNode={<Muted>Atualizado · 15s</Muted>}>
+      <ScreenHero
+        art="matches"
+        artWidth={195}
+        artHeight={188}
+        artRight={-50}
+        titleWidth="56%"
+        title="PARTIDAS"
+        titleLines={1}
+        titleSize={60}
+        titleColor="ink"
+        kickerTone="muted"
+        kicker={`Agenda · ${sorted[0] ? `${dayLabel(sorted[0].scheduled_start_at)} ${timeOnly(sorted[0].scheduled_start_at)}` : 'sem partidas'}`}
+        subtitle="Seu próximo jogo abre check-in em instantes. Confirme presença no horário."
+      />
+
+      <View
+        style={{
+          flexDirection: 'row',
+          gap: 24,
+          borderBottomWidth: 1,
+          borderBottomColor: palette.line,
+        }}
+      >
+        {['Próximas', 'Em andamento', 'Histórico'].map((item) => {
+          const active = tab === item;
+          return (
+            <Pressable
+              key={item}
+              onPress={() => setTab(item)}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
+              style={({ pressed }) => ({
+                paddingBottom: 10,
+                borderBottomWidth: 2,
+                borderBottomColor: active ? palette.ink : 'transparent',
+                opacity: pressed ? 0.7 : 1,
+              })}
+            >
+              <Text
+                style={{
+                  fontSize: 14,
+                  lineHeight: 19,
+                  fontWeight: active ? '800' : '500',
+                  color: active ? palette.ink : palette.muted,
+                }}
               >
-                <Row between>
-                  {matchBadge(match.state)}
-                  <Txt variant="tiny">{averageMatchTitle(match)}</Txt>
-                </Row>
-                <Txt variant="h2" style={{ marginTop: 7, marginBottom: 2 }}>
-                  Partida
-                </Txt>
-                <Txt variant="tiny">
-                  {match.state === 'RESULT_PENDING' || match.state === 'DISPUTED'
-                    ? 'Resultado divergente · divisão congelada'
-                    : `${match.my_status === 'confirmed' ? 'Participação confirmada' : 'Aguardando confirmação'} · ${match.participants?.length ?? 10} jogadores`}
-                </Txt>
-              </Card>
-              {match.state === 'PENDING_CONFIRMATION' ? (
-                <Btn tone="primary" small onPress={() => nav.go('lobby-t1', { matchId: match.id })}>
-                  Confirmar participação
-                </Btn>
-              ) : match.state === 'RESULT_PENDING' || match.state === 'DISPUTED' ? (
-                <BtnRow>
-                  <Btn
-                    tone="primary"
-                    small
-                    onPress={() => nav.go('report-result', { matchId: match.id })}
-                  >
-                    Relatar resultado
-                  </Btn>
-                  <Btn
-                    tone="ghost"
-                    small
-                    onPress={() => nav.go('result-review', { matchId: match.id })}
-                  >
-                    Ver análise
-                  </Btn>
-                </BtnRow>
-              ) : match.state !== 'FINALIZED' ? (
-                <BtnRow>
-                  <Btn
-                    tone="primary"
-                    small
-                    onPress={() => nav.go('checkin-pre', { matchId: match.id })}
-                  >
-                    Fazer check-in
-                  </Btn>
-                  <Btn
-                    tone="ghost"
-                    small
-                    onPress={() => nav.go('lobby-detail', { matchId: match.id })}
-                  >
-                    Ver lobby
-                  </Btn>
-                </BtnRow>
-              ) : null}
-            </View>
-          ))
-        ) : (
-          <EmptyState
-            title={
-              tab === 'Histórico'
-                ? 'Nenhuma partida no histórico'
-                : tab === 'Próximas'
-                  ? 'Nenhuma partida futura'
-                  : 'Nenhuma partida em andamento'
-            }
-            text="Quando você confirmar uma partida, ela aparece aqui."
-            actions={
-              <Btn tone="primary" icon="search" onPress={() => nav.go('queue', { mode: 'casual' })}>
-                Buscar partida
-              </Btn>
-            }
+                {item}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      {loading ? (
+        <LoadingState label="Buscando suas partidas." variant="cards" />
+      ) : failed ? (
+        <StateScreen
+          icon="wifi-off"
+          title="Não foi possível carregar suas partidas"
+          text="Verifique a conexão e tente novamente. A partida em andamento continua reservada."
+          actions={
+            <Btn tone="primary" onPress={retry}>
+              Tentar novamente
+            </Btn>
+          }
+        />
+      ) : sorted.length > 0 ? (
+        <View style={{ gap: 26, paddingLeft: 24 }}>
+          <View
+            pointerEvents="none"
+            style={{
+              position: 'absolute',
+              left: 6,
+              top: 6,
+              bottom: 6,
+              width: 1,
+              backgroundColor: palette.line,
+            }}
           />
-        )}
-      </SegContent>
-      <Btn tone="ghost" go="match-history">
-        Ver histórico completo
-      </Btn>
+          {sorted.map((match) => {
+            const next = match.id === nextId;
+            const participants = match.participants?.length ?? 0;
+            const done = ['FINALIZED', 'CANCELLED', 'EXPIRED', 'VOIDED'].includes(match.state);
+            return (
+              <View key={match.id} style={{ gap: 4 }}>
+                <View
+                  pointerEvents="none"
+                  style={{
+                    position: 'absolute',
+                    left: next ? -24 : -21,
+                    top: 6,
+                    width: next ? 14 : 10,
+                    height: next ? 14 : 10,
+                    borderRadius: 7,
+                    borderWidth: next ? 4 : 0,
+                    borderColor: palette.surface,
+                    backgroundColor: next ? palette.lime : done ? palette.lineStrong : palette.ink,
+                  }}
+                />
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'baseline',
+                    justifyContent: 'space-between',
+                    gap: 12,
+                  }}
+                >
+                  <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 10 }}>
+                    <Text
+                      style={{
+                        fontFamily: displayFamily,
+                        fontSize: 30,
+                        lineHeight: 32,
+                        letterSpacing: -0.5,
+                        color: next ? palette.ink : palette.muted,
+                        fontVariant: ['tabular-nums'],
+                      }}
+                    >
+                      {timeOnly(match.scheduled_start_at)}
+                    </Text>
+                    <Text
+                      style={{
+                        fontSize: 11,
+                        lineHeight: 15,
+                        fontWeight: '800',
+                        letterSpacing: 1.2,
+                        textTransform: 'uppercase',
+                        color: palette.muted,
+                      }}
+                    >
+                      {`${dayLabel(match.scheduled_start_at)} · ${stateLine(match.state)}`}
+                    </Text>
+                  </View>
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      lineHeight: 16,
+                      fontWeight: '700',
+                      color: next ? palette.ink : palette.muted,
+                      fontVariant: ['tabular-nums'],
+                    }}
+                  >
+                    {`${participants} jogadores`}
+                  </Text>
+                </View>
+                <View
+                  style={{
+                    marginTop: 2,
+                    paddingBottom: 18,
+                    borderBottomWidth: 1,
+                    borderBottomColor: palette.line,
+                    gap: 10,
+                  }}
+                >
+                  <View style={{ gap: 2 }}>
+                    <Text
+                      numberOfLines={1}
+                      style={{
+                        fontSize: 15,
+                        lineHeight: 21,
+                        fontWeight: '800',
+                        color: palette.ink,
+                      }}
+                    >
+                      {`Partida · ${match.my_status === 'confirmed' ? 'presença confirmada' : 'presença pendente'}`}
+                    </Text>
+                    <Text style={{ fontSize: 13, lineHeight: 18, color: palette.muted }}>
+                      {`${dateOnly(match.scheduled_start_at)} · ${stateLine(match.state)}`}
+                    </Text>
+                  </View>
+                  {!done ? (
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 10,
+                      }}
+                    >
+                      {match.state === 'PENDING_CONFIRMATION' ? (
+                        <Btn
+                          small
+                          block={false}
+                          tone="primary"
+                          onPress={() => nav.go('lobby-t1', { matchId: match.id })}
+                        >
+                          Confirmar presença
+                        </Btn>
+                      ) : match.state === 'RESULT_PENDING' || match.state === 'DISPUTED' ? (
+                        <Btn
+                          small
+                          block={false}
+                          tone="primary"
+                          onPress={() => nav.go('report-result', { matchId: match.id })}
+                        >
+                          Relatar resultado
+                        </Btn>
+                      ) : (
+                        <Btn
+                          small
+                          block={false}
+                          tone="primary"
+                          onPress={() => nav.go('checkin-pre', { matchId: match.id })}
+                        >
+                          Fazer check-in
+                        </Btn>
+                      )}
+                      <Pressable
+                        onPress={() =>
+                          nav.go(match.state === 'FINALIZED' ? 'match-detail' : 'lobby-detail', {
+                            matchId: match.id,
+                          })
+                        }
+                        accessibilityRole="button"
+                        style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 12.5,
+                            lineHeight: 17,
+                            fontWeight: '700',
+                            color: palette.muted,
+                          }}
+                        >
+                          Ver detalhes →
+                        </Text>
+                      </Pressable>
+                    </View>
+                  ) : (
+                    <Pressable
+                      onPress={() => nav.go('match-detail', { matchId: match.id })}
+                      accessibilityRole="button"
+                      style={({ pressed }) => ({
+                        opacity: pressed ? 0.6 : 1,
+                        alignSelf: 'flex-start',
+                      })}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 12.5,
+                          lineHeight: 17,
+                          fontWeight: '700',
+                          color: palette.ink,
+                        }}
+                      >
+                        Resumo →
+                      </Text>
+                    </Pressable>
+                  )}
+                </View>
+              </View>
+            );
+          })}
+        </View>
+      ) : (
+        <EmptyState
+          title={
+            tab === 'Histórico'
+              ? 'Nenhuma partida no histórico'
+              : tab === 'Próximas'
+                ? 'Nenhuma partida futura'
+                : 'Nenhuma partida em andamento'
+          }
+          text="Quando você confirmar uma partida, ela aparece aqui."
+          actions={
+            <Btn tone="primary" icon="search" onPress={() => nav.go('queue', { mode: 'casual' })}>
+              Buscar partida
+            </Btn>
+          }
+        />
+      )}
+      <Pressable
+        onPress={() => nav.go('match-history')}
+        accessibilityRole="button"
+        style={({ pressed }) => ({
+          opacity: pressed ? 0.6 : 1,
+          alignSelf: 'flex-start',
+          paddingVertical: 6,
+        })}
+      >
+        <Text style={{ fontSize: 13, lineHeight: 18, fontWeight: '700', color: palette.muted }}>
+          Ver histórico completo →
+        </Text>
+      </Pressable>
     </Page>
   );
 }
@@ -2681,7 +2892,7 @@ function MatchHistory() {
 function MatchDetail() {
   const nav = useNav();
   const { palette } = useTheme();
-  const { matches, session, ratings, primaryFormatId } = useApp();
+  const { matches, session, ratings, primaryFormatId, profile } = useApp();
   const matchId = typeof nav.params.matchId === 'string' ? nav.params.matchId : null;
   const [detail, setDetail] = useState<MatchSummary | null>(null);
   const match = detail ?? matches.find((item) => item.id === matchId);
@@ -2700,116 +2911,325 @@ function MatchDetail() {
   }, [matchId, session]);
   const rating = primaryFormatId ? ratings[primaryFormatId] : undefined;
   const participants = match?.participants ?? [];
-  const participantNames = participants.length
-    ? participants.slice(0, 10).map((item) => item.display_name ?? 'J')
-    : [];
+  const teamA = participants.filter((item) => item.team === 1);
+  const teamB = participants.filter((item) => item.team === 2);
+  const outcome = result?.final_result ?? null;
+  const myTeam = participants.find((item) => item.user_id === profile?.user_id)?.team ?? null;
+  const someoneWon = outcome === 'TEAM_1' || outcome === 'TEAM_2';
+  const won = someoneWon && myTeam != null && outcome === `TEAM_${myTeam}`;
+  const lost = someoneWon && myTeam != null && !won;
+  const headline = won
+    ? 'VITÓRIA'
+    : lost
+      ? 'DERROTA'
+      : outcome === 'DRAW'
+        ? 'EMPATE'
+        : outcome
+          ? 'ENCERRADA'
+          : 'EM ANDAMENTO';
+  const checkedIn = participants.filter((item) => item.status === 'checked_in').length;
   return (
-    <Page title="Partida concluída">
-      <Card tone="ink">
-        <Row between>
-          <Badge tone="green">FINALIZADA</Badge>
-          <Badge>RANQUEADA</Badge>
-        </Row>
-        <Txt
-          variant="display"
-          color="onInk"
-          style={{ fontSize: 30, marginTop: 10, marginBottom: 4 }}
-        >
-          {result?.final_result === 'TEAM_1'
-            ? 'Time A venceu'
-            : result?.final_result === 'TEAM_2'
-              ? 'Time B venceu'
-              : result?.final_result === 'DRAW'
-                ? 'Empate'
-                : 'Resultado não registrado'}
-        </Txt>
-        <Txt variant="tiny" color="softOnInk">
-          {match ? `Partida · ${dateOnly(match.scheduled_start_at)}` : 'Partida'}
-        </Txt>
-      </Card>
-      <View style={{ flexDirection: 'row', gap: 8 }}>
-        <Card style={{ flex: 1 }} padding={12}>
-          <Txt variant="label" align="center">
-            Divisão
-          </Txt>
-          <Txt variant="h3" align="center" style={{ marginTop: 4 }}>
-            {rating?.provisional ? 'Provisório' : rating ? divisionLabel(rating.division) : '—'}
-          </Txt>
-          <Txt variant="tiny" align="center">
-            atual
-          </Txt>
-        </Card>
-        <Card style={{ flex: 1 }} padding={12}>
-          <Txt variant="label" align="center">
-            Partidas
-          </Txt>
-          <Txt variant="num" align="center" style={{ fontSize: 24 }}>
-            {rating?.matches_played ?? 0}
-          </Txt>
-          <Txt variant="tiny" align="center">
-            ranqueadas
-          </Txt>
-        </Card>
-      </View>
-      <Card>
-        <Txt variant="h3">Times</Txt>
-        <Row between style={{ marginTop: 8 }}>
-          <Txt variant="tiny">Time A · {participants.filter((item) => item.team === 1).length}</Txt>
-          <Txt variant="tiny">Time B · {participants.filter((item) => item.team === 2).length}</Txt>
-        </Row>
-        <View style={{ flexDirection: 'row', marginTop: 8 }}>
-          {participantNames.map((name, index) => (
-            <View key={index} style={{ marginLeft: index === 0 ? 0 : -6 }}>
-              <IdentityBadge size={34} identity={identityFromSeed(name)} palette={palette} />
-            </View>
-          ))}
+    <Page
+      brandHeader
+      rightNode={<IconBtn icon="share" label="Compartilhar" modal="share" />}
+      footer={
+        <View style={{ gap: 12 }}>
+          <Btn onPress={() => nav.go('match-history')}>Voltar às partidas</Btn>
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              paddingHorizontal: 8,
+            }}
+          >
+            {[
+              { label: 'Contestar resultado', go: 'dispute' },
+              { label: 'Compartilhar', go: null },
+              { label: 'Suporte', go: 'support' },
+            ].map((item) => (
+              <Pressable
+                key={item.label}
+                onPress={() => {
+                  if (item.go) {
+                    nav.go(item.go, { matchId: match?.id });
+                    return;
+                  }
+                  nav.openModal('share');
+                }}
+                accessibilityRole="button"
+                style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+              >
+                <Text
+                  style={{
+                    fontSize: 12.5,
+                    lineHeight: 17,
+                    fontWeight: '500',
+                    color: palette.muted,
+                  }}
+                >
+                  {item.label}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
         </View>
-      </Card>
-      <Card>
-        <Kv
-          label="Presença"
-          value={
-            participants.length
-              ? `${participants.filter((item) => item.status === 'checked_in').length} de ${participants.length}`
-              : '—'
-          }
-        />
-        <Kv
-          label="Duração"
-          value={
-            match
-              ? `${Math.max(
-                  0,
-                  Math.round(
-                    (new Date(match.scheduled_end_at).getTime() -
-                      new Date(match.scheduled_start_at).getTime()) /
-                      60_000,
-                  ),
-                )} min`
-              : '—'
-          }
-        />
-        <Kv
-          label="Resultado"
-          value={
-            result?.final_result === 'TEAM_1'
-              ? 'Time A venceu'
-              : result?.final_result === 'TEAM_2'
-                ? 'Time B venceu'
-                : result?.final_result === 'DRAW'
-                  ? 'Empate'
-                  : 'Não registrado'
-          }
-        />
-      </Card>
-      <BtnRow>
-        <Btn tone="ghost" go="booking-history">
-          Ver recibo
-        </Btn>
-        <Btn tone="ghost" go="support">
-          Reportar problema
-        </Btn>
-      </BtnRow>
+      }
+    >
+      <View style={{ gap: 12, paddingTop: 2 }}>
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+          }}
+        >
+          <Kicker tone="ink">
+            {`${outcome === 'DRAW' ? 'Empate' : someoneWon ? 'Resultado' : 'Partida'} · Ranqueado`}
+          </Kicker>
+          <Text
+            style={{
+              fontSize: 12,
+              lineHeight: 16,
+              color: palette.muted,
+              fontVariant: ['tabular-nums'],
+            }}
+          >
+            {rating
+              ? `${rating.provisional ? 'Provisório' : divisionLabel(rating.division)} · `
+              : ''}
+            {`${participants.length} jogadores`}
+          </Text>
+        </View>
+
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 16,
+            paddingVertical: 6,
+          }}
+        >
+          <Text
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            maxFontSizeMultiplier={1.1}
+            style={{
+              flexShrink: 1,
+              fontFamily: displayFamily,
+              fontSize: 66,
+              lineHeight: 60,
+              letterSpacing: -1.4,
+              textTransform: 'uppercase',
+              color: won ? palette.limeDeep : palette.ink,
+            }}
+          >
+            {headline}
+          </Text>
+          <View style={{ alignItems: 'flex-end' }}>
+            <Text
+              style={{
+                fontFamily: displayFamily,
+                fontSize: 28,
+                lineHeight: 30,
+                color: palette.ink,
+                fontVariant: ['tabular-nums'],
+              }}
+            >
+              {`${checkedIn}/${participants.length || '—'}`}
+            </Text>
+            <Text style={{ fontSize: 11, lineHeight: 15, color: palette.muted }}>presenças</Text>
+          </View>
+        </View>
+
+        <Text style={{ fontSize: 14, lineHeight: 20, fontWeight: '500', color: palette.muted }}>
+          {someoneWon
+            ? `${outcome === 'TEAM_1' ? 'Time A' : 'Time B'} venceu a partida. ${
+                checkedIn === participants.length && participants.length > 0
+                  ? 'Presença validada para todos os jogadores.'
+                  : 'A presença é validada no check-in.'
+              }`
+            : outcome === 'DRAW'
+              ? 'A partida terminou empatada.'
+              : 'O resultado é registrado após o check-in dos jogadores.'}
+        </Text>
+      </View>
+
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 16,
+          borderTopWidth: 1,
+          borderBottomWidth: 1,
+          borderColor: palette.line,
+          paddingVertical: 16,
+        }}
+      >
+        <View style={{ flex: 1 }}>
+          <Text
+            style={{
+              fontSize: 11,
+              lineHeight: 15,
+              fontWeight: '800',
+              letterSpacing: 1.2,
+              textTransform: 'uppercase',
+              color: palette.ink,
+            }}
+          >
+            {`Time A · ${someoneWon && outcome === 'TEAM_1' ? 'Vencedor' : 'Adversário'}`}
+          </Text>
+          <Text
+            style={{
+              fontFamily: displayFamily,
+              fontSize: 30,
+              lineHeight: 32,
+              color: palette.ink,
+              marginTop: 2,
+              fontVariant: ['tabular-nums'],
+            }}
+          >
+            {`${teamA.length} jogadores`}
+          </Text>
+        </View>
+        <Text
+          style={{
+            fontSize: 11,
+            lineHeight: 15,
+            fontWeight: '800',
+            letterSpacing: 1.2,
+            textTransform: 'uppercase',
+            color: palette.muted,
+          }}
+        >
+          vs
+        </Text>
+        <View style={{ flex: 1, alignItems: 'flex-end' }}>
+          <Text
+            style={{
+              fontSize: 11,
+              lineHeight: 15,
+              fontWeight: '800',
+              letterSpacing: 1.2,
+              textTransform: 'uppercase',
+              color: palette.muted,
+            }}
+          >
+            {`Time B · ${someoneWon && outcome === 'TEAM_2' ? 'Vencedor' : 'Adversário'}`}
+          </Text>
+          <Text
+            style={{
+              fontFamily: displayFamily,
+              fontSize: 30,
+              lineHeight: 32,
+              color: palette.ink,
+              marginTop: 2,
+              fontVariant: ['tabular-nums'],
+            }}
+          >
+            {`${teamB.length} jogadores`}
+          </Text>
+        </View>
+      </View>
+
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 12,
+        }}
+      >
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={{ fontSize: 15, lineHeight: 21, fontWeight: '800', color: palette.ink }}>
+            {match ? `Partida · ${dateOnly(match.scheduled_start_at)}` : 'Partida'}
+          </Text>
+          <Text
+            style={{
+              fontSize: 13,
+              lineHeight: 18,
+              color: palette.muted,
+              fontVariant: ['tabular-nums'],
+            }}
+          >
+            {match
+              ? `${timeOnly(match.scheduled_start_at)} · ${participants.length} jogadores`
+              : 'Horário indisponível'}
+          </Text>
+        </View>
+        {myTeam != null ? (
+          <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: '800', color: palette.ink }}>
+            {participants.find((item) => item.user_id === profile?.user_id)?.status === 'checked_in'
+              ? 'Presença OK ✓'
+              : 'Check-in pendente'}
+          </Text>
+        ) : null}
+      </View>
+
+      <View style={{ gap: 16, borderTopWidth: 1, borderTopColor: palette.line, paddingTop: 16 }}>
+        {[
+          { label: 'Elenco Time A', list: teamA, winner: someoneWon && outcome === 'TEAM_1' },
+          { label: 'Elenco Time B', list: teamB, winner: someoneWon && outcome === 'TEAM_2' },
+        ].map((team) => (
+          <View
+            key={team.label}
+            style={{
+              paddingLeft: 12,
+              borderLeftWidth: 2,
+              borderLeftColor: team.winner ? palette.ink : palette.line,
+              gap: 4,
+            }}
+          >
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+              }}
+            >
+              <Text
+                style={{
+                  fontSize: 11,
+                  lineHeight: 15,
+                  fontWeight: '800',
+                  letterSpacing: 1.2,
+                  textTransform: 'uppercase',
+                  color: team.winner ? palette.ink : palette.muted,
+                }}
+              >
+                {`${team.label}${team.winner ? ' · vencedor' : ''}`}
+              </Text>
+              <Text
+                style={{
+                  fontSize: 12,
+                  lineHeight: 16,
+                  color: palette.muted,
+                  fontVariant: ['tabular-nums'],
+                }}
+              >
+                {`${team.list.length} jogadores`}
+              </Text>
+            </View>
+            <Text
+              numberOfLines={3}
+              style={{
+                fontSize: 15,
+                lineHeight: 21,
+                fontWeight: team.winner ? '700' : '500',
+                color: team.winner ? palette.ink : palette.muted,
+              }}
+            >
+              {team.list.length
+                ? team.list.map((item) => item.display_name ?? 'Jogador').join(' · ')
+                : 'Elenco ainda não definido'}
+            </Text>
+          </View>
+        ))}
+      </View>
     </Page>
   );
 }
@@ -3111,6 +3531,6 @@ export const venueScreens: ScreenDef[] = [
   { id: 'result-review', tab: 'jogar', render: () => <ResultReview /> },
   { id: 'matches', tab: 'partidas', render: () => <Matches /> },
   { id: 'match-history', tab: 'partidas', render: () => <MatchHistory /> },
-  { id: 'match-detail', tab: 'partidas', render: () => <MatchDetail /> },
+  { id: 'match-detail', tab: 'partidas', immersive: true, render: () => <MatchDetail /> },
   { id: 'booking-history', tab: 'perfil', render: () => <BookingHistory /> },
 ];
