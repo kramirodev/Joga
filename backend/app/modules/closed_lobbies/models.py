@@ -41,6 +41,13 @@ PAYMENT_SPLITS = ("OWNER_100", "OWNER_50", "ALL")
 CLOSED_LOBBY_STATUSES = ("OPEN", "FULL", "COURT_PENDING", "CONFIRMED", "CANCELLED")
 LEVELS = ("beginner", "intermediate", "advanced")
 
+# Como o lobby fechado se comporta diante da fila casual (ADR 0081, fase 2B3).
+# ``CLOSED`` é o padrão histórico e não aparece na fila; ``AUTO`` encaixa
+# jogadores da fila casual direto; ``APPROVAL`` só permite pedido de entrada,
+# aprovado pelo dono. Ranqueada nunca usa nenhum dos três.
+QUEUE_JOIN_MODES = ("CLOSED", "AUTO", "APPROVAL")
+JOIN_REQUEST_STATUSES = ("PENDING", "APPROVED", "DECLINED", "CANCELLED")
+
 MIN_CLOSED_LOBBY_PLAYERS = 2
 
 # Enquete de categoria (ADR 0056, Fase 2A). A categoria pública é a opção
@@ -81,6 +88,10 @@ class ClosedLobby(Base):
             "level IN ('beginner', 'intermediate', 'advanced')",
             name="level_valid",
         ),
+        CheckConstraint(
+            "queue_join_mode IN ('CLOSED', 'AUTO', 'APPROVAL')",
+            name="queue_join_mode_valid",
+        ),
         CheckConstraint("scheduled_end_at > scheduled_start_at", name="time_order_valid"),
         CheckConstraint("duration_minutes > 0", name="duration_positive"),
         CheckConstraint("min_players >= 2", name="min_players_valid"),
@@ -106,6 +117,12 @@ class ClosedLobby(Base):
         Index("ix_closed_lobbies_owner", "owner_id"),
         Index("ix_closed_lobbies_court_level", "court_type", "level"),
         Index("ix_closed_lobbies_booking", "booking_id"),
+        Index(
+            "ix_closed_lobbies_queue_mode",
+            "queue_join_mode",
+            "status",
+            "scheduled_start_at",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
@@ -119,6 +136,10 @@ class ClosedLobby(Base):
     court_type: Mapped[str] = mapped_column(String(10), nullable=False)
     payment_split: Mapped[str] = mapped_column(String(10), nullable=False, default="OWNER_100")
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="OPEN")
+    # Modo de entrada pela fila casual; nunca se aplica à fila ranqueada.
+    queue_join_mode: Mapped[str] = mapped_column(
+        String(10), nullable=False, default="CLOSED", server_default="CLOSED"
+    )
     level: Mapped[str] = mapped_column(String(20), nullable=False)
     scheduled_start_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     scheduled_end_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
@@ -237,6 +258,60 @@ class ClosedLobbyParticipant(Base):
     level: Mapped[str] = mapped_column(String(20), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow, server_default=func.now()
+    )
+
+
+class ClosedLobbyJoinRequest(Base):
+    """Pedido de entrada em lobby com ``queue_join_mode = 'APPROVAL'``.
+
+    O pedido nasce do jogador da fila casual e só o dono aprova ou recusa.
+    Aprovar ocupa uma vaga pelas mesmas regras de ``join`` (limite e saldo de
+    tickets da quadra privada); recusar e cancelar não tocam em participantes.
+    Só existe um pedido ``PENDING`` por lobby/jogador, garantido também por
+    índice único parcial.
+    """
+
+    __tablename__ = "closed_lobby_join_requests"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('PENDING', 'APPROVED', 'DECLINED', 'CANCELLED')",
+            name="status_valid",
+        ),
+        Index(
+            "uq_closed_lobby_join_requests_pending",
+            "lobby_id",
+            "user_id",
+            unique=True,
+            postgresql_where=text("status = 'PENDING'"),
+            sqlite_where=text("status = 'PENDING'"),
+        ),
+        Index("ix_closed_lobby_join_requests_lobby_status", "lobby_id", "status"),
+        Index("ix_closed_lobby_join_requests_user", "user_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    lobby_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("closed_lobbies.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    status: Mapped[str] = mapped_column(
+        String(10), nullable=False, default="PENDING", server_default="PENDING"
+    )
+    decided_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utcnow,
+        onupdate=utcnow,
+        server_default=func.now(),
     )
 
 

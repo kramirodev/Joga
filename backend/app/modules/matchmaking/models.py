@@ -84,6 +84,12 @@ class QueueEntry(Base):
     lobby_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("lobbies.id", ondelete="SET NULL"), nullable=True, index=True
     )
+    # Quando a fila casual é encaixada em um lobby fechado ``AUTO``, a partida
+    # não é um ``Lobby`` de matchmaking: o vínculo fica aqui e o app consulta o
+    # lobby fechado pelo endpoint próprio.
+    closed_lobby_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("closed_lobbies.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow, server_default=func.now()
     )
