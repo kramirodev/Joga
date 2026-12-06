@@ -22,6 +22,12 @@ import type {
   ClanMessage,
   ClanRanking,
   ClanUpdate,
+  ClosedLobbyCreateInput,
+  ClosedLobbyDetail,
+  ClosedLobbyJoinRequest,
+  ClosedLobbyListResponse,
+  ClosedLobbyQueueJoinMode,
+  ClosedLobbySuggestionsResponse,
   CpfStatus,
   Device,
   EmailCredential,
@@ -691,6 +697,91 @@ export const api = {
         body: { format_id: formatId, mode, court_preference: courtPreference },
         token,
       });
+    },
+    /** Lobbies fechados abertos à fila casual, com vaga, para o formato. */
+    lobbySuggestions(token: string, formatId?: string | null) {
+      return call<ClosedLobbySuggestionsResponse>(
+        `/matchmaking/lobby-suggestions${qs({ format_id: formatId ?? undefined })}`,
+        { token },
+      );
+    },
+  },
+
+  closedLobbies: {
+    list(
+      token: string,
+      options: {
+        sportId?: string | null;
+        formatId?: string | null;
+        courtType?: 'PUBLIC' | 'PRIVATE' | null;
+        startsAfter?: string | null;
+        startsBefore?: string | null;
+        limit?: number;
+        offset?: number;
+      } = {},
+    ) {
+      return call<ClosedLobbyListResponse>(
+        `/closed-lobbies${qs({
+          sport_id: options.sportId ?? undefined,
+          format_id: options.formatId ?? undefined,
+          court_type: options.courtType ?? undefined,
+          starts_after: options.startsAfter ?? undefined,
+          starts_before: options.startsBefore ?? undefined,
+          limit: options.limit ?? 20,
+          offset: options.offset ?? 0,
+        })}`,
+        { token },
+      );
+    },
+    get(token: string, lobbyId: string) {
+      return call<ClosedLobbyDetail>(`/closed-lobbies/${encodeURIComponent(lobbyId)}`, { token });
+    },
+    create(token: string, input: ClosedLobbyCreateInput) {
+      return call<ClosedLobbyDetail>('/closed-lobbies', {
+        method: 'POST',
+        body: input,
+        token,
+      });
+    },
+    /** `PATCH` do dono enquanto o lobby está `OPEN`/`FULL`. */
+    setQueueJoinMode(token: string, lobbyId: string, mode: ClosedLobbyQueueJoinMode) {
+      return call<ClosedLobbyDetail>(`/closed-lobbies/${encodeURIComponent(lobbyId)}`, {
+        method: 'PATCH',
+        body: { queue_join_mode: mode },
+        token,
+      });
+    },
+    /** `AUTO`: ocupa a vaga na hora, sem consumir ingressos. */
+    join(token: string, lobbyId: string) {
+      return call<ClosedLobbyDetail>(`/closed-lobbies/${encodeURIComponent(lobbyId)}/join`, {
+        method: 'POST',
+        token,
+      });
+    },
+    /** `APPROVAL`: registra um pedido para o dono decidir. */
+    requestJoin(token: string, lobbyId: string) {
+      return call<ClosedLobbyJoinRequest | ClosedLobbyDetail>(
+        `/closed-lobbies/${encodeURIComponent(lobbyId)}/join-requests`,
+        { method: 'POST', token },
+      );
+    },
+    listJoinRequests(token: string, lobbyId: string) {
+      return call<ClosedLobbyJoinRequest[]>(
+        `/closed-lobbies/${encodeURIComponent(lobbyId)}/join-requests`,
+        { token },
+      );
+    },
+    approveJoinRequest(token: string, lobbyId: string, requestId: string) {
+      return call<ClosedLobbyDetail>(
+        `/closed-lobbies/${encodeURIComponent(lobbyId)}/join-requests/${encodeURIComponent(requestId)}/approve`,
+        { method: 'POST', token },
+      );
+    },
+    declineJoinRequest(token: string, lobbyId: string, requestId: string) {
+      return call<ClosedLobbyJoinRequest>(
+        `/closed-lobbies/${encodeURIComponent(lobbyId)}/join-requests/${encodeURIComponent(requestId)}/decline`,
+        { method: 'POST', token },
+      );
     },
   },
 

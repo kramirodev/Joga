@@ -69,6 +69,7 @@ import {
 import { duration, easing, motionDuration, useReducedMotion } from '../ui/motion';
 import { PulseDot } from '../ui/PulseDot';
 import { Text } from '../ui/text';
+import { QueueLobbySuggestions } from './closedLobbies';
 
 type QueueStep = 1 | 2;
 type QueueView = 'overview' | 'edit';
@@ -1410,6 +1411,11 @@ export function QueueSearch() {
               <Txt variant="tiny">Preparando o lobby da partida…</Txt>
             )}
           </Card>
+        </Appear>
+      ) : null}
+      {!matchedEntry ? (
+        <Appear>
+          <QueueLobbySuggestions />
         </Appear>
       ) : null}
       <Appear>

@@ -1115,103 +1115,6 @@ function LobbyInviteReceived() {
   );
 }
 
-function LobbyOpen() {
-  const nav = useNav();
-  const { palette } = useTheme();
-  return (
-    <Page title="Lobbies abertos">
-      <ChipRow>
-        <Chip on>Futebol 5x5</Chip>
-        <Chip on>Hoje</Chip>
-        <Chip>Até 10 km</Chip>
-      </ChipRow>
-      <Card onPress={() => nav.go('lobby-detail')}>
-        <Row between>
-          <Badge tone="lime">2 VAGAS</Badge>
-          <Txt variant="tiny">20:00</Txt>
-        </Row>
-        <Txt variant="h2" style={{ marginTop: 6, marginBottom: 2 }}>
-          Arena Sul · 5x5
-        </Txt>
-        <Txt variant="tiny">Centro · 4,2 km · casual · 7 ingressos</Txt>
-        <Row between style={{ marginTop: 12 }}>
-          <View style={{ flexDirection: 'row' }}>
-            <IdentityBadge size={34} identity={identityFromSeed('lobby-a')} palette={palette} />
-            <IdentityBadge size={34} identity={identityFromSeed('lobby-b')} palette={palette} />
-            <IdentityBadge size={34} identity={identityFromSeed('lobby-c')} palette={palette} />
-          </View>
-          <Btn tone="primary" small block={false} onPress={() => nav.go('lobby-detail')}>
-            Entrar
-          </Btn>
-        </Row>
-      </Card>
-      <Card>
-        <Row between>
-          <Badge>CHEIO</Badge>
-          <Txt variant="tiny">21:00</Txt>
-        </Row>
-        <Txt variant="h2" style={{ marginTop: 6, marginBottom: 2 }}>
-          Arena Norte · 5x5
-        </Txt>
-        <Txt variant="tiny">Zona Norte · 8,1 km · casual · 6 ingressos</Txt>
-        <Row between style={{ marginTop: 12 }}>
-          <Txt variant="tiny">Fila de espera disponível</Txt>
-          <Btn tone="ghost" small block={false} go="lobby-full">
-            Esperar
-          </Btn>
-        </Row>
-      </Card>
-      <Btn tone="ghost" icon="plus" go="lobby-create">
-        Criar lobby manual
-      </Btn>
-    </Page>
-  );
-}
-
-function LobbyCreate() {
-  const [visibility, setVisibility] = useState('Aberto');
-  return (
-    <Page title="Criar lobby">
-      <Field label="Formato">
-        <Seg>
-          <SegBtn on>Futebol 5x5</SegBtn>
-          <SegBtn>Vôlei 6x6</SegBtn>
-        </Seg>
-      </Field>
-      <View style={{ flexDirection: 'row', gap: 10 }}>
-        <View style={{ flex: 1 }}>
-          <Field label="Data">
-            <Input defaultValue="2026-11-17" maxLength={10} />
-          </Field>
-        </View>
-        <View style={{ flex: 1 }}>
-          <Field label="Horário">
-            <Input defaultValue="20:00" maxLength={5} />
-          </Field>
-        </View>
-      </View>
-      <Field label="Local">
-        <Input defaultValue="Arena Sul · Centro" placeholder="Buscar quadra" maxLength={120} />
-      </Field>
-      <Field label="Visibilidade">
-        <Seg>
-          {['Aberto', 'Fechado'].map((item) => (
-            <SegBtn key={item} on={visibility === item} onPress={() => setVisibility(item)}>
-              {item}
-            </SegBtn>
-          ))}
-        </Seg>
-      </Field>
-      <Notice tone="blue" icon="lock">
-        Lobby fechado é benefício do passe.
-      </Notice>
-      <Btn tone="primary" go="lobby-detail">
-        Criar lobby
-      </Btn>
-    </Page>
-  );
-}
-
 function LobbyVote() {
   const nav = useNav();
   const [vote, setVote] = useState<'yes' | 'no' | null>(null);
@@ -2738,8 +2641,6 @@ export const coreScreens: ScreenDef[] = [
   { id: 'lobby-chat', tab: 'jogar', render: () => <LobbyChat /> },
   { id: 'lobby-invite', tab: 'jogar', render: () => <LobbyInvite /> },
   { id: 'lobby-invite-received', tab: 'social', render: () => <LobbyInviteReceived /> },
-  { id: 'lobby-open', tab: 'jogar', hidden: true, render: () => <LobbyOpen /> },
-  { id: 'lobby-create', tab: 'jogar', hidden: true, render: () => <LobbyCreate /> },
   { id: 'lobby-vote', tab: 'jogar', hidden: true, render: () => <LobbyVote /> },
   { id: 'lobby-canceled', tab: 'jogar', render: () => <LobbyCanceled /> },
   { id: 'lobby-full', tab: 'jogar', hidden: true, render: () => <LobbyFull /> },

@@ -226,6 +226,22 @@ export type QueueLobby = {
   duration_minutes: number;
 };
 
+/**
+ * Resumo do lobby fechado anexado a uma entrada da fila quando ela é encaixada
+ * (contrato de fila casual para lobbies fechados). Espelha `_entry_response` do
+ * backend, que devolve `closed_lobby` junto de `lobby=null`.
+ */
+export type ClosedLobbyQueueSummary = {
+  id: string;
+  format_id: string;
+  court_type: string;
+  queue_join_mode: ClosedLobbyQueueJoinMode;
+  status: string;
+  scheduled_start_at: string;
+  scheduled_end_at: string;
+  duration_minutes: number;
+};
+
 export type QueueEntry = {
   id: string;
   format_id: string;
@@ -237,6 +253,11 @@ export type QueueEntry = {
   created_at: string;
   expires_at: string;
   lobby: QueueLobby | null;
+  /**
+   * Lobby fechado que já encaixou esta entrada (`status="matched"`). Ausente nas
+   * respostas antigas; `null`/omitido significa que a entrada não tem closed lobby.
+   */
+  closed_lobby?: ClosedLobbyQueueSummary | null;
 };
 
 /**
@@ -259,6 +280,109 @@ export type QueueSelectionPayload = {
    * de `selections[]` e não preenche este campo.
    */
   court_preference?: QueueCourtPreference | null;
+};
+
+/**
+ * Como um lobby fechado recebe jogadores da fila casual (contrato de fila
+ * casual para lobbies fechados). `CLOSED` é o default de todo lobby existente.
+ */
+export type ClosedLobbyQueueJoinMode = 'CLOSED' | 'AUTO' | 'APPROVAL';
+
+export type ClosedLobbyPerson = {
+  user_id: string;
+  display_name: string | null;
+  tag: string;
+  avatar_url: string | null;
+};
+
+export type ClosedLobbySport = {
+  id: string;
+  slug: string;
+  name: string;
+};
+
+export type ClosedLobbyFormat = {
+  id: string;
+  slug: string;
+  name: string;
+  team_size: number;
+  total_participants: number;
+};
+
+export type ClosedLobbySummary = {
+  id: string;
+  type: 'closed';
+  court_type: 'PUBLIC' | 'PRIVATE' | string;
+  payment_split: string;
+  status: string;
+  /**
+   * Ausente em respostas antigas do backend: o app trata como `CLOSED` para
+   * nunca abrir um lobby por engano.
+   */
+  queue_join_mode?: ClosedLobbyQueueJoinMode | null;
+  level: string;
+  scheduled_start_at: string;
+  scheduled_end_at: string;
+  duration_minutes: number;
+  min_players: number;
+  max_players: number;
+  participant_count: number;
+  spots_left: number;
+  tickets_required_min: number | null;
+  sport: ClosedLobbySport;
+  format: ClosedLobbyFormat;
+  owner: ClosedLobbyPerson;
+};
+
+export type ClosedLobbyDetail = ClosedLobbySummary & {
+  participants: ClosedLobbyPerson[];
+  viewer: { is_owner: boolean; is_member: boolean };
+  tickets_balance: number;
+};
+
+export type ClosedLobbyListResponse = {
+  items: ClosedLobbySummary[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
+/** Pedido de entrada em lobby com `queue_join_mode="APPROVAL"`. */
+export type ClosedLobbyJoinRequest = {
+  /** Id do pedido: é ele que vai na URL de approve/decline. */
+  id: string;
+  lobby_id?: string;
+  user_id: string;
+  status?: string;
+  created_at?: string;
+  /** O backend pode devolver o jogador em `person`, `user` ou nos campos raiz. */
+  person?: ClosedLobbyPerson | null;
+  user?: ClosedLobbyPerson | null;
+  display_name?: string | null;
+  tag?: string | null;
+  avatar_url?: string | null;
+};
+
+/**
+ * `GET /matchmaking/lobby-suggestions` é lido de forma tolerante: a lista pode
+ * vir como array ou em `items`/`suggestions`/`lobbies`.
+ */
+export type ClosedLobbySuggestionsResponse =
+  | ClosedLobbySummary[]
+  | {
+      items?: ClosedLobbySummary[];
+      suggestions?: ClosedLobbySummary[];
+      lobbies?: ClosedLobbySummary[];
+    };
+
+export type ClosedLobbyCreateInput = {
+  format_id: string;
+  court_type: 'PUBLIC' | 'PRIVATE';
+  payment_split?: 'OWNER_100' | 'OWNER_50' | 'ALL';
+  level?: string | null;
+  scheduled_start_at: string;
+  duration_minutes?: number | null;
+  queue_join_mode: ClosedLobbyQueueJoinMode;
 };
 
 export type MatchParticipant = {

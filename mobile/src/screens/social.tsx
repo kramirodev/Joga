@@ -403,6 +403,12 @@ function Friends() {
             go: 'clan-discovery',
           },
           {
+            icon: 'users' as const,
+            title: 'Lobbies',
+            sub: 'Partidas fechadas e abertas à fila',
+            go: 'lobby-open',
+          },
+          {
             icon: 'trophy' as const,
             title: 'Ranking',
             sub: 'Sua posição individual por modalidade',
