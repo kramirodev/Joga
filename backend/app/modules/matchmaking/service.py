@@ -11,10 +11,12 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, cast
 
-from sqlalchemy import select, update
+from sqlalchemy import and_, or_, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 
+from app.modules.closed_lobbies.models import ClosedLobby, ClosedLobbyParticipant
+from app.modules.closed_lobbies.service import ClosedLobbyError, ClosedLobbyService
 from app.modules.identity.clock import ensure_utc, utcnow
 from app.modules.matches.service import create_match_for_lobby
 from app.modules.matchmaking.models import Lobby, LobbyParticipant, MatchmakingRun, QueueEntry
@@ -29,7 +31,9 @@ from app.modules.matchmaking.policy import (
     casual_rating_span,
     court_intersection,
     meeting_region,
+    overlaps,
     select_start,
+    windows_cover,
 )
 from app.modules.profile.models import (
     COURT_PREFERENCES,
@@ -234,11 +238,21 @@ class MatchmakingService:
         return list(
             self._session.scalars(
                 select(QueueEntry)
-                .join(Lobby, Lobby.id == QueueEntry.lobby_id)
+                .outerjoin(Lobby, Lobby.id == QueueEntry.lobby_id)
+                .outerjoin(ClosedLobby, ClosedLobby.id == QueueEntry.closed_lobby_id)
                 .where(
                     QueueEntry.user_id == user_id,
                     QueueEntry.status == "matched",
-                    Lobby.status == "scheduled",
+                    or_(
+                        and_(
+                            QueueEntry.lobby_id.is_not(None),
+                            Lobby.status == "scheduled",
+                        ),
+                        and_(
+                            QueueEntry.closed_lobby_id.is_not(None),
+                            ClosedLobby.status != "CANCELLED",
+                        ),
+                    ),
                 )
                 .order_by(
                     QueueEntry.matched_at.desc().nulls_last(),
@@ -573,12 +587,17 @@ class MatchmakingService:
     def _form_all(self, now: datetime) -> int:
         groups: dict[tuple[uuid.UUID, str], list[QueueEntry]] = defaultdict(list)
         waiting = self._lock_waiting(now)
+        self._busy = self._load_busy({entry.user_id for entry in waiting}, now)
+        # Antes de formar um lobby novo, a fila casual tenta ocupar vagas de
+        # lobbies fechados ``AUTO`` do mesmo formato. Ranqueada ignora os
+        # fechados por definição.
+        matched_users = self._fill_closed_lobbies(waiting, now)
+        waiting = [entry for entry in waiting if entry.status == "waiting"]
         # O pool considera TODAS as entradas `waiting`, nunca apenas a mais
         # recente do usuário.
         for entry in waiting:
             groups[(entry.format_id, entry.mode)].append(entry)
 
-        self._busy = self._load_busy({entry.user_id for entry in waiting}, now)
         # Sorteio uniforme da ordem dos grupos: quando um usuário tem entradas
         # elegíveis em mais de um grupo, só uma vira lobby neste ciclo e a
         # escolhida não depende da ordem de criação (ADR 0057).
@@ -586,7 +605,6 @@ class MatchmakingService:
         self._random.shuffle(group_keys)
 
         formed = 0
-        matched_users: set[uuid.UUID] = set()
         for format_id, mode in group_keys:
             sport_format = self._session.get(SportFormat, format_id)
             if sport_format is None or not sport_format.active:
@@ -602,6 +620,96 @@ class MatchmakingService:
             )
         return formed
 
+    def _fill_closed_lobbies(
+        self,
+        waiting: Sequence[QueueEntry],
+        now: datetime,
+    ) -> set[uuid.UUID]:
+        """Encaixa entradas casuais em lobbies fechados ``AUTO`` com vaga.
+
+        A compatibilidade é do formato, do horário (disponibilidade do jogador
+        e agenda) e do tipo de quadra; privada ainda exige o saldo mínimo de
+        tickets, conferido sem consumir. ``APPROVAL`` nunca entra aqui: só é
+        sugerido na API.
+        """
+
+        if not waiting:
+            return set()
+        lobbies = list(
+            self._session.scalars(
+                select(ClosedLobby)
+                .where(
+                    ClosedLobby.queue_join_mode == "AUTO",
+                    ClosedLobby.status == "OPEN",
+                    ClosedLobby.scheduled_start_at > now,
+                )
+                .order_by(ClosedLobby.scheduled_start_at.asc(), ClosedLobby.id.asc())
+                .with_for_update(skip_locked=True)
+            )
+        )
+        if not lobbies:
+            return set()
+
+        by_format: dict[uuid.UUID, list[QueueEntry]] = defaultdict(list)
+        for entry in waiting:
+            if entry.status == "waiting" and entry.mode == "casual":
+                by_format[entry.format_id].append(entry)
+
+        service = ClosedLobbyService(self._session)
+        matched_users: set[uuid.UUID] = set()
+        for lobby in lobbies:
+            sport_format = self._session.get(SportFormat, lobby.format_id)
+            if sport_format is None or not sport_format.active:
+                continue
+            for entry in by_format.get(lobby.format_id, ()):
+                if entry.status != "waiting" or entry.user_id in matched_users:
+                    continue
+                if not self._entry_fits_closed_lobby(entry, lobby, now):
+                    continue
+                try:
+                    service.join(lobby.id, entry.user_id, now=now)
+                except ClosedLobbyError:
+                    # Saldo insuficiente, vaga perdida na corrida ou lobby
+                    # fechado: a entrada continua na fila para outro ciclo.
+                    continue
+                entry.status = "matched"
+                entry.closed_lobby_id = lobby.id
+                entry.matched_at = now
+                entry.updated_at = now
+                matched_users.add(entry.user_id)
+                self._busy.setdefault(entry.user_id, []).append(
+                    (
+                        ensure_utc(lobby.scheduled_start_at),
+                        ensure_utc(lobby.scheduled_end_at),
+                    )
+                )
+            self._session.flush()
+        return matched_users
+
+    def _entry_fits_closed_lobby(
+        self,
+        entry: QueueEntry,
+        lobby: ClosedLobby,
+        now: datetime,
+    ) -> bool:
+        if lobby.format_id != entry.format_id:
+            return False
+        if lobby.court_type == "PUBLIC" and entry.court_preference == "PRIVATE_ONLY":
+            return False
+        if lobby.court_type == "PRIVATE" and entry.court_preference == "PUBLIC_ONLY":
+            return False
+        start = ensure_utc(lobby.scheduled_start_at)
+        end = ensure_utc(lobby.scheduled_end_at)
+        if start <= now or end <= start:
+            return False
+        if any(
+            overlaps(start, end, busy_start, busy_end)
+            for busy_start, busy_end in self._busy.get(entry.user_id, ())
+        ):
+            return False
+        availability = self._availability(entry.user_id)
+        return bool(availability) and windows_cover(availability, start, end)
+
     def _load_busy(
         self,
         user_ids: set[uuid.UUID],
@@ -614,7 +722,8 @@ class MatchmakingService:
         temporal — qualquer lobby de matchmaking ou manual que ainda não
         terminou conta, exceto ``cancelled``. ``completed`` com horário futuro
         continua ocupando pelo intervalo; ``completed`` no passado já é
-        descartado por ``scheduled_end_at > now``.
+        descartado por ``scheduled_end_at > now``. Lobby fechado também ocupa
+        o horário dos participantes, inclusive os encaixados pela fila.
         """
         busy: dict[uuid.UUID, list[tuple[datetime, datetime]]] = defaultdict(list)
         if not user_ids:
@@ -634,6 +743,21 @@ class MatchmakingService:
             )
         )
         for user_id, start, end in rows:
+            busy[user_id].append((ensure_utc(start), ensure_utc(end)))
+        closed_rows = self._session.execute(
+            select(
+                ClosedLobbyParticipant.user_id,
+                ClosedLobby.scheduled_start_at,
+                ClosedLobby.scheduled_end_at,
+            )
+            .join(ClosedLobby, ClosedLobby.id == ClosedLobbyParticipant.lobby_id)
+            .where(
+                ClosedLobbyParticipant.user_id.in_(user_ids),
+                ClosedLobby.status != "CANCELLED",
+                ClosedLobby.scheduled_end_at > now,
+            )
+        )
+        for user_id, start, end in closed_rows:
             busy[user_id].append((ensure_utc(start), ensure_utc(end)))
         return busy
 

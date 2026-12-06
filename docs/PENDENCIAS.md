@@ -286,14 +286,15 @@ Decisão do dono em 30/11/2026. **Não é agora.**
 
 ## Lobby fechado e fim da reserva avulsa (ADR 0081)
 
-Decisão de produto de 29/11/2026: a reserva avulsa de quadra é removida e a quadra só existe em lobby fechado, que pula o matchmaking. **Fase 1 do backend implementada e mergeada** (PR #126): criar/entrar/buscar/sair/cancelar, gate do passe, saldo mínimo sem consumir e quadra privada exigindo saldo na criação (ADR 0081 §10). **Fase 2** (enquete da ADR 0056, reserva/confirmação e split), app e painel pendentes.
+Decisão de produto de 29/11/2026: a reserva avulsa de quadra é removida e a quadra só existe em lobby fechado, que pula o matchmaking. **Fase 1 do backend implementada e mergeada** (PR #126): criar/entrar/buscar/sair/cancelar, gate do passe, saldo mínimo sem consumir e quadra privada exigindo saldo na criação (ADR 0081 §10). **Fases 2A (enquete, PR #129), 2B1 (quadra/reserva, PR #132) e 2B2 (rateio/kick, PR #133) mergeadas no `main`**; a **2B3** (lobby aberto à fila casual) está **nesta branch/PR**. O **app mobile consome lista, criação, detalhe, entrada `AUTO`, pedidos/aprovação/recusa `APPROVAL`, card na fila casual e PATCH do modo pelo dono no PR #140**; faltam enquete, pagamento/rateio, kick e compra de pacote, e o **painel web não consome** nada de lobby. A correção do consumo de tickets da 2B2 continua **pendente** (tabela abaixo).
 
 | Pendência | Gravidade | Próximo passo |
 |---|---|---|
 | Momento do hold/reserva de tickets entre a entrada e a confirmação da quadra, e o que ocorre se o saldo cair nesse intervalo | P0 | Produto + backend (ADR 0056/0049) |
 | Quem não paga a parte na confirmação: o lobby pede que compre outro pacote e, se recusar, remove (kick) e libera a vaga (decidido). Falta definir se o lobby espera substituto ou cancela a quadra com a vaga aberta, e o efeito no rateio | P0 | Produto + ADR 0039 |
+| Consumo de tickets na fase 2B2: hoje o `settle` debita a parte de cada participante assim que ela é paga, antes de a quadra estar 100% confirmada e paga. A regra do dono é consumir somente com todos confirmados e pagos, com o substituto cobrindo a vaga descoberta | P0 | Produto + backend (ADR 0039/0049) |
 | Definição de “menor quadra possível” por formato (piso de faixa e versionamento com a tabela 2D) | P0 | Produto + tabela 2D |
-| Implementação do lobby fechado no app e no painel (consumo da fase 1 e da fase 2: lista/busca, criação, entrada, enquete, pagamento, kick/compra de pacote, auditoria) | P0 | App + painel + backend |
+| Implementação do lobby fechado no app e no painel (consumo das fases 1, 2A–2B2 e 2B3): o app entrega lista, criação, detalhe, entrada `AUTO`, pedidos/aprovação/recusa `APPROVAL`, card na fila casual e PATCH do modo pelo dono no PR #140; faltam enquete de quadra, pagamento/rateio, kick, compra de pacote e todo o painel | P0 | App + painel + backend |
 | Filtro de distância e busca textual na descoberta de lobbies (a §2.8 pede distância; a fase 1 só filtra por esporte/formato, tipo de quadra, nível e horário) | P1 | App + backend |
 | Corrigir a fase 1 para não exigir piso de tickets ao entrar em lobby de quadra pública, como dizem a §2.4/§2.9, ou emendar a ADR | P1 | Backend |
 | Remoção efetiva da reserva avulsa: desativar endpoints no servidor, remover telas e a aba “Explorar”, preservando reservas históricas e recibos | P0 | Backend + app + painel |

@@ -26,12 +26,14 @@ from app.modules.bookings.service import CourtCandidate
 from app.modules.closed_lobbies.models import (
     PUBLIC_CATEGORY,
     ClosedLobby,
+    ClosedLobbyJoinRequest,
     ClosedLobbyParticipant,
     ClosedLobbyPoll,
     ClosedLobbySettlement,
 )
 from app.modules.closed_lobbies.service import (
     AlreadyJoined,
+    ApprovalRequired,
     CannotCancelConfirmed,
     CannotKickOwner,
     ClosedLobbyError,
@@ -46,7 +48,12 @@ from app.modules.closed_lobbies.service import (
     InvalidCourtChoice,
     InvalidFormat,
     InvalidPollCategory,
+    InvalidQueueJoinMode,
     InvalidStartTime,
+    JoinModeNotApproval,
+    JoinRequestAlreadyPending,
+    JoinRequestNotFound,
+    JoinRequestNotPending,
     KickTargetNotFound,
     LobbyCancelled,
     LobbyFull,
@@ -84,6 +91,8 @@ router = APIRouter(prefix="/closed-lobbies", tags=["closed-lobbies"])
 CourtType = Literal["PUBLIC", "PRIVATE"]
 PaymentSplit = Literal["OWNER_100", "OWNER_50", "ALL"]
 Level = Literal["beginner", "intermediate", "advanced"]
+QueueJoinMode = Literal["CLOSED", "AUTO", "APPROVAL"]
+JoinRequestStatus = Literal["PENDING", "APPROVED", "DECLINED", "CANCELLED"]
 
 PUBLIC_AVATAR_URL = "/api/v1/users/{user_id}/avatar/content"
 
@@ -95,6 +104,11 @@ class CreateClosedLobbyRequest(BaseModel):
     level: Level | None = None
     scheduled_start_at: datetime
     duration_minutes: int | None = None
+    queue_join_mode: QueueJoinMode = "CLOSED"
+
+
+class UpdateClosedLobbyRequest(BaseModel):
+    queue_join_mode: QueueJoinMode
 
 
 class PersonView(BaseModel):
@@ -124,6 +138,7 @@ class ClosedLobbySummaryView(BaseModel):
     court_type: str
     payment_split: str
     status: str
+    queue_join_mode: str
     level: str
     scheduled_start_at: datetime
     scheduled_end_at: datetime
@@ -141,6 +156,17 @@ class ClosedLobbySummaryView(BaseModel):
 class ViewerStateView(BaseModel):
     is_owner: bool
     is_member: bool
+
+
+class JoinRequestView(BaseModel):
+    id: UUID
+    lobby_id: UUID
+    user_id: UUID
+    status: JoinRequestStatus
+    created_at: datetime
+    decided_at: datetime | None
+    decided_by: UUID | None
+    person: PersonView
 
 
 class ClosedLobbyDetailView(ClosedLobbySummaryView):
@@ -389,6 +415,7 @@ def _summary(
         court_type=lobby.court_type,
         payment_split=lobby.payment_split,
         status=lobby.status,
+        queue_join_mode=lobby.queue_join_mode,
         level=lobby.level,
         scheduled_start_at=lobby.scheduled_start_at,
         scheduled_end_at=lobby.scheduled_end_at,
@@ -433,6 +460,15 @@ def _summaries(
     ]
 
 
+def lobby_summaries(
+    session: Session,
+    lobbies: list[ClosedLobby],
+) -> list[ClosedLobbySummaryView]:
+    """Resumo público reutilizável por outros endpoints (ex.: sugestões)."""
+
+    return _summaries(session, lobbies)
+
+
 def _detail(
     session: Session,
     service: ClosedLobbyService,
@@ -452,6 +488,23 @@ def _detail(
             is_member=viewer_id in member_ids,
         ),
         tickets_balance=ticket_balance(session, viewer_id),
+    )
+
+
+def _join_request_view(
+    session: Session,
+    request: ClosedLobbyJoinRequest,
+) -> JoinRequestView:
+    person = _people(session, {request.user_id})[request.user_id]
+    return JoinRequestView(
+        id=request.id,
+        lobby_id=request.lobby_id,
+        user_id=request.user_id,
+        status=cast(JoinRequestStatus, request.status),
+        created_at=ensure_utc(request.created_at),
+        decided_at=ensure_utc(request.decided_at) if request.decided_at else None,
+        decided_by=request.decided_by,
+        person=person,
     )
 
 
@@ -743,6 +796,18 @@ def _raise_known(exc: ClosedLobbyError) -> HTTPException:
         return _error(status.HTTP_403_FORBIDDEN, "not_lobby_owner")
     if isinstance(exc, CannotCancelConfirmed):
         return _error(status.HTTP_409_CONFLICT, "confirmed_lobby")
+    if isinstance(exc, ApprovalRequired):
+        return _error(status.HTTP_409_CONFLICT, "approval_required")
+    if isinstance(exc, JoinModeNotApproval):
+        return _error(status.HTTP_409_CONFLICT, "join_mode_not_approval")
+    if isinstance(exc, JoinRequestNotFound):
+        return _error(status.HTTP_404_NOT_FOUND, "join_request_not_found")
+    if isinstance(exc, JoinRequestAlreadyPending):
+        return _error(status.HTTP_409_CONFLICT, "join_request_already_pending")
+    if isinstance(exc, JoinRequestNotPending):
+        return _error(status.HTTP_409_CONFLICT, "join_request_not_pending")
+    if isinstance(exc, InvalidQueueJoinMode):
+        return _error(status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid_queue_join_mode")
     if isinstance(exc, PollNotFound):
         return _error(status.HTTP_404_NOT_FOUND, "poll_not_found")
     if isinstance(exc, PollAlreadyActive):
@@ -822,6 +887,7 @@ def create_closed_lobby(
             level=payload.level,
             scheduled_start_at=payload.scheduled_start_at,
             duration_minutes=payload.duration_minutes,
+            queue_join_mode=payload.queue_join_mode,
         )
         session.commit()
     except ClosedLobbyError as exc:
@@ -839,6 +905,7 @@ def list_closed_lobbies(
     format_id: Annotated[UUID | None, Query()] = None,
     court_type: Annotated[CourtType | None, Query()] = None,
     level: Annotated[Level | None, Query()] = None,
+    queue_join_mode: Annotated[QueueJoinMode | None, Query()] = None,
     starts_after: Annotated[datetime | None, Query()] = None,
     starts_before: Annotated[datetime | None, Query()] = None,
     limit: Annotated[int, Query(ge=1, le=50)] = 20,
@@ -851,6 +918,7 @@ def list_closed_lobbies(
         format_id=format_id,
         court_type=court_type,
         level=level,
+        queue_join_mode=queue_join_mode,
         starts_after=starts_after,
         starts_before=starts_before,
         limit=limit,
@@ -887,7 +955,10 @@ def join_closed_lobby(
     session: Annotated[Session, Depends(get_session)],
     service: Annotated[ClosedLobbyService, Depends(_service)],
 ) -> ClosedLobbyDetailView:
-    """Entra sem consumir tickets; exige o saldo mínimo do formato."""
+    """Entra sem consumir tickets; exige o saldo mínimo do formato.
+
+    Lobby em ``APPROVAL`` não aceita entrada direta: use ``join-requests``.
+    """
 
     try:
         lobby = service.join(lobby_id, current.user_id)
@@ -899,6 +970,140 @@ def join_closed_lobby(
         session.rollback()
         raise _error(status.HTTP_409_CONFLICT, "already_joined") from None
     return _detail(session, service, lobby, viewer_id=current.user_id)
+
+
+@router.patch("/{lobby_id}", response_model=ClosedLobbyDetailView)
+def update_closed_lobby(
+    lobby_id: UUID,
+    payload: UpdateClosedLobbyRequest,
+    current: Annotated[AuthenticatedSession, Depends(get_current_session)],
+    session: Annotated[Session, Depends(get_session)],
+    service: Annotated[ClosedLobbyService, Depends(_service)],
+) -> ClosedLobbyDetailView:
+    """O dono altera o modo de entrada pela fila enquanto ``OPEN``/``FULL``."""
+
+    try:
+        lobby = service.set_queue_join_mode(
+            lobby_id,
+            current.user_id,
+            payload.queue_join_mode,
+        )
+        session.commit()
+    except ClosedLobbyError as exc:
+        session.rollback()
+        raise _raise_known(exc) from None
+    return _detail(session, service, lobby, viewer_id=current.user_id)
+
+
+@router.post(
+    "/{lobby_id}/join-requests",
+    response_model=JoinRequestView,
+    status_code=status.HTTP_201_CREATED,
+)
+def request_closed_lobby_join(
+    lobby_id: UUID,
+    current: Annotated[AuthenticatedSession, Depends(get_current_session)],
+    session: Annotated[Session, Depends(get_session)],
+    service: Annotated[ClosedLobbyService, Depends(_service)],
+) -> JoinRequestView:
+    """Jogador pede entrada em lobby ``APPROVAL``; o dono decide depois."""
+
+    try:
+        request = service.request_join(lobby_id, current.user_id)
+        session.commit()
+    except ClosedLobbyError as exc:
+        session.rollback()
+        raise _raise_known(exc) from None
+    except IntegrityError:
+        session.rollback()
+        raise _error(status.HTTP_409_CONFLICT, "join_request_already_pending") from None
+    return _join_request_view(session, request)
+
+
+@router.get("/{lobby_id}/join-requests", response_model=list[JoinRequestView])
+def list_closed_lobby_join_requests(
+    lobby_id: UUID,
+    current: Annotated[AuthenticatedSession, Depends(get_current_session)],
+    session: Annotated[Session, Depends(get_session)],
+    service: Annotated[ClosedLobbyService, Depends(_service)],
+    request_status: Annotated[JoinRequestStatus | None, Query(alias="status")] = None,
+) -> list[JoinRequestView]:
+    """O dono lista todos os pedidos; o jogador lista apenas os próprios."""
+
+    try:
+        requests = service.join_requests(lobby_id, current.user_id, status=request_status)
+    except ClosedLobbyError as exc:
+        raise _raise_known(exc) from None
+    return [_join_request_view(session, request) for request in requests]
+
+
+@router.delete(
+    "/{lobby_id}/join-requests/{request_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def cancel_closed_lobby_join_request(
+    lobby_id: UUID,
+    request_id: UUID,
+    current: Annotated[AuthenticatedSession, Depends(get_current_session)],
+    session: Annotated[Session, Depends(get_session)],
+    service: Annotated[ClosedLobbyService, Depends(_service)],
+) -> None:
+    """O próprio jogador retira o pedido pendente."""
+
+    try:
+        service.cancel_join_request(lobby_id, request_id, current.user_id)
+        session.commit()
+    except ClosedLobbyError as exc:
+        session.rollback()
+        raise _raise_known(exc) from None
+
+
+@router.post(
+    "/{lobby_id}/join-requests/{request_id}/approve",
+    response_model=ClosedLobbyDetailView,
+)
+def approve_closed_lobby_join_request(
+    lobby_id: UUID,
+    request_id: UUID,
+    current: Annotated[AuthenticatedSession, Depends(get_current_session)],
+    session: Annotated[Session, Depends(get_session)],
+    service: Annotated[ClosedLobbyService, Depends(_service)],
+) -> ClosedLobbyDetailView:
+    """Dono aprova; aprovar ocupa a vaga e respeita limite/saldo."""
+
+    try:
+        service.approve_join_request(lobby_id, request_id, current.user_id)
+        lobby = service.get(lobby_id)
+        session.commit()
+    except ClosedLobbyError as exc:
+        session.rollback()
+        raise _raise_known(exc) from None
+    except IntegrityError:
+        session.rollback()
+        raise _error(status.HTTP_409_CONFLICT, "already_joined") from None
+    return _detail(session, service, lobby, viewer_id=current.user_id)
+
+
+@router.post(
+    "/{lobby_id}/join-requests/{request_id}/decline",
+    response_model=JoinRequestView,
+)
+def decline_closed_lobby_join_request(
+    lobby_id: UUID,
+    request_id: UUID,
+    current: Annotated[AuthenticatedSession, Depends(get_current_session)],
+    session: Annotated[Session, Depends(get_session)],
+    service: Annotated[ClosedLobbyService, Depends(_service)],
+) -> JoinRequestView:
+    """Dono recusa o pedido sem ocupar vaga."""
+
+    try:
+        request = service.decline_join_request(lobby_id, request_id, current.user_id)
+        session.commit()
+    except ClosedLobbyError as exc:
+        session.rollback()
+        raise _raise_known(exc) from None
+    return _join_request_view(session, request)
 
 
 @router.post("/{lobby_id}/leave", response_model=ClosedLobbyDetailView)

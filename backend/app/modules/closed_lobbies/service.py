@@ -60,8 +60,10 @@ from app.modules.closed_lobbies.models import (
     MIN_CLOSED_LOBBY_PLAYERS,
     POLL_DURATION_MINUTES,
     PUBLIC_CATEGORY,
+    QUEUE_JOIN_MODES,
     SETTLEMENT_PAYMENT_WINDOW_MINUTES,
     ClosedLobby,
+    ClosedLobbyJoinRequest,
     ClosedLobbyParticipant,
     ClosedLobbyPoll,
     ClosedLobbyPollEligible,
@@ -236,6 +238,30 @@ class KickTargetNotFound(ClosedLobbyError):
     """O alvo do kick não é participante ativo do lobby."""
 
 
+class InvalidQueueJoinMode(ClosedLobbyError):
+    """Modo de entrada pela fila desconhecido."""
+
+
+class ApprovalRequired(ClosedLobbyError):
+    """Lobby em ``APPROVAL`` exige pedido de entrada, não entra direto."""
+
+
+class JoinModeNotApproval(ClosedLobbyError):
+    """Pedido de entrada só existe em lobby com ``queue_join_mode = APPROVAL``."""
+
+
+class JoinRequestNotFound(ClosedLobbyError):
+    """Pedido de entrada inexistente neste lobby."""
+
+
+class JoinRequestAlreadyPending(ClosedLobbyError):
+    """Já existe pedido ``PENDING`` do mesmo jogador para o lobby."""
+
+
+class JoinRequestNotPending(ClosedLobbyError):
+    """Pedido já foi aprovado, recusado ou cancelado."""
+
+
 class SettlementBookingConflict(ClosedLobbyError):
     """A reserva recusou a quitação depois da conferência do rateio."""
 
@@ -349,9 +375,12 @@ class ClosedLobbyService:
         level: str | None,
         scheduled_start_at: datetime,
         duration_minutes: int | None = None,
+        queue_join_mode: str = "CLOSED",
         now: datetime | None = None,
     ) -> ClosedLobby:
         moment = ensure_utc(now or utcnow())
+        if queue_join_mode not in QUEUE_JOIN_MODES:
+            raise InvalidQueueJoinMode
         if not has_entitlement(
             self.session,
             owner_id,
@@ -393,6 +422,7 @@ class ClosedLobbyService:
             court_type=court_type,
             payment_split=payment_split,
             status="OPEN",
+            queue_join_mode=queue_join_mode,
             level=chosen_level,
             scheduled_start_at=start,
             scheduled_end_at=start + timedelta(minutes=duration),
@@ -420,6 +450,7 @@ class ClosedLobbyService:
         format_id: uuid.UUID | None = None,
         court_type: str | None = None,
         level: str | None = None,
+        queue_join_mode: str | None = None,
         starts_after: datetime | None = None,
         starts_before: datetime | None = None,
         limit: int = 20,
@@ -441,6 +472,8 @@ class ClosedLobbyService:
             conditions.append(ClosedLobby.court_type == court_type)
         if level is not None:
             conditions.append(ClosedLobby.level == level)
+        if queue_join_mode is not None:
+            conditions.append(ClosedLobby.queue_join_mode == queue_join_mode)
         if starts_after is not None:
             conditions.append(ClosedLobby.scheduled_start_at >= ensure_utc(starts_after))
         if starts_before is not None:
@@ -507,10 +540,27 @@ class ClosedLobbyService:
         *,
         now: datetime | None = None,
     ) -> ClosedLobby:
-        """Entra sem consumir tickets; recusa cheio, cancelado e duplicado."""
+        """Entra sem consumir tickets; recusa cheio, cancelado e duplicado.
+
+        Em ``APPROVAL`` a entrada direta é recusada: o jogador precisa criar
+        um pedido e o dono aprovar.
+        """
 
         moment = ensure_utc(now or utcnow())
         lobby = self._lock(lobby_id)
+        if lobby.queue_join_mode == "APPROVAL":
+            raise ApprovalRequired
+        return self._add_participant(lobby, user_id, moment)
+
+    def _add_participant(
+        self,
+        lobby: ClosedLobby,
+        user_id: uuid.UUID,
+        moment: datetime,
+    ) -> ClosedLobby:
+        """Regra única de ocupação de vaga, usada por ``join`` e pela aprovação."""
+
+        lobby_id = lobby.id
         if lobby.status == "CANCELLED":
             raise LobbyCancelled
         if lobby.status == "FULL":
@@ -623,6 +673,260 @@ class ClosedLobbyService:
         lobby.cancelled_at = moment
         self.session.flush()
         return lobby
+
+    # ------------------------------------------------------------------
+    # Entrada pela fila casual (ADR 0081, fase 2B3)
+    # ------------------------------------------------------------------
+
+    def set_queue_join_mode(
+        self,
+        lobby_id: uuid.UUID,
+        user_id: uuid.UUID,
+        mode: str,
+        *,
+        now: datetime | None = None,
+    ) -> ClosedLobby:
+        """Só o dono altera, e só enquanto o lobby está ``OPEN`` ou ``FULL``.
+
+        Sair de ``APPROVAL`` encerra os pedidos pendentes como ``DECLINED`` para
+        que não fiquem aprováveis depois de o modo deixar de existir.
+        """
+
+        if mode not in QUEUE_JOIN_MODES:
+            raise InvalidQueueJoinMode
+        moment = ensure_utc(now or utcnow())
+        lobby = self._lock(lobby_id)
+        if lobby.owner_id != user_id:
+            raise NotOwner
+        if lobby.status not in {"OPEN", "FULL"}:
+            raise LobbyNotOpen
+        if lobby.queue_join_mode == mode:
+            return lobby
+        if lobby.queue_join_mode == "APPROVAL" and mode != "APPROVAL":
+            pending = self.session.scalars(
+                select(ClosedLobbyJoinRequest).where(
+                    ClosedLobbyJoinRequest.lobby_id == lobby_id,
+                    ClosedLobbyJoinRequest.status == "PENDING",
+                )
+            ).all()
+            for request in pending:
+                request.status = "DECLINED"
+                request.decided_by = user_id
+                request.decided_at = moment
+        lobby.queue_join_mode = mode
+        self.session.flush()
+        return lobby
+
+    def suggestions(
+        self,
+        *,
+        format_id: uuid.UUID | None = None,
+        starts_after: datetime | None = None,
+        starts_before: datetime | None = None,
+        limit: int = 20,
+        now: datetime | None = None,
+    ) -> list[ClosedLobby]:
+        """Lobbies abertos à fila casual, com vaga, para o formato e a janela.
+
+        ``CLOSED`` nunca aparece. ``APPROVAL`` aparece para o jogador pedir; o
+        encaixe automático só acontece em ``AUTO``.
+        """
+
+        moment = ensure_utc(now or utcnow())
+        participant_count = (
+            select(func.count(ClosedLobbyParticipant.id))
+            .where(ClosedLobbyParticipant.lobby_id == ClosedLobby.id)
+            .correlate(ClosedLobby)
+            .scalar_subquery()
+        )
+        conditions: list[ColumnElement[bool]] = [
+            ClosedLobby.status == "OPEN",
+            ClosedLobby.queue_join_mode.in_(("AUTO", "APPROVAL")),
+            ClosedLobby.scheduled_start_at > moment,
+            participant_count < ClosedLobby.max_players,
+        ]
+        if format_id is not None:
+            conditions.append(ClosedLobby.format_id == format_id)
+        if starts_after is not None:
+            conditions.append(ClosedLobby.scheduled_start_at >= ensure_utc(starts_after))
+        if starts_before is not None:
+            conditions.append(ClosedLobby.scheduled_start_at <= ensure_utc(starts_before))
+        return list(
+            self.session.scalars(
+                select(ClosedLobby)
+                .where(*conditions)
+                .order_by(ClosedLobby.scheduled_start_at.asc(), ClosedLobby.id.asc())
+                .limit(max(1, min(limit, 50)))
+            ).all()
+        )
+
+    def request_join(
+        self,
+        lobby_id: uuid.UUID,
+        user_id: uuid.UUID,
+        *,
+        now: datetime | None = None,
+    ) -> ClosedLobbyJoinRequest:
+        """Cria pedido ``PENDING`` em lobby ``APPROVAL``; não ocupa vaga."""
+
+        moment = ensure_utc(now or utcnow())
+        lobby = self._lock(lobby_id)
+        if lobby.status == "CANCELLED":
+            raise LobbyCancelled
+        if lobby.status == "FULL":
+            raise LobbyFull
+        if lobby.status != "OPEN":
+            raise LobbyNotOpen
+        if lobby.queue_join_mode != "APPROVAL":
+            raise JoinModeNotApproval
+
+        existing_participant = self.session.scalars(
+            select(ClosedLobbyParticipant.id).where(
+                ClosedLobbyParticipant.lobby_id == lobby_id,
+                ClosedLobbyParticipant.user_id == user_id,
+            )
+        ).first()
+        if existing_participant is not None:
+            raise AlreadyJoined
+        existing_request = self.session.scalars(
+            select(ClosedLobbyJoinRequest.id).where(
+                ClosedLobbyJoinRequest.lobby_id == lobby_id,
+                ClosedLobbyJoinRequest.user_id == user_id,
+                ClosedLobbyJoinRequest.status == "PENDING",
+            )
+        ).first()
+        if existing_request is not None:
+            raise JoinRequestAlreadyPending
+
+        sport_format = self.session.get(SportFormat, lobby.format_id)
+        if sport_format is None:
+            raise InvalidFormat
+        if lobby.court_type == "PRIVATE":
+            required = minimum_tickets_for_format(self.session, sport_format.team_size)
+            available = ticket_balance(self.session, user_id, now=moment)
+            if available < required:
+                raise InsufficientTickets(required=required, available=available)
+
+        request = ClosedLobbyJoinRequest(
+            lobby_id=lobby_id,
+            user_id=user_id,
+            status="PENDING",
+        )
+        self.session.add(request)
+        self.session.flush()
+        return request
+
+    def join_requests(
+        self,
+        lobby_id: uuid.UUID,
+        user_id: uuid.UUID,
+        *,
+        status: str | None = None,
+    ) -> list[ClosedLobbyJoinRequest]:
+        """O dono vê todos os pedidos; os demais veem apenas os próprios."""
+
+        lobby = self.get(lobby_id)
+        conditions: list[ColumnElement[bool]] = [ClosedLobbyJoinRequest.lobby_id == lobby_id]
+        if lobby.owner_id != user_id:
+            conditions.append(ClosedLobbyJoinRequest.user_id == user_id)
+        if status is not None:
+            conditions.append(ClosedLobbyJoinRequest.status == status)
+        return list(
+            self.session.scalars(
+                select(ClosedLobbyJoinRequest)
+                .where(*conditions)
+                .order_by(
+                    ClosedLobbyJoinRequest.created_at.asc(),
+                    ClosedLobbyJoinRequest.id.asc(),
+                )
+            ).all()
+        )
+
+    def _lock_join_request(
+        self,
+        lobby_id: uuid.UUID,
+        request_id: uuid.UUID,
+    ) -> ClosedLobbyJoinRequest:
+        request = self.session.scalars(
+            select(ClosedLobbyJoinRequest)
+            .where(
+                ClosedLobbyJoinRequest.id == request_id,
+                ClosedLobbyJoinRequest.lobby_id == lobby_id,
+            )
+            .with_for_update()
+        ).first()
+        if request is None:
+            raise JoinRequestNotFound
+        return request
+
+    def approve_join_request(
+        self,
+        lobby_id: uuid.UUID,
+        request_id: uuid.UUID,
+        owner_id: uuid.UUID,
+        *,
+        now: datetime | None = None,
+    ) -> ClosedLobbyJoinRequest:
+        """Aprova um pedido; a ocupação segue ``join`` (limite e tickets)."""
+
+        moment = ensure_utc(now or utcnow())
+        lobby = self._lock(lobby_id)
+        if lobby.owner_id != owner_id:
+            raise NotOwner
+        request = self._lock_join_request(lobby_id, request_id)
+        if request.status != "PENDING":
+            raise JoinRequestNotPending
+        self._add_participant(lobby, request.user_id, moment)
+        request.status = "APPROVED"
+        request.decided_by = owner_id
+        request.decided_at = moment
+        self.session.flush()
+        return request
+
+    def decline_join_request(
+        self,
+        lobby_id: uuid.UUID,
+        request_id: uuid.UUID,
+        owner_id: uuid.UUID,
+        *,
+        now: datetime | None = None,
+    ) -> ClosedLobbyJoinRequest:
+        moment = ensure_utc(now or utcnow())
+        lobby = self._lock(lobby_id)
+        if lobby.owner_id != owner_id:
+            raise NotOwner
+        request = self._lock_join_request(lobby_id, request_id)
+        if request.status != "PENDING":
+            raise JoinRequestNotPending
+        request.status = "DECLINED"
+        request.decided_by = owner_id
+        request.decided_at = moment
+        self.session.flush()
+        return request
+
+    def cancel_join_request(
+        self,
+        lobby_id: uuid.UUID,
+        request_id: uuid.UUID,
+        user_id: uuid.UUID,
+        *,
+        now: datetime | None = None,
+    ) -> ClosedLobbyJoinRequest:
+        """O próprio jogador retira o pedido pendente."""
+
+        moment = ensure_utc(now or utcnow())
+        request = self._lock_join_request(lobby_id, request_id)
+        if request.user_id != user_id:
+            raise JoinRequestNotFound
+        if request.status == "CANCELLED":
+            return request
+        if request.status != "PENDING":
+            raise JoinRequestNotPending
+        request.status = "CANCELLED"
+        request.decided_by = user_id
+        request.decided_at = moment
+        self.session.flush()
+        return request
 
     # ------------------------------------------------------------------
     # Enquete de categoria (ADR 0056, Fase 2A)

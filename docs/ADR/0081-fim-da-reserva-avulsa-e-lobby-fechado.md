@@ -4,10 +4,16 @@
   implementada e mergeada no backend** (branch `feat/closed-lobby`, PR #126):
   criar, entrar, buscar, sair e cancelar, gate do passe (`private_lobby`), saldo
   mínimo verificado sem consumir e quadra privada exigindo saldo na criação
-  (§10). **Fase 2 não implementada**: enquete da ADR 0056, reserva/confirmação da
-  quadra e rateio/consumo de tickets. App e painel não consomem a fase 1. A
-  reserva avulsa deixa de ser produto; o que existe hoje precisa ser removido ou
-  desativado (§4).
+  (§10). **Fase 2 entregue por partes e mergeada no `main`:** enquete de quadra
+  da ADR 0056 (PR #129), escolha e reserva da quadra (PR #132) e rateio em
+  tickets com kick (PR #133). A **fase 2B3** (lobby fechado aberto à fila
+  casual, §2.11) está **nesta branch/PR**; a correção do consumo de tickets da
+  2B2 continua **pendente** (§6, §10.2). O app mobile passou a consumir parte
+  das rotas no **PR #140**: lista, criação, detalhe, entrada direta (`AUTO`),
+  pedidos/aprovação/recusa (`APPROVAL`), card na fila casual e troca do modo
+  pelo dono. Ainda faltam no app enquete, pagamento/rateio, kick e compra de
+  pacote; o painel web não consome nada de lobby. A reserva avulsa deixa de ser
+  produto; o que existe hoje precisa ser removido ou desativado (§4).
 - **Data:** 2026-11-29
 - **Decisores:** responsável pelo produto (decisão) e equipe técnica.
 - **Numeração:** esta ADR ocupa o número **0081**. Conferência em `docs/ADR/` na
@@ -206,6 +212,39 @@ elegível a todos, conforme a ADR 0055. O free tier **não cria** lobby fechado
 - **Lobbies** ficam dentro da aba **Social**; **não** há nova aba inferior.
 - Nenhuma tela de descoberta de quadra ou reserva avulsa permanece no app.
 
+### 2.11 Entrada pela fila casual (fase 2B3)
+
+**[D]** O lobby fechado pode se abrir à **fila casual**, por escolha do dono:
+
+- **`CLOSED` (padrão):** fora da fila; só entra por `join` direto e o lobby não
+  aparece nas sugestões nem é preenchido pelo matchmaking.
+- **`AUTO`:** jogadores da fila casual com vaga no formato são **encaixados
+  direto** pelo ciclo do matchmaking, antes de ele formar um lobby novo.
+- **`APPROVAL`:** o jogador da fila só **pede entrada**; o dono aprova ou
+  recusa e o próprio jogador pode cancelar o pedido. Aprovar ocupa a vaga pelas
+  mesmas regras do `join`.
+
+Regras implementadas:
+
+- **Sempre casual.** Ranqueada nunca usa lobby fechado: a fila ranqueada não
+  consulta nem preenche esses lobbies e `GET /matchmaking/lobby-suggestions`
+  devolve lista vazia fora do modo casual.
+- **Sem consumo na entrada.** `AUTO` e aprovação nunca debitam tickets. Em
+  quadra privada o saldo mínimo da §2.4 é conferido sem consumir — na entrada,
+  no pedido e de novo na aprovação; quadra pública não exige saldo.
+- **Encaixe compatível.** O encaixe respeita formato, janela de disponibilidade
+  do jogador, conflito de horário (inclusive com outros lobbies fechados) e a
+  preferência de quadra (`PUBLIC_ONLY`/`PRIVATE_ONLY`). Quem não couber
+  permanece na fila para outro ciclo.
+- **Sem lobby de matchmaking.** O vínculo do encaixe fica em
+  `queue_entries.closed_lobby_id`; não se cria um `lobbies` de matchmaking.
+- **Sugestões.** `GET /matchmaking/lobby-suggestions` lista lobbies `AUTO` e
+  `APPROVAL` com vaga no formato e na janela pedidos, sinalizando
+  `can_auto_join`, `can_request_join`, `is_member` e `has_pending_request`.
+- **Troca de modo.** `PATCH /closed-lobbies/{id}` só pelo dono e só enquanto o
+  lobby está `OPEN` ou `FULL`; sair de `APPROVAL` encerra os pedidos pendentes
+  como `DECLINED`.
+
 ---
 
 ## 3. Alternativas consideradas
@@ -313,28 +352,26 @@ como serviço central. Esta ADR **as substitui no que conflitar**:
 | 2 | **Depois do kick por falta de tickets:** quem não tem saldo para a parte é convidado a comprar pacote e, se recusar, é removido e a vaga é liberada (decidido em §2.6). Falta definir o que o lobby faz com a vaga aberta na confirmação — **esperar substituto ou cancelar a quadra** —, com prazo, efeito no rateio remanescente e destino da partida. | **P0** | Produto + ADR 0039 |
 | 3 | **Feriados e janela:** como feriados, fechamentos da quadra e a janela de 10 minutos da enquete interagem com a confirmação e o cutoff de cancelamento. | P1 | Produto + operação |
 | 4 | **Piso de saldo por formato:** fixar os valores da menor faixa da tabela 2D por formato (hoje: 5x5 econômica dia = 5, 6x6 = 4, 3x3 = 8 tickets por vaga) e revisar o piso a cada nova versão de preço. | **P0** | Produto + tabela 2D (ADR 0042/0049) |
-| 5 | **Implementação no app e no painel (fase 1 e fase 2):** telas de lista/busca, criação, entrada, enquete, pagamento, acompanhamento, kick e compra de pacote; leitura e auditoria no painel. O backend da fase 1 já existe (§10). | **P0** | App + painel + backend |
+| 5 | **Implementação no app e no painel (fase 1 e fase 2):** telas de lista/busca, criação, entrada, enquete, pagamento, acompanhamento, kick e compra de pacote; leitura e auditoria no painel. O backend da fase 1 e das fases 2A–2B2 está no `main`; a 2B3 está nesta branch. O app já consome lista, criação, detalhe, entrada `AUTO`, pedidos/aprovação/recusa `APPROVAL`, card na fila e troca de modo (PR #140); faltam enquete, pagamento/rateio, kick e compra de pacote. O painel web não consome lobby. | **P0** | App + painel + backend |
 | 6 | **Remoção efetiva da reserva avulsa:** desativar endpoints no servidor, remover telas e a aba “Explorar”, preservando leitura de reservas históricas e recibos. | **P0** | Backend + app + painel |
 | 7 | **Fórmula da evolução do rateio de 50%** (“prevalece o valor individual”) — registrar quando for implementada. | P1 | Produto |
 | 8 | **Comunicação do passe como requisito para organizar** e do free tier que só entra. | P1 | Produto |
+| 9 | **Correção do consumo de tickets da fase 2B2:** hoje `settle` debita a parte de cada participante assim que ela é paga, antes de a quadra estar 100% confirmada e paga. A regra do dono é consumir somente com todos confirmados e pagos, e o **substituto** cobre a vaga descoberta. Implementar a regra e o fluxo do substituto; sem prazo definido. | **P0** | Produto + backend (ADR 0039/0049) |
 
 ---
 
 ## 7. O que não está implementado agora
 
-A **fase 1 do backend já está implementada e mergeada** (§10). O que segue não
-está:
+A **fase 1 do backend** e as **fases 2A, 2B1 e 2B2** estão implementadas e
+mergeadas (§10); a **fase 2B3** está nesta branch. O que segue não está:
 
-- Enquete da ADR 0056 (abertura, voto, janela, apuração, execução).
-- Reserva/confirmação da quadra, os três modos de pagamento e o consumo de
-  tickets na confirmação.
-- Fluxo de participante sem tickets na confirmação: convite para comprar
-  pacote, kick e liberação da vaga (regra decidida em §2.6; o comportamento com
-  a vaga aberta continua em aberto).
+- A correção do consumo de tickets da 2B2 (§6, pendência 9): consumir só com
+  100% confirmados e pagos, com o substituto cobrindo a vaga descoberta.
 - A evolução “valor individual prevalece sobre a fração de 50%”.
+- Telas do app para enquete, pagamento/rateio, kick e compra de pacote, e
+  leitura de lobbies, enquetes e pedidos no painel.
 - Remoção das telas e da aba “Explorar”, e desativação dos endpoints de reserva
   avulsa.
-- Leitura de lobbies e enquetes no painel.
 - Missões diárias do passe contando partidas de lobby fechado.
 
 Nada acima deve ser tratado como pronto por esta ADR.
@@ -373,11 +410,11 @@ Nada acima deve ser tratado como pronto por esta ADR.
 | Como se descobre? | Lista/busca com esporte, tipo de quadra, nível, horário e distância; participantes e tipo de quadra visíveis antes de entrar. |
 | Free tier em quadra privada? | **Sim**, se tiver o saldo mínimo. Quadra pública não exige tickets. |
 | E a aba “Explorar”? | **Removida.** Ranking no Perfil, Ingressos no Jogar, Clãs no Social, lobbies no Social. |
-| Está implementado? | **Fase 1 no backend, mergeada (PR #126):** criar/entrar/buscar/sair/cancelar, gate do passe, saldo mínimo verificado sem consumir e quadra privada exigindo saldo na criação. **Fase 2 não:** enquete da ADR 0056, reserva/confirmação e split. |
+| Está implementado? | **Fase 1 no backend, mergeada (PR #126):** criar/entrar/buscar/sair/cancelar, gate do passe, saldo mínimo verificado sem consumir e quadra privada exigindo saldo na criação. **Fases 2A, 2B1 e 2B2 no `main`:** enquete (PR #129), escolha/reserva da quadra (PR #132) e rateio em tickets com kick (PR #133). **2B3 nesta branch:** lobby aberto à fila casual em `CLOSED`/`AUTO`/`APPROVAL` (§2.11). **Pendente:** correção do consumo de tickets da 2B2 (§6). |
 
 ---
 
-## 10. Anexo — estado da implementação e evidência (2026-11-29)
+## 10. Anexo — estado da implementação e evidência (2026-11-29; atualizado em 2026-12-06)
 
 ### 10.1 Fase 1 — entregue e mergeada (backend)
 
@@ -399,26 +436,32 @@ tickets e busca”). Código em `backend/app/api/v1/closed_lobbies.py`,
 | **Saldo mínimo sem consumir** | `minimum_tickets_for_format` usa a menor faixa ativa da tabela 2D; verificação na criação (quadra privada) e na entrada; `409 insufficient_tickets` com `required`/`available`/`missing`; nenhum lote é debitado. |
 | **Sem matchmaking/MMR** | Lobby fechado nunca entra na fila nem gera rating. |
 
-**Divergência observada na fase 1:** `join` aplica o piso de tickets também a
-lobby de **quadra pública**, sem condicionar a `court_type`; a §2.4 e a §2.9
-isentam a quadra pública de tickets. Corrigir no backend ou emendar esta ADR —
-não foi alterado nesta rodada de documentação.
+**Divergência da fase 1, corrigida:** a versão inicial aplicava o piso de
+tickets também a lobby de **quadra pública**, sem condicionar a `court_type`. O
+código atual condiciona a verificação a `court_type == 'PRIVATE'`, então a
+quadra pública não exige tickets, como a §2.4 e a §2.9 mandam.
 
-Os estados `COURT_PENDING` e `CONFIRMED` existem no schema, mas não há transição
-que os alcance: eles pertencem à fase 2.
+Os estados `COURT_PENDING` e `CONFIRMED` passam a ser alcançados na fase 2: a
+seleção da quadra leva a `COURT_PENDING` e a confirmação da reserva, a
+`CONFIRMED` (§10.2).
 
-### 10.2 Fase 2 — não implementada
+### 10.2 Fase 2 — entregue por partes (2026-12-06)
 
-- **Enquete da ADR 0056:** não há endpoint, tabela ou janela de votação.
-- **Reserva/confirmação da quadra:** nenhuma rota cria `booking` a partir do
-  lobby nem confirma horário.
-- **Split e consumo:** `payment_split` é persistido na criação, mas não há
-  cálculo de rateio nem débito de tickets; os três modos da §2.6 são apenas
-  armazenados.
-- **Kick por falta de tickets:** só existe saída voluntária; não há remoção pelo
-  sistema nem convite para comprar pacote.
-- **App e painel:** nenhuma tela consome `/closed-lobbies`; o painel não lê
-  lobbies nem enquetes.
+- **Enquete da ADR 0056 (2A, PR #129):** abertura, voto, janela de 10 minutos,
+  apuração e execução no lobby fechado.
+- **Escolha e reserva da quadra (2B1, PR #132):** candidatos, aplicação do
+  resultado da enquete, `booking` da quadra privada e transições para
+  `COURT_PENDING`/`CONFIRMED`.
+- **Rateio em tickets e kick (2B2, PR #133):** partes por participante,
+  pagamento com débito, remoção de quem não paga e redistribuição do valor.
+- **Pendente na 2B2:** hoje `settle` debita cada parte assim que ela é paga. A
+  regra do dono é consumir somente com 100% confirmados e pagos, com o
+  substituto cobrindo a vaga descoberta (§6, pendência 9).
+- **App e painel:** o app mobile consome lista, criação, detalhe, entrada
+  `AUTO`, pedidos/aprovação/recusa `APPROVAL`, card na fila casual e troca do
+  modo pelo dono (PR #140); ainda faltam enquete, pagamento/rateio, kick e
+  compra de pacote. O painel web não lê lobbies, enquetes nem pedidos de
+  entrada.
 
 ### 10.3 Evidência do teste caótico S8 (catálogo v2/passe) — 29/11/2026
 
@@ -434,5 +477,25 @@ que os alcance: eles pertencem à fase 2.
 Esse teste valida o reembolso do passe/assinatura que sustenta o gate
 `private_lobby`, mas **não exercita nenhuma rota de lobby**. Continuam pendentes:
 offline sem cache, navegação completa do fallback legado, fonte a 130% nas
-demais telas, consumo de receita diferida/reembolso pelo painel e toda a fase 2
-deste anexo.
+demais telas, consumo de receita diferida/reembolso pelo painel e a correção do
+consumo de tickets da 2B2 (§10.2).
+
+### 10.4 Fase 2B3 — nesta branch (2026-12-06)
+
+- **Modelo:** `closed_lobbies.queue_join_mode` (`CLOSED` padrão, `AUTO`,
+  `APPROVAL`) e `closed_lobby_join_requests` (`PENDING`/`APPROVED`/`DECLINED`/
+  `CANCELLED`, um pendente por lobby/jogador); `queue_entries.closed_lobby_id`.
+  Migração `b3c4d5e6f7a8_closed_lobby_queue_join.py`.
+- **API:** `PATCH /api/v1/closed-lobbies/{id}` troca o modo; `POST`/`GET
+  /api/v1/closed-lobbies/{id}/join-requests`, `DELETE
+  /api/v1/closed-lobbies/{id}/join-requests/{request_id}` e `POST
+  /api/v1/closed-lobbies/{id}/join-requests/{request_id}/approve` e `/decline`;
+  `join` direto em `APPROVAL` responde `409 approval_required`.
+- **Fila:** `_fill_closed_lobbies` roda antes de formar lobby novo e só usa
+  entradas casuais; `_entry_fits_closed_lobby` confere formato, preferência de
+  quadra, janela de disponibilidade e conflito de horário; `_load_busy` inclui
+  os lobbies fechados.
+- **Sugestões:** `GET /api/v1/matchmaking/lobby-suggestions`; a resposta da
+  fila traz `closed_lobby` quando `queue_entries.closed_lobby_id` está
+  preenchido.
+- **Testes:** `backend/tests/test_closed_lobby_queue_api.py`.
