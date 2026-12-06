@@ -2121,7 +2121,7 @@ function ProfileOther() {
 
   if (!isSelf && status === 'loading') {
     return (
-      <Page title="Perfil do jogador">
+      <Page brandHeader title="Perfil do jogador">
         <LoadingState label="Abrindo o perfil." variant="social" />
       </Page>
     );
@@ -2130,7 +2130,7 @@ function ProfileOther() {
   if (!isSelf && status === 'error') {
     const notFound = errorCode === 'user_not_found';
     return (
-      <Page title="Perfil do jogador">
+      <Page brandHeader title="Perfil do jogador">
         <StateScreen
           icon={notFound ? 'user' : 'wifi-off'}
           title={notFound ? 'Jogador não encontrado' : 'Não foi possível abrir o perfil'}
@@ -2244,7 +2244,7 @@ function ProfileOther() {
   };
 
   return (
-    <Page title={isSelf ? 'Seu perfil público' : 'Perfil do jogador'}>
+    <Page brandHeader title={isSelf ? 'Seu perfil público' : 'Perfil do jogador'}>
       {isSelf ? (
         <Notice tone="blue" icon="eye">
           É assim que outros jogadores veem seu perfil.
@@ -2350,22 +2350,25 @@ function ProfileEdit() {
   const [name, setName] = useState(profile?.display_name ?? '');
   const [bio, setBio] = useState(profile?.bio ?? '');
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const save = async () => {
     setBusy(true);
+    setError(null);
     try {
       if (session) {
         await api.profile.update(session.accessToken, name, bio);
         await loadProfile();
       }
       nav.back();
-    } catch (error) {
-      toastError(nav, error);
+    } catch (cause) {
+      setError(errorDetail(cause));
+      toastError(nav, cause);
     } finally {
       setBusy(false);
     }
   };
   return (
-    <Page title="Editar perfil">
+    <Page brandHeader title="Editar perfil">
       <Row style={{ gap: 14 }}>
         <Pressable
           onPress={() => {
@@ -2405,18 +2408,27 @@ function ProfileEdit() {
           style={{ minHeight: 110, textAlignVertical: 'top' }}
         />
       </Field>
+      {error ? (
+        <Notice tone="orange" icon="alert">
+          {error}
+        </Notice>
+      ) : null}
       <CardList>
         {[
           {
             icon: 'bolt' as const,
             title: 'Modalidades e formatos',
-            sub: 'Futebol 5x5 · Vôlei 6x6',
+            sub: profile?.sports.length
+              ? profile.sports.map((sport) => sport.format_name).join(' · ')
+              : 'Nenhuma modalidade cadastrada',
             go: 'sports',
           },
           {
             icon: 'cal' as const,
             title: 'Disponibilidade semanal',
-            sub: '3 janelas',
+            sub: profile?.availability.length
+              ? `${profile.availability.length} ${profile.availability.length === 1 ? 'janela' : 'janelas'}`
+              : 'Nenhuma janela cadastrada',
             go: 'availability',
           },
           {
@@ -2579,7 +2591,7 @@ function IdentityEditor() {
   };
 
   return (
-    <Page title="Identidade" scroll={false}>
+    <Page brandHeader title="Identidade" scroll={false}>
       <Card>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
           <IdentityBadge size={72} identity={draft} catalog={visualCatalog} palette={palette} />
@@ -2799,7 +2811,7 @@ function Sports() {
   };
 
   return (
-    <Page title="Modalidades e formatos">
+    <Page brandHeader title="Modalidades e formatos">
       <Notice tone="blue" icon="info">
         Escolha formatos, nível e quadra.
       </Notice>
@@ -2911,20 +2923,27 @@ function Availability() {
   const { profile, session, loadProfile } = useApp();
   const [windows, setWindows] = useState(profile?.availability.length ? profile.availability : []);
   const [editorDay, setEditorDay] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const save = async () => {
+    setBusy(true);
+    setError(null);
     try {
       if (session) {
         await api.profile.replaceAvailability(session.accessToken, windows);
         await loadProfile();
       }
       nav.back();
-    } catch (error) {
-      toastError(nav, error);
+    } catch (cause) {
+      setError(errorDetail(cause));
+      toastError(nav, cause);
+    } finally {
+      setBusy(false);
     }
   };
   return (
     <>
-      <Page title="Disponibilidade">
+      <Page brandHeader title="Disponibilidade">
         <Card tone="flat">
           <Row between>
             <Txt variant="h3">Fuso</Txt>
@@ -2959,8 +2978,13 @@ function Availability() {
             );
           })}
         </CardList>
-        <Btn tone="primary" onPress={save}>
-          Salvar disponibilidade
+        {error ? (
+          <Notice tone="orange" icon="alert">
+            {error}
+          </Notice>
+        ) : null}
+        <Btn tone="primary" onPress={save} disabled={busy}>
+          {busy ? 'Salvando…' : 'Salvar disponibilidade'}
         </Btn>
       </Page>
       <AddWindowSheet
@@ -2980,8 +3004,10 @@ function Region() {
   const { profile, session, setProfile, loadProfile } = useApp();
   const [radius, setRadius] = useState(profile?.region?.radius_km ?? 8);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const locate = async () => {
     setBusy(true);
+    setError(null);
     try {
       const permission = await Location.requestForegroundPermissionsAsync();
       if (permission.status !== 'granted') {
@@ -3002,6 +3028,7 @@ function Region() {
       }
       nav.toast('Localização aproximada ativada.');
     } catch {
+      setError('Não foi possível obter a localização.');
       nav.toast('Não foi possível obter a localização.');
     } finally {
       setBusy(false);
@@ -3015,7 +3042,7 @@ function Region() {
     nav.back();
   };
   return (
-    <Page title="Região">
+    <Page brandHeader title="Região">
       <Card>
         <CardHeader title="Localização do aparelho" badge={<Badge tone="green">GRÁTIS</Badge>} />
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 10 }}>
@@ -3064,8 +3091,13 @@ function Region() {
           Quadras com endereço exato · sua localização permanece aproximada
         </PhotoCap>
       </Photo>
+      {error ? (
+        <Notice tone="orange" icon="alert">
+          {error}
+        </Notice>
+      ) : null}
       <Btn tone="primary" onPress={save} disabled={busy}>
-        Salvar região
+        {busy ? 'Salvando…' : 'Salvar região'}
       </Btn>
     </Page>
   );
@@ -3073,7 +3105,7 @@ function Region() {
 
 function RegionCepLocked() {
   return (
-    <Page title="Busca por CEP">
+    <Page brandHeader title="Busca por CEP">
       <StateScreen
         icon="lock"
         title="CEP é do passe"

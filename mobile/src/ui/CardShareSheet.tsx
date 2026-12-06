@@ -34,7 +34,7 @@ export function StoryShareCard({ data }: { data: ProfileCardData }) {
   const { themeId } = useTheme();
   const theme = themeById(themeId);
   const palette = theme.palette;
-  const artText = theme.dark ? '#FFFFFF' : palette.ink;
+  const artText = palette.brandInk;
   const artShadow = {
     textShadowColor: theme.dark ? 'rgba(0, 0, 0, 0.82)' : 'rgba(255, 255, 255, 0.92)',
     textShadowOffset: { width: 0, height: 1 },

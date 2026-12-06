@@ -83,6 +83,7 @@ import {
   useSystemReducedMotion,
 } from './src/ui/motion';
 import { themeById } from './src/ui/themes';
+import { shadowColor } from './src/ui/theme';
 import { Icon } from './src/ui/icons';
 
 // Mantém o splash nativo até fontes e sessão estarem prontas, para não haver
@@ -242,7 +243,7 @@ function TabBar({
           gap: 2,
           paddingHorizontal: 12,
           paddingVertical: 6,
-          shadowColor: '#000000',
+          shadowColor,
           shadowOpacity: dark ? 0 : 0.07,
           shadowRadius: 16,
           shadowOffset: { width: 0, height: 6 },

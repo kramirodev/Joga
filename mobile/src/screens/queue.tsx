@@ -12,6 +12,7 @@ import type {
 } from '../api/types';
 import { useApp } from '../state/app';
 import { useNav, useTheme } from '../state/context';
+import { shadowColor } from '../ui/theme';
 import {
   QUEUE_COURT_OPTIONS,
   QUEUE_LEVELS,
@@ -1046,7 +1047,7 @@ export function QueueScreen() {
                         alignItems: 'center',
                         justifyContent: 'center',
                         opacity: selection.formats.length === 0 ? 0.5 : pressed ? 0.8 : 1,
-                        shadowColor: '#000000',
+                        shadowColor,
                         shadowOpacity: active && !dark ? 0.06 : 0,
                         shadowRadius: 6,
                         shadowOffset: { width: 0, height: 2 },

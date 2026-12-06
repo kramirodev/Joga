@@ -61,7 +61,7 @@ export function ProfileCard({
   const cardHeight = height ?? (imageMode ? Math.round(cardWidth * (4 / 3)) : compact ? 420 : 440);
   const emblemSize = compact ? 84 : 92;
   const nameSize = compact ? 28 : 30;
-  const artText = theme.dark ? '#FFFFFF' : palette.ink;
+  const artText = palette.brandInk;
   const artShadow = {
     textShadowColor: theme.dark ? 'rgba(0, 0, 0, 0.82)' : 'rgba(255, 255, 255, 0.92)',
     textShadowOffset: { width: 0, height: 1 },
@@ -69,7 +69,7 @@ export function ProfileCard({
   };
   const pillBackground = theme.dark ? 'rgba(255, 255, 255, 0.26)' : 'rgba(255, 255, 255, 0.6)';
   const pillBorder = theme.dark ? 'rgba(255, 255, 255, 0.36)' : 'rgba(0, 0, 0, 0.18)';
-  const pillIconColor = theme.dark ? '#FFFFFF' : palette.brand;
+  const pillIconColor = palette.brandInk;
   const honorIcons = ['trophy', 'crown', 'shield'] as const;
   // Os três quadros mostram as insígnias equipadas; vazio continua "A CONQUISTAR"
   // (o convite visual que já existia), nunca o nome de uma insígnia alheia.

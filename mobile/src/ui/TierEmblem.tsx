@@ -3,6 +3,7 @@ import { View } from 'react-native';
 import type { VisualIdentity } from '../api/types';
 import { IdentityBadge } from './IdentityBadge';
 import type { Palette } from './theme';
+import { tierMetalColors } from './theme';
 
 export type TierKey = 'bronze' | 'prata' | 'ouro' | 'platina' | 'diamante';
 
@@ -21,38 +22,23 @@ type EmblemMetal = {
 const TIER_EMBLEMS: Record<TierKey, EmblemMetal> = {
   bronze: {
     label: 'Bronze',
-    rim: '#3D2415',
-    metal: '#8A5A34',
-    disc: '#B77A4D',
-    shine: '#F0C08A',
+    ...tierMetalColors.bronze,
   },
   prata: {
     label: 'Prata',
-    rim: '#343C44',
-    metal: '#8E9BA6',
-    disc: '#B9C5CE',
-    shine: '#FFFFFF',
+    ...tierMetalColors.prata,
   },
   ouro: {
     label: 'Ouro',
-    rim: '#4A370D',
-    metal: '#B8891F',
-    disc: '#D9B53F',
-    shine: '#FFF2A8',
+    ...tierMetalColors.ouro,
   },
   platina: {
     label: 'Platina',
-    rim: '#303B46',
-    metal: '#7D8E9E',
-    disc: '#B6C9D6',
-    shine: '#FFFFFF',
+    ...tierMetalColors.platina,
   },
   diamante: {
     label: 'Diamante',
-    rim: '#1C354C',
-    metal: '#4F86B8',
-    disc: '#86BEDC',
-    shine: '#E8FBFF',
+    ...tierMetalColors.diamante,
   },
 };
 

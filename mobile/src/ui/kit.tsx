@@ -51,7 +51,16 @@ import {
   useSelectionScale,
 } from './motion';
 import { Text } from './text';
-import { bodyFamilyFor, displayFamily, space, type, type TextVariant } from './theme';
+import {
+  bodyFamilyFor,
+  courtArt,
+  displayFamily,
+  shadowColor,
+  space,
+  type,
+  type TextVariant,
+  visualTones,
+} from './theme';
 
 type ColorToken = 'ink' | 'soft' | 'onInk' | 'softOnInk' | 'lime' | 'limeDeep' | 'white' | 'red';
 
@@ -83,7 +92,7 @@ export function Txt({
     softOnInk: palette.softOnInk,
     lime: palette.lime,
     limeDeep: palette.limeDeep,
-    white: '#F1F3F0',
+    white: visualTones.paper,
     red: palette.red,
   };
   const softByDefault: TextVariant[] = ['lead', 'sub', 'tiny', 'topbarSub'];
@@ -846,7 +855,7 @@ export function Seg({ children, style }: PropsWithChildren<{ style?: StyleProp<V
             width: itemWidth,
             borderRadius: 11,
             backgroundColor: dark ? palette.surface3 : palette.surface,
-            shadowColor: '#000000',
+            shadowColor,
             shadowOpacity: dark ? 0 : 0.06,
             shadowRadius: 6,
             shadowOffset: { width: 0, height: 2 },
@@ -2532,26 +2541,42 @@ export function Range({
 export function WelcomeCourt() {
   return (
     <Svg viewBox="0 0 340 150" width="100%" height={150}>
-      <SvgRect width="340" height="150" fill="#15171A" />
+      <SvgRect width="340" height="150" fill={courtArt.welcomeBg} />
       <SvgRect
         x="24"
         y="14"
         width="292"
         height="100"
         rx="5"
-        fill="#1E2125"
-        stroke="#383D43"
+        fill={courtArt.welcomeSurface}
+        stroke={courtArt.line}
         strokeWidth={2}
       />
-      <SvgPath d="M170 14v100M24 64h292" stroke="#383D43" strokeWidth={2} />
-      <SvgCircle cx="170" cy="64" r="22" fill="none" stroke="#383D43" strokeWidth={2} />
-      <SvgRect x="24" y="38" width="38" height="52" fill="none" stroke="#383D43" strokeWidth={2} />
-      <SvgRect x="278" y="38" width="38" height="52" fill="none" stroke="#383D43" strokeWidth={2} />
-      <SvgCircle cx="296" cy="32" r="10" fill="#E53935" />
-      <SvgText x="24" y="136" fontSize="9" fontFamily="Arial" fill="#A6ABB1">
+      <SvgPath d="M170 14v100M24 64h292" stroke={courtArt.line} strokeWidth={2} />
+      <SvgCircle cx="170" cy="64" r="22" fill="none" stroke={courtArt.line} strokeWidth={2} />
+      <SvgRect
+        x="24"
+        y="38"
+        width="38"
+        height="52"
+        fill="none"
+        stroke={courtArt.line}
+        strokeWidth={2}
+      />
+      <SvgRect
+        x="278"
+        y="38"
+        width="38"
+        height="52"
+        fill="none"
+        stroke={courtArt.line}
+        strokeWidth={2}
+      />
+      <SvgCircle cx="296" cy="32" r="10" fill={courtArt.accent} />
+      <SvgText x="24" y="136" fontSize="9" fontFamily="Arial" fill={courtArt.caption}>
         QUADRA · ILUSTRAÇÃO
       </SvgText>
-      <SvgText x="250" y="136" fontSize="9" fontFamily="Arial" fill="#A6ABB1">
+      <SvgText x="250" y="136" fontSize="9" fontFamily="Arial" fill={courtArt.caption}>
         JOGA
       </SvgText>
     </Svg>
@@ -2560,9 +2585,9 @@ export function WelcomeCourt() {
 
 export function PhotoCourt({ tone = 'green' }: { tone?: 'green' | 'blue' | 'orange' }) {
   const tones: Record<'green' | 'blue' | 'orange', [string, string, string]> = {
-    green: ['#E7EAE7', '#D5D9D6', '#62686E'],
-    blue: ['#E7EAE7', '#D5D9D6', '#62686E'],
-    orange: ['#E7EAE7', '#D5D9D6', '#E53935'],
+    green: [courtArt.photoBg, courtArt.photoSurface, courtArt.photoStroke],
+    blue: [courtArt.photoBg, courtArt.photoSurface, courtArt.photoStroke],
+    orange: [courtArt.photoBg, courtArt.photoSurface, courtArt.accent],
   };
   const [bg, surface, stroke] = tones[tone];
   return (
@@ -2683,7 +2708,7 @@ export function QrSvg({ seed = 7, size = 168 }: { seed?: number; size?: number }
   }
   return (
     <Svg width={size} height={size} viewBox="0 0 84 84">
-      <SvgRect width="84" height="84" fill="#F1F3F0" />
+      <SvgRect width="84" height="84" fill={courtArt.placeholderLight} />
       {cells.map((cell, index) => (
         <SvgRect
           key={index}
@@ -2691,7 +2716,7 @@ export function QrSvg({ seed = 7, size = 168 }: { seed?: number; size?: number }
           y={cell.y}
           width={cellSize}
           height={cellSize}
-          fill="#17191B"
+          fill={courtArt.placeholderInk}
         />
       ))}
     </Svg>

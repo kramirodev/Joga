@@ -48,7 +48,7 @@ import {
 import { courtFromLabel, levelFromLabel } from '../ui/datetime';
 import { Text } from '../ui/text';
 import { AuthHead, BottomScrim, Muted, SectionTitle } from '../ui/editorial';
-import { displayFamily } from '../ui/theme';
+import { authPhoto, displayFamily } from '../ui/theme';
 import type { ScreenDef } from './types';
 
 function errorText(error: unknown): string {
@@ -133,7 +133,7 @@ function Welcome() {
   const artRatio = 1376 / 768;
   const artWidth = Math.max(width, height / artRatio);
   const artHeight = artWidth * artRatio;
-  const scrimColor = dark ? palette.bg : '#111111';
+  const scrimColor = dark ? palette.bg : authPhoto.scrim;
   const authArt = require('../../assets/editorial/auth.png');
   const startSignup = (method: 'signup-email' | 'signup-phone') => {
     setAuth({ purpose: 'registration' });
@@ -184,7 +184,7 @@ function Welcome() {
               lineHeight: 32,
               letterSpacing: 0.8,
               textTransform: 'uppercase',
-              color: '#F5F5F7',
+              color: authPhoto.ink,
               includeFontPadding: false,
             }}
           >
@@ -203,13 +203,13 @@ function Welcome() {
                 lineHeight: 44,
                 letterSpacing: -0.8,
                 textTransform: 'uppercase',
-                color: '#F5F5F7',
+                color: authPhoto.ink,
                 includeFontPadding: false,
               }}
             >
               Crie sua conta
             </Text>
-            <Text style={{ fontSize: 15, lineHeight: 22, color: '#D4D4D8' }}>
+            <Text style={{ fontSize: 15, lineHeight: 22, color: authPhoto.muted }}>
               Escolha como começar no JOGA e entre em quadra.
             </Text>
           </View>
@@ -227,7 +227,9 @@ function Welcome() {
                 opacity: pressed ? 0.88 : 1,
               })}
             >
-              <Text style={{ fontSize: 15, lineHeight: 20, fontWeight: '800', color: '#FFFFFF' }}>
+              <Text
+                style={{ fontSize: 15, lineHeight: 20, fontWeight: '800', color: palette.brandInk }}
+              >
                 {emailPrimary ? 'Criar conta com e-mail' : 'Criar conta com telefone'}
               </Text>
             </Pressable>
@@ -247,7 +249,9 @@ function Welcome() {
                   opacity: pressed ? 0.82 : 1,
                 })}
               >
-                <Text style={{ fontSize: 15, lineHeight: 20, fontWeight: '700', color: '#F5F5F7' }}>
+                <Text
+                  style={{ fontSize: 15, lineHeight: 20, fontWeight: '700', color: authPhoto.ink }}
+                >
                   {emailPrimary ? 'Criar conta com telefone' : 'Criar conta com e-mail'}
                 </Text>
               </Pressable>
@@ -264,11 +268,11 @@ function Welcome() {
               }}
             >
               Ao continuar, você concorda com os{' '}
-              <Text style={{ color: '#F5F5F7', textDecorationLine: 'underline' }}>
+              <Text style={{ color: authPhoto.ink, textDecorationLine: 'underline' }}>
                 Termos de uso
               </Text>{' '}
               e a{' '}
-              <Text style={{ color: '#F5F5F7', textDecorationLine: 'underline' }}>
+              <Text style={{ color: authPhoto.ink, textDecorationLine: 'underline' }}>
                 Política de privacidade
               </Text>
               .
@@ -289,7 +293,7 @@ function Welcome() {
                   fontSize: 13.5,
                   lineHeight: 18,
                   fontWeight: '700',
-                  color: '#F5F5F7',
+                  color: authPhoto.ink,
                   textDecorationLine: 'underline',
                   textAlign: 'center',
                 }}

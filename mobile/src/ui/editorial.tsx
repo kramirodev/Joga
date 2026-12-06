@@ -11,14 +11,14 @@ import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
 import { useTheme } from '../state/context';
 import { Text } from './text';
-import { displayFamily } from './theme';
+import { authPhoto, displayFamily } from './theme';
 
 export type EditorialArtKey =
   'home' | 'queue' | 'matches' | 'pass' | 'social' | 'socialAlt' | 'ranking' | 'wallet';
 
 /**
  * Artes editoriais do protótipo. Cada tema tem o próprio recorte para o fundo
- * chapado combinar com a superfície (#FFFFFF no claro, #0E0E10 no escuro).
+ * chapado combinar com a superfície (branco no claro, carvão no escuro).
  */
 const ART: Record<'light' | 'dark', Record<EditorialArtKey, ImageSourcePropType>> = {
   light: {
@@ -54,7 +54,7 @@ export function useEditorialArt(key: EditorialArtKey): ImageSourcePropType {
  */
 export function BottomScrim({
   height = 340,
-  color = '#111111',
+  color = authPhoto.scrim,
 }: {
   height?: number;
   color?: string;

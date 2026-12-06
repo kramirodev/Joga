@@ -277,7 +277,7 @@ function EmailEntry() {
 
   if (feedback?.unavailable) {
     return (
-      <Page title="Criar conta">
+      <Page brandHeader title="Criar conta">
         <StateScreen
           icon="mail"
           title="E-mail indisponível nesta versão"
@@ -298,7 +298,7 @@ function EmailEntry() {
   }
 
   return (
-    <Page title="Criar conta">
+    <Page brandHeader title="Criar conta">
       <Txt variant="lead">
         Vamos confirmar seu e-mail com um código de 6 dígitos. Depois você define sua senha e o nome
         de exibição.
@@ -589,7 +589,7 @@ function SignupPassword() {
 
   if (!challengeId || !email) {
     return (
-      <Page title="Defina sua senha">
+      <Page brandHeader title="Defina sua senha">
         <StateScreen
           icon="mail"
           title="Verificação expirada"
@@ -619,7 +619,7 @@ function SignupPassword() {
   }
 
   return (
-    <Page title="Defina sua senha">
+    <Page brandHeader title="Defina sua senha">
       <Txt variant="lead">
         Seu e-mail foi confirmado. Crie a senha que você usará para entrar nas próximas vezes.
       </Txt>
@@ -717,7 +717,7 @@ function PasskeyPrompt({
   };
 
   return (
-    <Page title="Entrar sem senha">
+    <Page brandHeader title="Entrar sem senha">
       <StateScreen
         icon="shield"
         title="Criar uma passkey?"
@@ -952,7 +952,7 @@ function ForgotPassword() {
 
   if (feedback?.unavailable) {
     return (
-      <Page title="Esqueci minha senha">
+      <Page brandHeader title="Esqueci minha senha">
         <StateScreen
           icon="mail"
           title="E-mail indisponível nesta versão"
@@ -968,7 +968,7 @@ function ForgotPassword() {
   }
 
   return (
-    <Page title="Esqueci minha senha">
+    <Page brandHeader title="Esqueci minha senha">
       <Txt variant="lead">
         Informe o e-mail da conta. Se ele existir, enviaremos um código para redefinir a senha.
       </Txt>
@@ -1061,7 +1061,7 @@ function ResetPassword() {
 
   if (!challengeId || !email) {
     return (
-      <Page title="Nova senha">
+      <Page brandHeader title="Nova senha">
         <StateScreen
           icon="mail"
           title="Verificação expirada"
@@ -1077,7 +1077,7 @@ function ResetPassword() {
   }
 
   return (
-    <Page title="Nova senha">
+    <Page brandHeader title="Nova senha">
       <Txt variant="lead">
         Crie a nova senha para <Text style={{ fontWeight: '800' }}>{email}</Text>.
       </Txt>
@@ -1175,7 +1175,7 @@ function ChangePassword() {
   }
 
   return (
-    <Page title="Trocar senha">
+    <Page brandHeader title="Trocar senha">
       <PasswordInput
         label="Senha atual"
         value={currentPassword}
@@ -1252,7 +1252,7 @@ function Credentials() {
 
   if (!session) {
     return (
-      <Page title="Credenciais">
+      <Page brandHeader title="Credenciais">
         <EmptyState
           title="Entre na conta"
           text="As credenciais de login aparecem quando você está autenticado."
@@ -1268,14 +1268,14 @@ function Credentials() {
 
   if (loading) {
     return (
-      <Page title="Credenciais">
+      <Page brandHeader title="Credenciais">
         <LoadingState label="Buscando suas credenciais." variant="cards" />
       </Page>
     );
   }
 
   return (
-    <Page title="Credenciais">
+    <Page brandHeader title="Credenciais">
       <Card>
         <Row between>
           <Txt variant="h3">E-mail de login</Txt>
@@ -1374,7 +1374,7 @@ function EmailChange() {
 
   if (!session) {
     return (
-      <Page title="Trocar e-mail">
+      <Page brandHeader title="Trocar e-mail">
         <StateScreen
           icon="lock"
           title="Entre na conta"
@@ -1390,7 +1390,7 @@ function EmailChange() {
   }
 
   return (
-    <Page title="Trocar e-mail">
+    <Page brandHeader title="Trocar e-mail">
       <Txt variant="lead">
         O código vai para o endereço novo. A entrega pode levar alguns minutos.
       </Txt>{' '}
@@ -1505,7 +1505,7 @@ function EmailChangeCode() {
 
   if (!session || !challengeId) {
     return (
-      <Page title="Confirme o novo e-mail">
+      <Page brandHeader title="Confirme o novo e-mail">
         <StateScreen
           icon="lock"
           title="Troca indisponível"
@@ -1521,7 +1521,7 @@ function EmailChangeCode() {
   }
 
   return (
-    <Page title="Confirme o novo e-mail">
+    <Page brandHeader title="Confirme o novo e-mail">
       <Txt variant="lead">
         Código para <Text style={{ fontWeight: '800', color: palette.ink }}>{newEmail}</Text>.
       </Txt>

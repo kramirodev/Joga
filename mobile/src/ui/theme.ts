@@ -136,6 +136,74 @@ export const dark: Palette = {
   progressTrack: '#1A1A1F',
 };
 
+/** Preto universal de sombra (não muda com o tema). */
+export const shadowColor = '#000000';
+
+/** Cores fixas da foto editorial de entrada: o fundo é escuro nos dois temas. */
+export const authPhoto = {
+  scrim: '#111111',
+  ink: '#F5F5F7',
+  muted: '#D4D4D8',
+  onAccent: '#FFFFFF',
+};
+
+/** Texto/ícone claro sobre arte ou cartão sempre escuro. */
+export const onArtInk = '#FFFFFF';
+
+/** Splash/loader de abertura: sempre escuro, independente do tema. */
+export const loaderTones = {
+  bg: '#0E0E10',
+  deep: '#1A1A1F',
+  stopA: '#141519',
+  stopB: '#131418',
+};
+
+/** Contraste de tinta sobre as cores do catálogo de identidade. */
+export const identityContrast = {
+  dark: '#17191B',
+  light: '#F1F3F0',
+};
+
+/** Cores fixas do catálogo visual (dados do produto, não do tema). */
+export const visualTones = {
+  graphite: '#17191B',
+  red: '#E53935',
+  steel: '#62686E',
+  sand: '#D5D9D6',
+  paper: '#F1F3F0',
+  bronze: '#A66B3D',
+  silver: '#A6ABB1',
+  gold: '#E5B93C',
+  blue: '#3D6BFF',
+  orange: '#F28C28',
+  purple: '#8B5CF6',
+  pink: '#E65C9C',
+  cyan: '#2DB7C4',
+};
+
+/** Metais dos emblemas de divisão (arte fixa, não tema). */
+export const tierMetalColors = {
+  bronze: { rim: '#3D2415', metal: '#8A5A34', disc: '#B77A4D', shine: '#F0C08A' },
+  prata: { rim: '#343C44', metal: '#8E9BA6', disc: '#B9C5CE', shine: '#FFFFFF' },
+  ouro: { rim: '#4A370D', metal: '#B8891F', disc: '#D9B53F', shine: '#FFF2A8' },
+  platina: { rim: '#303B46', metal: '#7D8E9E', disc: '#B6C9D6', shine: '#FFFFFF' },
+  diamante: { rim: '#1C354C', metal: '#4F86B8', disc: '#86BEDC', shine: '#E8FBFF' },
+} as const;
+
+/** Ilustração de quadra (placeholder do protótipo), fixa nos dois temas. */
+export const courtArt = {
+  welcomeBg: '#15171A',
+  welcomeSurface: '#1E2125',
+  line: '#383D43',
+  accent: '#E53935',
+  caption: '#A6ABB1',
+  photoBg: '#E7EAE7',
+  photoSurface: '#D5D9D6',
+  photoStroke: '#62686E',
+  placeholderLight: '#F1F3F0',
+  placeholderInk: '#17191B',
+};
+
 export const space = {
   screenX: 20,
   gap: 20,
