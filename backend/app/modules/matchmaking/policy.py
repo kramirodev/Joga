@@ -14,6 +14,13 @@ LEVEL_VALUES = {"beginner": 1, "intermediate": 2, "advanced": 3}
 COURT_VALUES = ("PUBLIC_ONLY", "PRIVATE_ONLY", "ANY")
 EARTH_RADIUS_KM = 6371.0088
 
+# Faixa do pareamento casual: começa larga e alarga com a espera. Acima de
+# 15 minutos não há limite de faixa, para a fila encher rápido.
+CASUAL_BASE_RATING_SPAN = 700.0
+CASUAL_RATING_SPAN_STEP = 200.0
+CASUAL_RATING_SPAN_STEP_MINUTES = 5
+CASUAL_UNLIMITED_SPAN_MINUTES = 15
+
 
 @dataclass(frozen=True)
 class AvailabilityWindow:
@@ -46,6 +53,18 @@ class Candidate:
 
 def level_value(level: str) -> int:
     return LEVEL_VALUES.get(level, 1)
+
+
+def casual_rating_span(waiting: timedelta) -> float | None:
+    """Faixa máxima de rating casual para quem já espera há ``waiting``.
+
+    ``None`` significa sem limite. A faixa só cresce; nunca encolhe.
+    """
+    minutes = max(0.0, waiting.total_seconds() / 60.0)
+    if minutes >= CASUAL_UNLIMITED_SPAN_MINUTES:
+        return None
+    steps = int(minutes // CASUAL_RATING_SPAN_STEP_MINUTES)
+    return CASUAL_BASE_RATING_SPAN + CASUAL_RATING_SPAN_STEP * steps
 
 
 def court_intersection(preferences: Iterable[str]) -> str | None:
