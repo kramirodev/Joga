@@ -1,6 +1,6 @@
 # Pendências abertas do JOGA
 
-**Atualizado em:** 29 de novembro de 2026
+**Atualizado em:** 30 de novembro de 2026
 
 Backlog detalhado do Mercado Pago e dos contratos: `docs/BACKLOG_MERCADO_PAGO_E_CONTRATOS.md`.
 Pendências jurídicas, fiscais e regulatórias: `docs/JURIDICO_PENDENCIAS.md`.
@@ -268,6 +268,21 @@ Itens descobertos na auditoria integral e ainda não implementados. São bloquea
 | Recalibrar Argon2id | 19B | Parâmetros atuais (64 MiB, 3 iterações, p=4) serão medidos com carga real |
 | MFA/passkey obrigatória | 19B | Passkey é preferencial, não obrigatória no beta |
 
+
+## Autenticação social (Google e Apple) — fase final
+
+Decisão do dono em 30/11/2026. **Não é agora.**
+
+- **Decisão:** no final do projeto, o app deve ter **entrar/cadastrar com Google e com Apple**, com botões na tela de login e na de cadastro.
+- **Até lá:** o método é **e-mail** (senha/OTP como hoje). Google e Apple **não substituem o OTP**; convivem com ele.
+- **Quando entra:** só **perto do final**, depois das fases de produto/UI e **antes da publicação**. Não há data; a referência é "fase final".
+- **Pré-requisitos a providenciar na hora:**
+  - Google: projeto/consentimento OAuth, client IDs Android/iOS/Web, SHA-1 de debug e release, política de privacidade.
+  - Apple: Apple Developer + Sign in with Apple (Service ID/bundle).
+  - Backend: validação de token por **JWKS** e vínculo por **`sub`** (nunca só por e-mail).
+  - App: tela de vínculo para conta existente.
+  - Governança: auditoria/desvínculo e **ADR de autenticação**.
+- **Fora de escopo agora:** implementação, migration, botões e dependências nativas.
 
 ## Lobby fechado e fim da reserva avulsa (ADR 0081)
 
