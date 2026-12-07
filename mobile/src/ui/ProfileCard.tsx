@@ -26,6 +26,7 @@ export type ProfileCardData = {
   /** Insígnias equipadas nos quadros do cartão, na ordem dos slots. */
   badges?: string[];
   visual: Partial<VisualIdentity> | null | undefined;
+  avatarUrl?: string | null;
 };
 
 /**
@@ -88,7 +89,13 @@ export function ProfileCard({
   const streakText =
     data.winstreak != null && data.winstreak > 0 ? `SEQUÊNCIA ${data.winstreak}` : null;
   const emblem = data.tier ? (
-    <TierEmblem tier={data.tier} size={emblemSize} identity={data.visual} palette={palette} />
+    <TierEmblem
+      tier={data.tier}
+      size={emblemSize}
+      identity={data.visual}
+      palette={palette}
+      avatarUrl={data.avatarUrl}
+    />
   ) : (
     // Sem elo exposto, mostrar a identidade sem alegar metal nenhum.
     <IdentityBadge size={emblemSize} identity={data.visual} palette={palette} />

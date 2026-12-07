@@ -14,7 +14,13 @@ import * as Location from 'expo-location';
 
 import { api, ApiError, describeApiError } from '../api/client';
 import { subscribeLobby, subscribeRealtime } from '../api/realtime';
-import type { MatchSummary, PublicPlayer, VisualIdentity, VisualItem } from '../api/types';
+import type {
+  MatchSummary,
+  PublicPlayer,
+  VisualIdentity,
+  VisualItem,
+  AvatarMetadata,
+} from '../api/types';
 import { useApp } from '../state/app';
 import { useNav, useTheme } from '../state/context';
 import {
@@ -94,6 +100,8 @@ import { Text } from '../ui/text';
 import { tierLabel } from '../ui/TierEmblem';
 import { CardShareSheet, StoryShareCard } from '../ui/CardShareSheet';
 import { ProfileCard, type ProfileCardData } from '../ui/ProfileCard';
+import { PlayerAvatar } from '../ui/PlayerAvatar';
+import { AvatarSheet } from '../ui/AvatarSheet';
 import type { ScreenDef } from './types';
 import { QueueScreen, QueueSearch } from './queue';
 import { Icon } from '../ui/icons';
@@ -1487,13 +1495,37 @@ function ProfileMe() {
     visual,
     wallet,
     hydrated,
+    session,
+    visualCatalog,
   } = useApp();
   const { width } = useWindowDimensions();
   const identitySize = width < 360 ? 78 : 92;
   const [shareOpen, setShareOpen] = useState(false);
+  const [avatarOpen, setAvatarOpen] = useState(false);
+  const [avatarMeta, setAvatarMeta] = useState<AvatarMetadata | null>(null);
+  const hasPhoto = !!avatarMeta?.avatar_url;
+  const ringPad = hasPhoto ? 0 : 10;
   const captureTarget = useRef<ComponentRef<typeof View>>(null);
   const storyTarget = useRef<ComponentRef<typeof View>>(null);
   const formatId = primaryFormatId;
+  useEffect(() => {
+    const token = session?.accessToken;
+    if (!token) {
+      return;
+    }
+    let active = true;
+    api.avatar
+      .get(token)
+      .then((next) => {
+        if (active) {
+          setAvatarMeta(next);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [session?.accessToken]);
   useEffect(() => {
     if (formatId) {
       loadRating(formatId).catch(() => undefined);
@@ -1546,6 +1578,7 @@ function ProfileMe() {
     winstreak: progress?.streak.current ?? null,
     badges: equippedBadgeNames(badges),
     visual,
+    avatarUrl: avatarMeta?.avatar_url,
   };
   const openPublicProfile = () => {
     if (!profile) {
@@ -1558,12 +1591,6 @@ function ProfileMe() {
       tag: profile.tag,
       self: true,
     });
-  };
-  const openEditor = () => {
-    const target = avatarTargetFor('me');
-    if (target) {
-      nav.go(target);
-    }
   };
   const copyValue = async (value: string | null | undefined, label: string) => {
     const clean = value?.trim();
@@ -1664,21 +1691,26 @@ function ProfileMe() {
         <View style={{ backgroundColor: palette.surface2, borderRadius: 24, padding: 20, gap: 18 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
             <Pressable
-              onPress={openEditor}
+              onPress={() => setAvatarOpen(true)}
               accessibilityRole="button"
-              accessibilityLabel="Editar avatar"
+              accessibilityLabel="Editar foto do perfil"
               style={{
-                width: identitySize + 20,
-                height: identitySize + 20,
-                borderRadius: (identitySize + 20) / 2,
-                borderWidth: 2,
+                width: identitySize + ringPad * 2,
+                height: identitySize + ringPad * 2,
+                borderRadius: (identitySize + ringPad * 2) / 2,
+                borderWidth: hasPhoto ? 0 : 2,
                 borderStyle: 'dashed',
                 borderColor: palette.ink,
                 alignItems: 'center',
                 justifyContent: 'center',
               }}
             >
-              <IdentityBadge size={identitySize} identity={visual} palette={palette} />
+              <PlayerAvatar
+                size={identitySize}
+                identity={visual}
+                catalog={visualCatalog}
+                avatarUrl={avatarMeta?.avatar_url}
+              />
               <View
                 style={{
                   position: 'absolute',
@@ -2040,6 +2072,12 @@ function ProfileMe() {
         storyTarget={storyTarget}
         onClose={() => setShareOpen(false)}
       />
+      <AvatarSheet
+        visible={avatarOpen}
+        avatar={avatarMeta}
+        onClose={() => setAvatarOpen(false)}
+        onChanged={setAvatarMeta}
+      />
     </>
   );
 }
@@ -2172,6 +2210,7 @@ function ProfileOther() {
     winstreak: isSelf ? (progress?.streak.current ?? null) : publicCard.winstreak,
     badges: isSelf ? equippedBadgeNames(badges) : publicCard.badges,
     visual: isSelf ? visual : publicCard.visual,
+    avatarUrl: isSelf ? null : (player?.avatar_url ?? null),
   };
   const cardThemeId = isSelf ? themeId : publicCard.themeId;
   const openEditor = () => {

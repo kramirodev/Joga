@@ -6,6 +6,7 @@ import {
   AccessibilityInfo,
   Animated,
   Appearance,
+  AppState,
   BackHandler,
   NativeModules,
   Pressable,
@@ -984,6 +985,33 @@ function Shell() {
     });
     return () => subscription.remove();
   }, [modal, canGoBack, nav]);
+
+  // Presença global: um heartbeat a cada 60 s e ao voltar do background.
+  // Erros são ignorados (backend antigo pode não ter a rota).
+  useEffect(() => {
+    const token = app.session?.accessToken;
+    if (!token) {
+      return;
+    }
+    let active = true;
+    const beat = () => {
+      if (active) {
+        void api.presence.heartbeat(token).catch(() => undefined);
+      }
+    };
+    beat();
+    const timer = setInterval(beat, 60_000);
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        beat();
+      }
+    });
+    return () => {
+      active = false;
+      clearInterval(timer);
+      subscription.remove();
+    };
+  }, [app.session?.accessToken]);
 
   // Notificações: carregadas só depois do boot. Assim um dev build sem o
   // módulo nativo ainda abre o app; quando o módulo existe, o comportamento é

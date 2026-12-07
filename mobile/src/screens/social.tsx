@@ -77,6 +77,8 @@ import { catalogVersionOf, identityFromSeed, isLocalVisualCatalog } from '../ui/
 import { chatEmoteOptions, emoteSpokenText, emoteToken, parseEmoteBody } from '../ui/emote';
 import { Icon } from '../ui/icons';
 import { useEditorialArt, Kicker, Muted, SectionTitle } from '../ui/editorial';
+import { PlayerAvatar } from '../ui/PlayerAvatar';
+import { friendIsOnline } from '../state/avatar';
 import { displayFamily } from '../ui/theme';
 import {
   Badge,
@@ -405,6 +407,81 @@ function Friends() {
   };
 
   const isBusy = (id: string, action: string) => busy?.id === id && busy.action === action;
+  const orderedFriends = [...friends].sort((left, right) => {
+    const presence = Number(friendIsOnline(right.online)) - Number(friendIsOnline(left.online));
+    if (presence !== 0) {
+      return presence;
+    }
+    return playerHandle(left.display_name, left.tag).localeCompare(
+      playerHandle(right.display_name, right.tag),
+      'pt-BR',
+    );
+  });
+  const onlineFriends = orderedFriends.filter((friend) => friendIsOnline(friend.online));
+  const offlineFriends = orderedFriends.filter((friend) => !friendIsOnline(friend.online));
+  const renderFriendRow = (
+    friend: (typeof friends)[number],
+    index: number,
+    all: (typeof friends)[number][],
+  ) => (
+    <ListRow
+      key={friend.user_id}
+      last={index === all.length - 1}
+      onPress={() =>
+        nav.go('profile-other', {
+          userId: friend.user_id,
+          name: friend.display_name ?? 'Jogador',
+          tag: friend.tag,
+        })
+      }
+    >
+      <View>
+        <PlayerAvatar
+          size={34}
+          identity={identityFromSeed(friend.user_id)}
+          avatarUrl={friend.avatar_url}
+        />
+        {friendIsOnline(friend.online) ? (
+          <View
+            pointerEvents="none"
+            style={{
+              position: 'absolute',
+              right: -1,
+              bottom: -1,
+              width: 10,
+              height: 10,
+              borderRadius: 5,
+              backgroundColor: palette.green,
+              borderWidth: 2,
+              borderColor: palette.surface,
+            }}
+          />
+        ) : null}
+      </View>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
+          {playerHandle(friend.display_name, friend.tag)}
+        </Text>
+        <Text style={{ fontSize: 13, color: palette.muted }}>
+          {friendIsOnline(friend.online) ? 'Online agora' : 'Offline'}
+        </Text>
+        {rowErrors[friend.user_id] ? (
+          <Txt variant="tiny" color="red">
+            {rowErrors[friend.user_id]}
+          </Txt>
+        ) : null}
+      </View>
+      <Btn
+        tone="ghost"
+        small
+        block={false}
+        disabled={isBusy(friend.user_id, 'remove')}
+        onPress={() => removeFriend(friend.user_id)}
+      >
+        {isBusy(friend.user_id, 'remove') ? 'Removendo.' : 'Remover'}
+      </Btn>
+    </ListRow>
+  );
   const heroScale = Math.max(heroWidth / 512, heroHeight / 382);
   const artWidth = 512 * heroScale;
   const artHeight = 382 * heroScale;
@@ -589,47 +666,40 @@ function Friends() {
           <SegContent value={tab}>
             {tab === 'Amigos' ? (
               friends.length ? (
-                <CardList>
-                  {friends.map((friend, index) => (
-                    <ListRow
-                      key={friend.user_id}
-                      last={index === friends.length - 1}
-                      onPress={() =>
-                        nav.go('profile-other', {
-                          userId: friend.user_id,
-                          name: friend.display_name ?? 'Jogador',
-                          tag: friend.tag,
-                        })
-                      }
-                    >
-                      <IdentityBadge
-                        size={34}
-                        identity={identityFromSeed(friend.user_id)}
-                        palette={palette}
-                      />
-                      <View style={{ flex: 1, minWidth: 0 }}>
-                        <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
-                          {playerHandle(friend.display_name, friend.tag)}
-                        </Text>
-                        <Text style={{ fontSize: 13, color: palette.muted }}>Amigo</Text>
-                        {rowErrors[friend.user_id] ? (
-                          <Txt variant="tiny" color="red">
-                            {rowErrors[friend.user_id]}
-                          </Txt>
-                        ) : null}
-                      </View>
-                      <Btn
-                        tone="ghost"
-                        small
-                        block={false}
-                        disabled={isBusy(friend.user_id, 'remove')}
-                        onPress={() => removeFriend(friend.user_id)}
+                <View style={{ gap: 12 }}>
+                  {onlineFriends.length ? (
+                    <View style={{ gap: 6 }}>
+                      <Text
+                        style={{
+                          fontSize: 11,
+                          lineHeight: 15,
+                          fontWeight: '800',
+                          letterSpacing: 1.2,
+                          color: palette.muted,
+                        }}
                       >
-                        {isBusy(friend.user_id, 'remove') ? 'Removendo.' : 'Remover'}
-                      </Btn>
-                    </ListRow>
-                  ))}
-                </CardList>
+                        ONLINE
+                      </Text>
+                      <CardList>{onlineFriends.map(renderFriendRow)}</CardList>
+                    </View>
+                  ) : null}
+                  {offlineFriends.length ? (
+                    <View style={{ gap: 6 }}>
+                      <Text
+                        style={{
+                          fontSize: 11,
+                          lineHeight: 15,
+                          fontWeight: '800',
+                          letterSpacing: 1.2,
+                          color: palette.muted,
+                        }}
+                      >
+                        OFFLINE
+                      </Text>
+                      <CardList>{offlineFriends.map(renderFriendRow)}</CardList>
+                    </View>
+                  ) : null}
+                </View>
               ) : (
                 <EmptyState
                   title="Nenhum amigo ainda"

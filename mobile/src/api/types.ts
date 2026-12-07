@@ -270,6 +270,7 @@ export type MatchParticipant = {
   is_substitute: boolean;
   confirmed_at: string | null;
   checked_in_at: string | null;
+  avatar_url?: string | null;
 };
 
 export type MatchSummary = {
@@ -844,9 +845,34 @@ export type ChatMessage = {
   sender_id: string;
   body: string;
   created_at: string;
+  sender_avatar_url?: string | null;
 };
 
-export type Friend = { user_id: string; display_name: string | null; tag: string };
+export type Friend = {
+  user_id: string;
+  display_name: string | null;
+  tag: string;
+  /** Presença do backend novo; ausente = offline. */
+  online?: boolean;
+  avatar_url?: string | null;
+};
+
+/** Metadados do avatar importado (foto do Instagram). */
+export type AvatarMetadata = {
+  source: string;
+  avatar_url: string | null;
+  username: string | null;
+  width: number | null;
+  height: number | null;
+  size_bytes: number | null;
+  updated_at: string | null;
+};
+
+export type InstagramAvatarResult = {
+  source: string;
+  avatar_url: string;
+  username: string | null;
+};
 
 /** Relação de amizade devolvida pela busca de jogador. */
 export type PlayerRelation = 'friend' | 'incoming_request' | 'outgoing_request' | 'none';
@@ -904,6 +930,7 @@ export type PublicPlayer = {
   tag: string;
   relation: PlayerRelation;
   clan: PublicClan | null;
+  avatar_url?: string | null;
   /** Opcional até o backend publicar o snapshot; ausente = cartão incompleto. */
   card?: PublicPlayerCard | null;
 };
@@ -913,6 +940,7 @@ export type FriendRequest = {
   counterpart_id: string;
   counterpart_name: string | null;
   counterpart_tag: string;
+  counterpart_avatar_url?: string | null;
   direction: 'incoming' | 'outgoing';
   status: string;
   created_at: string;
@@ -1062,6 +1090,7 @@ export type ClanMember = {
   tag: string;
   role: string;
   joined_at: string;
+  avatar_url?: string | null;
 };
 
 export type ClanMessage = {

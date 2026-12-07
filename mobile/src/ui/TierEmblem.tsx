@@ -1,6 +1,7 @@
 import { View } from 'react-native';
 
 import type { VisualIdentity } from '../api/types';
+import { PlayerAvatar } from './PlayerAvatar';
 import { IdentityBadge } from './IdentityBadge';
 import type { Palette } from './theme';
 import { tierMetalColors } from './theme';
@@ -74,11 +75,13 @@ export function TierEmblem({
   size,
   identity,
   palette,
+  avatarUrl,
 }: {
   tier: string | null | undefined;
   size: number;
   identity: Partial<VisualIdentity> | null | undefined;
   palette: Palette;
+  avatarUrl?: string | null;
 }) {
   const metal = TIER_EMBLEMS[tierKeyOf(tier)];
   const badgeSize = Math.max(48, size - 24);
@@ -118,7 +121,11 @@ export function TierEmblem({
             justifyContent: 'center',
           }}
         >
-          <IdentityBadge size={badgeSize} identity={identity} palette={palette} />
+          {avatarUrl ? (
+            <PlayerAvatar size={badgeSize} avatarUrl={avatarUrl} identity={identity} />
+          ) : (
+            <IdentityBadge size={badgeSize} identity={identity} palette={palette} />
+          )}
         </View>
         {/* Brilho sólido no canto superior esquerdo do metal. */}
         <View

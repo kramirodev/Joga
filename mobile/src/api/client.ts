@@ -1,5 +1,6 @@
 import type {
   Availability,
+  AvatarMetadata,
   Badge,
   BookableVenueDetail,
   BookableVenuePage,
@@ -28,6 +29,7 @@ import type {
   EmailVerification,
   Friend,
   FriendRequest,
+  InstagramAvatarResult,
   LobbyInvite,
   MatchSummary,
   Mission,
@@ -1236,6 +1238,28 @@ export const api = {
     /** Perfil público mínimo; conta inexistente, inativa ou bloqueada é 404. */
     get(token: string, userId: string) {
       return call<PublicPlayer>(`/users/${encodeURIComponent(userId)}`, { token });
+    },
+  },
+
+  presence: {
+    heartbeat(token: string) {
+      return call<{ online: boolean }>('/me/presence/heartbeat', { method: 'POST', token });
+    },
+  },
+
+  avatar: {
+    get(token: string) {
+      return call<AvatarMetadata>('/me/avatar', { token });
+    },
+    importInstagram(token: string, url: string) {
+      return call<InstagramAvatarResult>('/me/avatar/instagram', {
+        method: 'POST',
+        token,
+        body: { url },
+      });
+    },
+    removeInstagram(token: string) {
+      return call<void>('/me/avatar/instagram', { method: 'DELETE', token });
     },
   },
 
