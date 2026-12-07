@@ -248,14 +248,14 @@ function stubApi(
   return fetchMock;
 }
 
-function renderPage() {
+function renderPage(initialEntry = "/organizations/org-1") {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   render(
     <QueryClientProvider client={queryClient}>
       <ToastProvider>
-        <MemoryRouter initialEntries={["/organizations/org-1"]}>
+        <MemoryRouter initialEntries={[initialEntry]}>
           <AuthContext.Provider
             value={{
               user: { id: "user-1", status: "active" },
@@ -287,6 +287,8 @@ describe("OrganizationPage — permissões na interface", () => {
     expect(screen.queryByRole("tab", { name: "Auditoria" })).not.toBeInTheDocument();
     expect(screen.getByRole("tab", { name: /Reservas/ })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Adicionar membro" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Ana")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: /Membros/ }));
     expect(await screen.findByText("Ana")).toBeInTheDocument();
 
     await user.click(screen.getByRole("tab", { name: /Estabelecimentos/ }));
@@ -306,8 +308,9 @@ describe("OrganizationPage — permissões na interface", () => {
 
     expect(await screen.findByRole("heading", { name: "Arena Tijuca" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Editar nome" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Adicionar membro" })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Auditoria" })).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: /Membros/ }));
+    expect(screen.getByRole("heading", { name: "Adicionar membro" })).toBeInTheDocument();
     expect(await screen.findByLabelText("Papel de Ana")).toHaveValue("OWNER");
     await user.click(screen.getByRole("tab", { name: "Auditoria" }));
     await waitFor(() =>
@@ -408,13 +411,16 @@ describe("OrganizationPage — permissões na interface", () => {
 
   it("mostra o CNPJ verificado e os dados da conferência", async () => {
     stubApi("OWNER");
+    const user = userEvent.setup();
     renderPage();
+
+    await user.click(await screen.findByText("Cadastro e conformidade"));
 
     expect(
       await screen.findByRole("heading", { name: "Cadastro empresarial" }),
     ).toBeInTheDocument();
-    expect(screen.getByText("11.222.333/0001-81")).toBeInTheDocument();
-    expect(screen.getByText("CNPJ verificado")).toBeInTheDocument();
+    expect(screen.getAllByText("11.222.333/0001-81").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("CNPJ verificado").length).toBeGreaterThan(0);
     expect(screen.queryByRole("button", { name: "Verificar CNPJ" })).not.toBeInTheDocument();
   });
 
@@ -423,7 +429,7 @@ describe("OrganizationPage — permissões na interface", () => {
     const user = userEvent.setup();
     renderPage();
 
-    expect(await screen.findByText("Verificação pendente")).toBeInTheDocument();
+    expect((await screen.findAllByText("Verificação pendente")).length).toBeGreaterThan(0);
     expect(
       screen.getByText(/Esta organização ainda não teve o CNPJ verificado/),
     ).toBeInTheDocument();
@@ -458,5 +464,27 @@ describe("OrganizationPage — permissões na interface", () => {
         cpf: "11144477735",
       });
     });
+  });
+
+  it("abre direto na aba indicada pelo deep link", async () => {
+    stubApi("OWNER");
+    renderPage("/organizations/org-1?tab=financial");
+
+    expect(await screen.findByRole("tab", { name: /Financeiro/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(await screen.findByText(/repasse elegível em/)).toBeInTheDocument();
+  });
+
+  it("operador não abre auditoria por deep link", async () => {
+    stubApi("OPERATOR");
+    renderPage("/organizations/org-1?tab=audit");
+
+    expect(await screen.findByRole("tab", { name: "Visão geral" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(screen.queryByRole("tab", { name: "Auditoria" })).not.toBeInTheDocument();
   });
 });

@@ -109,7 +109,7 @@ function FinanceTable({ events }: { events: FinanceEvent[] }) {
  * (`AdminRoute` + `require_platform_admin` no servidor) das demais telas.
  */
 export function AdminFinancePage() {
-  useDocumentTitle("Financeiro");
+  useDocumentTitle("Financeiro da plataforma");
 
   const [draft, setDraft] = useState<FilterDraft>(EMPTY_DRAFT);
   const [applied, setApplied] = useState<FinanceEventFilters>({});
@@ -168,8 +168,8 @@ export function AdminFinancePage() {
     <>
       <PageHeader
         eyebrow="JOGA y ADMINISTRAÇÃO"
-        title="Financeiro"
-        description="Leitura do extrato financeiro da plataforma. Valores em reais, sem dados pessoais na tela."
+        title="Financeiro da plataforma"
+        description="Extrato de eventos financeiros da plataforma. A receita de intermediação só é exibida quando houver agregado calculado pelo servidor."
         actions={
           <button
             type="button"
@@ -186,7 +186,7 @@ export function AdminFinancePage() {
 
       <section className="card">
         <SectionHeading
-          title="Filtros"
+          title="Extrato de eventos"
           description="Combine período e tipo de evento para encontrar lançamentos específicos."
         />
 

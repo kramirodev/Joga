@@ -3,14 +3,7 @@ import { Navigate, useLocation, useNavigate } from "react-router-dom";
 
 import { ErrorNotice } from "../components/Feedback";
 import { TextField } from "../components/ui/Field";
-import {
-  ArrowRightIcon,
-  BuildingIcon,
-  CheckIcon,
-  ClockIcon,
-  ShieldIcon,
-  SparkIcon,
-} from "../components/ui/Icons";
+import { ArrowRightIcon, ShieldIcon } from "../components/ui/Icons";
 import {
   requestEmailCode,
   resetEmailPassword,
@@ -84,7 +77,7 @@ export function LoginPage() {
 
   const title =
     step === "credentials"
-      ? "Acessar o painel"
+      ? "Entrar no painel"
       : step === "code"
         ? "Confirmar código"
         : step === "password"
@@ -97,7 +90,7 @@ export function LoginPage() {
 
   const description =
     step === "credentials"
-      ? "Entre com o e-mail e a senha da sua conta JOGA."
+      ? "Acesse sua organização, arena ou conta administrativa do JOGA."
       : step === "code"
         ? "Digite o código de seis dígitos enviado por e-mail."
         : step === "password"
@@ -294,319 +287,340 @@ export function LoginPage() {
   }
 
   return (
-    <main className="login-shell">
-      <section className="login-hero" aria-label="JOGA y GESTÃO">
-        <div className="login-hero__brand">
-          <span className="brand__mark" aria-hidden="true">
-            J
-          </span>
-          <span>
-            JOGA <strong>y GESTÃO</strong>
-          </span>
+    <main className="login-page">
+      <section className="login-editorial" aria-label="Painel de gestão JOGA">
+        <picture className="login-editorial__media">
+          <source media="(prefers-color-scheme: dark)" srcSet="/login/arena-dark.png" />
+          <img src="/login/quadra-light.png" alt="" width={382} height={512} decoding="async" />
+        </picture>
+        <span className="login-editorial__scrim" aria-hidden="true" />
+
+        <div className="login-brand">
+          <span className="login-brand__word">JOGA</span>
+          <span className="login-brand__dot" aria-hidden="true" />
+          <span className="login-brand__pill">Painel de Gestão</span>
         </div>
-        <p className="eyebrow">Painel do estabelecimento</p>
-        <h1>
-          A operação do JOGA
-          <br />
-          na sua mão.
-        </h1>
-        <p className="login-hero__lead">
-          Gerencie quadras, agenda, reservas e repasses das operações originadas no JOGA — com
-          clareza, prazos visíveis e histórico auditável.
-        </p>
-        <ul className="login-hero__list">
-          <li>
-            <BuildingIcon size={17} />
-            Isolamento por organização
-          </li>
-          <li>
-            <ShieldIcon size={17} />
-            Papéis e permissões explícitos
-          </li>
-          <li>
-            <ClockIcon size={17} />
-            Prazos controlados pelo servidor
-          </li>
-          <li>
-            <SparkIcon size={17} />
-            Histórico auditável
-          </li>
-        </ul>
-        <div className="login-hero__note">
-          <CheckIcon size={16} />
-          <span>Mesma conta do aplicativo JOGA. Não é necessário criar um login separado.</span>
+
+        <div className="login-editorial__body">
+          <p className="login-editorial__kicker">Operação · Arenas · Governança</p>
+          <h1 className="login-editorial__title">Controle total das suas quadras.</h1>
+          <p className="login-editorial__lead">
+            Reservas, agenda de espaços, repasses financeiros, moderação da comunidade e catálogo
+            esportivo em um único ambiente operacional.
+          </p>
+        </div>
+
+        <div className="login-editorial__footer">
+          <span>JOGA Operações · Brasil</span>
+          <span>Acesso monitorado</span>
         </div>
       </section>
 
-      <section className="card login-card" aria-labelledby="login-title">
-        <div className="login-card__heading">
-          {step !== "credentials" ? (
-            <p className="step-label">
-              {step === "email"
-                ? "Passo 1 de 3"
-                : step === "code"
-                  ? "Passo 2 de 3"
-                  : "Passo 3 de 3"}
-            </p>
-          ) : null}
-          <h2 id="login-title">{title}</h2>
-          <p>{description}</p>
-        </div>
-
-        <div className="tabs tabs--compact" role="tablist" aria-label="Acesso">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === "login"}
-            className={mode === "login" ? "tab tab--active" : "tab"}
-            onClick={() => switchMode("login")}
-            disabled={busy}
-          >
-            Entrar
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === "register"}
-            className={mode === "register" ? "tab tab--active" : "tab"}
-            onClick={() => switchMode("register")}
-            disabled={busy}
-          >
-            Criar conta
-          </button>
-        </div>
-
-        {reasonExpired ? (
-          <div className="notice notice--info" role="status" aria-live="polite">
-            Sua sessão expirou. Entre novamente para continuar de onde parou.
+      <section className="login-access" aria-labelledby="login-title">
+        <div className="login-access__panel">
+          <div className="login-access__heading">
+            {step !== "credentials" ? (
+              <p className="step-label">
+                {step === "email"
+                  ? "Passo 1 de 3"
+                  : step === "code"
+                    ? "Passo 2 de 3"
+                    : "Passo 3 de 3"}
+              </p>
+            ) : null}
+            <h2 id="login-title">{title}</h2>
+            <p>{description}</p>
           </div>
-        ) : null}
-        {error ? <ErrorNotice message={formatError(error)} requestId={requestIdOf(error)} /> : null}
-        {info ? (
-          <div className="notice notice--success" role="status" aria-live="polite">
-            {info}
+
+          <div className="login-access__restricted">
+            <ShieldIcon size={17} />
+            <p>
+              <strong>Acesso restrito:</strong> exclusivo para organizações parceiras, gestores de
+              arenas e equipe JOGA. Jogadores devem usar o app JOGA.
+            </p>
           </div>
-        ) : null}
 
-        {step === "credentials" ? (
-          <form className="form" onSubmit={submitLogin} noValidate aria-busy={busy || undefined}>
-            <TextField
-              id="login-email"
-              label="E-mail"
-              type="email"
-              inputMode="email"
-              autoComplete="email"
-              autoCapitalize="none"
-              spellCheck={false}
-              maxLength={254}
-              placeholder="voce@exemplo.com"
-              value={email}
-              onChange={(event) => {
-                setEmail(event.target.value);
-                if (emailFieldError) setEmailFieldError(null);
-              }}
-              error={emailFieldError}
-              hint="Use o e-mail vinculado à sua conta JOGA."
-              disabled={busy}
-              autoFocus
-              required
-            />
-            <TextField
-              id="login-password"
-              label="Senha"
-              type="password"
-              autoComplete="current-password"
-              maxLength={PASSWORD_MAX_LENGTH}
-              placeholder="Sua senha"
-              value={password}
-              onChange={(event) => {
-                setPassword(event.target.value);
-                if (passwordFieldError) setPasswordFieldError(null);
-              }}
-              error={passwordFieldError}
-              disabled={busy}
-              required
-            />
-            <button type="submit" className="button button--primary button--block" disabled={busy}>
-              {busy ? "Entrando..." : "Entrar"}
-              {!busy ? <ArrowRightIcon size={17} /> : null}
-            </button>
-            <p className="hint hint--center">
-              <button
-                type="button"
-                className="button button--link button--inline"
-                onClick={() => switchMode("reset")}
-                disabled={busy}
-              >
-                Esqueci minha senha
-              </button>
-            </p>
-          </form>
-        ) : null}
-
-        {step === "email" ? (
-          <form className="form" onSubmit={startChallenge} noValidate aria-busy={busy || undefined}>
-            <TextField
-              id="login-email"
-              label="E-mail"
-              type="email"
-              inputMode="email"
-              autoComplete="email"
-              autoCapitalize="none"
-              spellCheck={false}
-              maxLength={254}
-              placeholder="voce@exemplo.com"
-              value={email}
-              onChange={(event) => {
-                setEmail(event.target.value);
-                if (emailFieldError) setEmailFieldError(null);
-              }}
-              error={emailFieldError}
-              hint={
-                mode === "register"
-                  ? "O código confirma que o endereço é seu antes de criar a conta."
-                  : "Enviaremos um código para confirmar a recuperação."
-              }
-              disabled={busy}
-              autoFocus
-              required
-            />
-            <button type="submit" className="button button--primary button--block" disabled={busy}>
-              {busy ? "Enviando código..." : "Receber código"}
-              {!busy ? <ArrowRightIcon size={17} /> : null}
-            </button>
-            <p className="hint hint--center">
-              Enviamos um código de seis dígitos. A entrega é feita em lotes a cada 5 minutos e pode
-              levar alguns minutos.
-            </p>
-          </form>
-        ) : null}
-
-        {step === "code" ? (
-          <form className="form" onSubmit={confirmCode} noValidate aria-busy={busy || undefined}>
-            <div className="otp-target">
-              <span>Enviamos um código de seis dígitos para</span>
-              <strong>{cleanEmail}</strong>
-              <button
-                type="button"
-                className="button button--link button--inline"
-                onClick={resetToEmail}
-                disabled={busy}
-              >
-                Trocar e-mail
-              </button>
-            </div>
-            <p className="hint">
-              A entrega é feita em lotes a cada 5 minutos; o código pode levar alguns minutos para
-              chegar.
-            </p>
-            <TextField
-              id="login-code"
-              label="Código de verificação"
-              type="text"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              pattern="[0-9]{6}"
-              maxLength={6}
-              placeholder="000000"
-              value={code}
-              onChange={(event) => {
-                setCode(event.target.value.replace(/\D/g, "").slice(0, 6));
-                if (codeFieldError) setCodeFieldError(null);
-              }}
-              error={codeFieldError}
-              hint="Seis dígitos, sem espaços."
-              inputClassName="otp-input"
-              autoFocus
-              required
-            />
+          <div className="tabs tabs--compact" role="tablist" aria-label="Acesso">
             <button
-              type="submit"
-              className="button button--primary button--block"
-              disabled={busy || code.length !== 6}
+              type="button"
+              role="tab"
+              aria-selected={mode === "login"}
+              className={mode === "login" ? "tab tab--active" : "tab"}
+              onClick={() => switchMode("login")}
+              disabled={busy}
             >
-              {busy ? "Verificando..." : "Continuar"}
-              {!busy ? <ArrowRightIcon size={17} /> : null}
+              Entrar
             </button>
             <button
               type="button"
-              className="button button--ghost button--block"
-              onClick={resendCode}
-              disabled={resendSeconds > 0 || resending || busy}
+              role="tab"
+              aria-selected={mode === "register"}
+              className={mode === "register" ? "tab tab--active" : "tab"}
+              onClick={() => switchMode("register")}
+              disabled={busy}
             >
-              {resending
-                ? "Reenviando..."
-                : resendSeconds > 0
-                  ? `Reenviar código em ${resendSeconds}s`
-                  : "Reenviar código"}
+              Criar conta
             </button>
-          </form>
-        ) : null}
+          </div>
 
-        {step === "password" ? (
-          <form className="form" onSubmit={submitPassword} noValidate aria-busy={busy || undefined}>
-            <div className="otp-target">
-              <span>{mode === "register" ? "Definindo a senha de" : "Redefinindo a senha de"}</span>
-              <strong>{cleanEmail}</strong>
+          {reasonExpired ? (
+            <div className="notice notice--info" role="status" aria-live="polite">
+              Sua sessão expirou. Entre novamente para continuar de onde parou.
+            </div>
+          ) : null}
+          {error ? (
+            <ErrorNotice message={formatError(error)} requestId={requestIdOf(error)} />
+          ) : null}
+          {info ? (
+            <div className="notice notice--success" role="status" aria-live="polite">
+              {info}
+            </div>
+          ) : null}
+
+          {step === "credentials" ? (
+            <form className="form" onSubmit={submitLogin} noValidate aria-busy={busy || undefined}>
+              <TextField
+                id="login-email"
+                label="E-mail"
+                type="email"
+                inputMode="email"
+                autoComplete="email"
+                autoCapitalize="none"
+                spellCheck={false}
+                maxLength={254}
+                placeholder="voce@exemplo.com"
+                value={email}
+                onChange={(event) => {
+                  setEmail(event.target.value);
+                  if (emailFieldError) setEmailFieldError(null);
+                }}
+                error={emailFieldError}
+                hint="Use o e-mail vinculado à sua conta JOGA."
+                disabled={busy}
+                autoFocus
+                required
+              />
+              <TextField
+                id="login-password"
+                label="Senha"
+                type="password"
+                autoComplete="current-password"
+                maxLength={PASSWORD_MAX_LENGTH}
+                placeholder="Sua senha"
+                value={password}
+                onChange={(event) => {
+                  setPassword(event.target.value);
+                  if (passwordFieldError) setPasswordFieldError(null);
+                }}
+                error={passwordFieldError}
+                disabled={busy}
+                required
+              />
               <button
-                type="button"
-                className="button button--link button--inline"
-                onClick={resetToEmail}
+                type="submit"
+                className="button button--primary button--block"
                 disabled={busy}
               >
-                Recomeçar
+                {busy ? "Entrando..." : "Entrar"}
+                {!busy ? <ArrowRightIcon size={17} /> : null}
               </button>
-            </div>
-            <TextField
-              id="login-password"
-              label={mode === "register" ? "Senha" : "Nova senha"}
-              type="password"
-              autoComplete="new-password"
-              minLength={PASSWORD_MIN_LENGTH}
-              maxLength={PASSWORD_MAX_LENGTH}
-              placeholder={`${PASSWORD_MIN_LENGTH} a ${PASSWORD_MAX_LENGTH} caracteres`}
-              value={password}
-              onChange={(event) => {
-                setPassword(event.target.value);
-                if (passwordFieldError) setPasswordFieldError(null);
-              }}
-              error={passwordFieldError}
-              hint="Evite senhas comuns e não use o próprio e-mail."
-              disabled={busy}
-              autoFocus
-              required
-            />
-            <TextField
-              id="login-password-confirm"
-              label={mode === "register" ? "Confirmar senha" : "Confirmar nova senha"}
-              type="password"
-              autoComplete="new-password"
-              maxLength={PASSWORD_MAX_LENGTH}
-              placeholder="Repita a senha"
-              value={passwordConfirm}
-              onChange={(event) => {
-                setPasswordConfirm(event.target.value);
-                if (confirmFieldError) setConfirmFieldError(null);
-              }}
-              error={confirmFieldError}
-              disabled={busy}
-              required
-            />
-            <button type="submit" className="button button--primary button--block" disabled={busy}>
-              {busy
-                ? "Salvando..."
-                : mode === "register"
-                  ? "Criar conta e entrar"
-                  : "Redefinir senha"}
-              {!busy ? <ArrowRightIcon size={17} /> : null}
-            </button>
-          </form>
-        ) : null}
+              <p className="hint hint--center">
+                <button
+                  type="button"
+                  className="button button--link button--inline"
+                  onClick={() => switchMode("reset")}
+                  disabled={busy}
+                >
+                  Esqueci minha senha
+                </button>
+              </p>
+            </form>
+          ) : null}
 
-        <p className="login-card__security">
-          <ShieldIcon size={15} />
-          Sessão protegida por cookie HttpOnly e CSRF. A senha não é armazenada no navegador.
-        </p>
+          {step === "email" ? (
+            <form
+              className="form"
+              onSubmit={startChallenge}
+              noValidate
+              aria-busy={busy || undefined}
+            >
+              <TextField
+                id="login-email"
+                label="E-mail"
+                type="email"
+                inputMode="email"
+                autoComplete="email"
+                autoCapitalize="none"
+                spellCheck={false}
+                maxLength={254}
+                placeholder="voce@exemplo.com"
+                value={email}
+                onChange={(event) => {
+                  setEmail(event.target.value);
+                  if (emailFieldError) setEmailFieldError(null);
+                }}
+                error={emailFieldError}
+                hint={
+                  mode === "register"
+                    ? "O código confirma que o endereço é seu antes de criar a conta."
+                    : "Enviaremos um código para confirmar a recuperação."
+                }
+                disabled={busy}
+                autoFocus
+                required
+              />
+              <button
+                type="submit"
+                className="button button--primary button--block"
+                disabled={busy}
+              >
+                {busy ? "Enviando código..." : "Receber código"}
+                {!busy ? <ArrowRightIcon size={17} /> : null}
+              </button>
+              <p className="hint hint--center">
+                Enviamos um código de seis dígitos. A entrega é feita em lotes a cada 5 minutos e
+                pode levar alguns minutos.
+              </p>
+            </form>
+          ) : null}
+
+          {step === "code" ? (
+            <form className="form" onSubmit={confirmCode} noValidate aria-busy={busy || undefined}>
+              <div className="otp-target">
+                <span>Enviamos um código de seis dígitos para</span>
+                <strong>{cleanEmail}</strong>
+                <button
+                  type="button"
+                  className="button button--link button--inline"
+                  onClick={resetToEmail}
+                  disabled={busy}
+                >
+                  Trocar e-mail
+                </button>
+              </div>
+              <p className="hint">
+                A entrega é feita em lotes a cada 5 minutos; o código pode levar alguns minutos para
+                chegar.
+              </p>
+              <TextField
+                id="login-code"
+                label="Código de verificação"
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                pattern="[0-9]{6}"
+                maxLength={6}
+                placeholder="000000"
+                value={code}
+                onChange={(event) => {
+                  setCode(event.target.value.replace(/\D/g, "").slice(0, 6));
+                  if (codeFieldError) setCodeFieldError(null);
+                }}
+                error={codeFieldError}
+                hint="Seis dígitos, sem espaços."
+                inputClassName="otp-input"
+                autoFocus
+                required
+              />
+              <button
+                type="submit"
+                className="button button--primary button--block"
+                disabled={busy || code.length !== 6}
+              >
+                {busy ? "Verificando..." : "Continuar"}
+                {!busy ? <ArrowRightIcon size={17} /> : null}
+              </button>
+              <button
+                type="button"
+                className="button button--ghost button--block"
+                onClick={resendCode}
+                disabled={resendSeconds > 0 || resending || busy}
+              >
+                {resending
+                  ? "Reenviando..."
+                  : resendSeconds > 0
+                    ? `Reenviar código em ${resendSeconds}s`
+                    : "Reenviar código"}
+              </button>
+            </form>
+          ) : null}
+
+          {step === "password" ? (
+            <form
+              className="form"
+              onSubmit={submitPassword}
+              noValidate
+              aria-busy={busy || undefined}
+            >
+              <div className="otp-target">
+                <span>
+                  {mode === "register" ? "Definindo a senha de" : "Redefinindo a senha de"}
+                </span>
+                <strong>{cleanEmail}</strong>
+                <button
+                  type="button"
+                  className="button button--link button--inline"
+                  onClick={resetToEmail}
+                  disabled={busy}
+                >
+                  Recomeçar
+                </button>
+              </div>
+              <TextField
+                id="login-password"
+                label={mode === "register" ? "Senha" : "Nova senha"}
+                type="password"
+                autoComplete="new-password"
+                minLength={PASSWORD_MIN_LENGTH}
+                maxLength={PASSWORD_MAX_LENGTH}
+                placeholder={`${PASSWORD_MIN_LENGTH} a ${PASSWORD_MAX_LENGTH} caracteres`}
+                value={password}
+                onChange={(event) => {
+                  setPassword(event.target.value);
+                  if (passwordFieldError) setPasswordFieldError(null);
+                }}
+                error={passwordFieldError}
+                hint="Evite senhas comuns e não use o próprio e-mail."
+                disabled={busy}
+                autoFocus
+                required
+              />
+              <TextField
+                id="login-password-confirm"
+                label={mode === "register" ? "Confirmar senha" : "Confirmar nova senha"}
+                type="password"
+                autoComplete="new-password"
+                maxLength={PASSWORD_MAX_LENGTH}
+                placeholder="Repita a senha"
+                value={passwordConfirm}
+                onChange={(event) => {
+                  setPasswordConfirm(event.target.value);
+                  if (confirmFieldError) setConfirmFieldError(null);
+                }}
+                error={confirmFieldError}
+                disabled={busy}
+                required
+              />
+              <button
+                type="submit"
+                className="button button--primary button--block"
+                disabled={busy}
+              >
+                {busy
+                  ? "Salvando..."
+                  : mode === "register"
+                    ? "Criar conta e entrar"
+                    : "Redefinir senha"}
+                {!busy ? <ArrowRightIcon size={17} /> : null}
+              </button>
+            </form>
+          ) : null}
+
+          <p className="login-access__security">
+            <ShieldIcon size={15} />
+            Sessão protegida por cookie HttpOnly e CSRF. A senha não é armazenada no navegador.
+          </p>
+        </div>
       </section>
     </main>
   );
