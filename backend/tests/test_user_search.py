@@ -219,7 +219,8 @@ def test_search_response_never_exposes_pii(
 
     assert response.status_code == 200, response.text
     item = response.json()["results"][0]
-    assert set(item) == {"user_id", "display_name", "tag", "relation"}
+    assert set(item) == {"user_id", "display_name", "tag", "relation", "avatar_url"}
+    assert item["avatar_url"] is None
     assert item["display_name"] == "PII TESTE"
     assert "pii@example.com" not in response.text
     for forbidden_key in ("email", "phone", "cpf", "status", "lat", "lng", "coordinates"):
@@ -313,7 +314,16 @@ def test_public_player_shape_tag_relation_and_clan(
     assert body["clan"] == {"id": str(clan.id), "name": "Clã Público", "tag": "#PUB"}
     assert body["card"]["visual"]["icon_key"] is not None
     assert body["card"]["badges"] == []
-    assert set(body) == {"user_id", "display_name", "tag", "relation", "clan", "card"}
+    assert set(body) == {
+        "user_id",
+        "display_name",
+        "tag",
+        "relation",
+        "avatar_url",
+        "clan",
+        "card",
+    }
+    assert body["avatar_url"] is None
     assert set(body["clan"]) == {"id", "name", "tag"}
     assert set(body["card"]) == {
         "theme_id",
