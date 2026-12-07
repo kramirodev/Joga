@@ -28,6 +28,7 @@ from app.modules.ledger.accounts import player_credit_code
 from app.modules.ledger.models import LedgerAccount
 from app.modules.ledger.service import LedgerService
 from app.modules.tickets.models import (
+    TicketHold,
     TicketLedgerEntry,
     TicketLot,
     TicketLotConsumption,
@@ -671,6 +672,184 @@ def consume(
         ref_type=ref_type,
         ref_id=ref_id,
     )
+
+
+def hold_tickets(
+    session: Session,
+    user_id: uuid.UUID,
+    amount: int,
+    *,
+    ref_type: str,
+    ref_id: uuid.UUID,
+) -> int:
+    """Reserva tickets no lote sem gerar consumo nem movimento no ledger.
+
+    O valor sai de ``remaining`` para impedir gasto duplicado, mas fica
+    reversível. Repetir a mesma referência devolve o hold existente sem debitar
+    de novo; referência já consumida/liberada é conflito.
+    """
+
+    if amount <= 0:
+        raise TicketError("hold_amount_invalid")
+    _lock_user(session, user_id)
+    existing = session.scalars(
+        select(TicketHold)
+        .where(
+            TicketHold.user_id == user_id,
+            TicketHold.ref_type == ref_type,
+            TicketHold.ref_id == ref_id,
+        )
+        .with_for_update()
+    ).all()
+    if existing:
+        total = sum(hold.amount for hold in existing)
+        if any(hold.status != "HELD" for hold in existing) or total != amount:
+            raise TicketConflict("hold_not_pending")
+        return total
+
+    now = utcnow()
+    lots = _active_lots(session, user_id, now)
+    if sum(lot.remaining for lot in lots) < amount:
+        raise InsufficientTickets
+    remaining = amount
+    for lot in lots:
+        take = min(lot.remaining, remaining)
+        if take <= 0:
+            continue
+        lot.remaining -= take
+        session.add(
+            TicketHold(
+                user_id=user_id,
+                lot_id=lot.id,
+                amount=take,
+                ref_type=ref_type,
+                ref_id=ref_id,
+                status="HELD",
+                created_at=now,
+            )
+        )
+        remaining -= take
+        if remaining == 0:
+            break
+    if remaining != 0:
+        raise InsufficientTickets
+    session.flush()
+    return amount
+
+
+def release_ticket_holds(
+    session: Session,
+    *,
+    ref_type: str,
+    ref_id: uuid.UUID,
+) -> int:
+    """Devolve ao lote todos os holds ainda em ``HELD`` da referência."""
+
+    now = utcnow()
+    holds = session.scalars(
+        select(TicketHold)
+        .where(
+            TicketHold.ref_type == ref_type,
+            TicketHold.ref_id == ref_id,
+            TicketHold.status == "HELD",
+        )
+        .with_for_update()
+    ).all()
+    released = 0
+    for hold in holds:
+        lot = session.scalars(
+            select(TicketLot).where(TicketLot.id == hold.lot_id).with_for_update()
+        ).first()
+        if lot is None:
+            hold.status = "RELEASED"
+            hold.released_at = now
+            continue
+        lot.remaining += hold.amount
+        hold.status = "RELEASED"
+        hold.released_at = now
+        released += hold.amount
+    if holds:
+        session.flush()
+    return released
+
+
+def consume_ticket_holds(
+    session: Session,
+    user_id: uuid.UUID,
+    *,
+    hold_ref_type: str,
+    hold_ref_id: uuid.UUID,
+    ref_type: str,
+    ref_id: uuid.UUID,
+) -> int:
+    """Converte holds em consumo definitivo, uma única vez por referência.
+
+    O lote já foi debitado no hold; aqui nascem o ledger de consumo e as linhas
+    de rastreio usadas pelo reembolso.
+    """
+
+    key = f"consume:{ref_type}:{ref_id}:{user_id}"
+    existing = session.scalars(
+        select(TicketLedgerEntry).where(TicketLedgerEntry.idempotency_key == key)
+    ).first()
+    if existing is not None:
+        return -existing.amount
+
+    _lock_user(session, user_id)
+    now = utcnow()
+    holds = session.scalars(
+        select(TicketHold)
+        .where(
+            TicketHold.user_id == user_id,
+            TicketHold.ref_type == hold_ref_type,
+            TicketHold.ref_id == hold_ref_id,
+            TicketHold.status == "HELD",
+        )
+        .order_by(TicketHold.created_at, TicketHold.id)
+        .with_for_update()
+    ).all()
+    if not holds:
+        return 0
+    total = sum(hold.amount for hold in holds)
+    ledger = TicketLedgerEntry(
+        user_id=user_id,
+        amount=-total,
+        source="consumption",
+        ref_type=ref_type,
+        ref_id=ref_id,
+        idempotency_key=key,
+    )
+    session.add(ledger)
+    session.flush()
+    for hold in holds:
+        session.add(
+            TicketLotConsumption(
+                lot_id=hold.lot_id,
+                user_id=user_id,
+                amount=hold.amount,
+                ref_type=ref_type,
+                ref_id=ref_id,
+                ledger_entry_id=ledger.id,
+            )
+        )
+        hold.status = "CONSUMED"
+        hold.consumed_at = now
+    session.flush()
+    record_event(
+        session,
+        "ticket.consumed",
+        user_id=user_id,
+        ref_type=ref_type,
+        ref_id=ref_id,
+        metadata={
+            "qty": total,
+            "ledger_source": "consumption",
+            "origin_ref_type": hold_ref_type,
+            "origin_ref_id": str(hold_ref_id),
+        },
+        dedupe_key=f"ticket.consumed:{ledger.id}",
+    )
+    return total
 
 
 def refund(

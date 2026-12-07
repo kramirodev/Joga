@@ -90,7 +90,12 @@ from app.modules.pricing.service import (
     tickets_for,
 )
 from app.modules.profile.models import SportFormat, UserSportProfile
-from app.modules.tickets.service import paid_tickets_available, usable_non_paid_tickets
+from app.modules.tickets.service import (
+    consume_ticket_holds,
+    paid_tickets_available,
+    release_ticket_holds,
+    usable_non_paid_tickets,
+)
 from app.modules.venues.models import VenueSpace
 
 MAX_DURATION_MINUTES = 240
@@ -694,6 +699,7 @@ class ClosedLobbyService:
                 now=moment,
             )
 
+        self._release_settlement_holds(lobby.id)
         release_for_lobby(
             self.session,
             lobby.id,
@@ -1667,6 +1673,7 @@ class ClosedLobbyService:
             settlement.status = "WAIVED"
             BookingService(self.session).waive_closed_lobby_share(lobby.booking_id, user_id)
             self.session.flush()
+            self._confirm_lobby_if_booking_confirmed(lobby, moment)
             return lobby
 
         available = ticket_balance(self.session, user_id, now=moment)
@@ -1699,23 +1706,47 @@ class ClosedLobbyService:
         lobby: ClosedLobby,
         moment: datetime,
     ) -> bool:
-        """Sincroniza o lobby com a confirmação da reserva, sem forçar estado."""
+        """Confirma a reserva quando 100% das partes estão pagas.
 
-        if lobby.booking_id is None:
+        Só neste ponto os holds de tickets viram consumo. Enquanto faltar uma
+        parte, ninguém perde ticket e o lobby continua ``COURT_PENDING``.
+        """
+
+        if lobby.booking_id is None or lobby.status == "CONFIRMED":
+            return lobby.status == "CONFIRMED"
+        rows = self.settlements(lobby.id)
+        active_rows = [row for row in rows if row.status != "KICKED"]
+        if not active_rows or any(row.status not in {"PAID", "WAIVED"} for row in active_rows):
             return False
         # Uma redistribuição sem parte pendente para absorver a sobra deixa o
         # total descoberto. Nesse caso a reserva não pode confirmar: o lobby
         # permanece COURT_PENDING e o contrato mostra total pago menor.
         total = self._frozen_ticket_total(lobby)
-        covered = sum(
-            row.required_tickets for row in self.settlements(lobby.id) if row.status != "KICKED"
-        )
+        covered = sum(row.required_tickets for row in active_rows)
         if covered < total:
             return False
         bookings = BookingService(self.session)
-        for row in self.settlements(lobby.id):
+        for row in active_rows:
             if row.status == "WAIVED":
                 bookings.waive_closed_lobby_share(lobby.booking_id, row.user_id)
+                continue
+            if row.required_tickets <= 0:
+                continue
+            consumed = consume_ticket_holds(
+                self.session,
+                row.user_id,
+                hold_ref_type="closed_lobby_settlement",
+                hold_ref_id=row.id,
+                ref_type="booking",
+                ref_id=lobby.booking_id,
+            )
+            if consumed != row.required_tickets:
+                raise SettlementNotAvailable
+            bookings.mark_closed_lobby_consumed(
+                lobby.booking_id,
+                row.user_id,
+                tickets=consumed,
+            )
         booking = bookings.confirm_if_all_paid(
             lobby.booking_id,
             now=moment,
@@ -1725,6 +1756,16 @@ class ClosedLobbyService:
             consume_for_lobby(self.session, lobby.id, now=moment)
             return True
         return False
+
+    def _release_settlement_holds(self, lobby_id: uuid.UUID) -> None:
+        """Devolve holds de todas as partes, sem tocar consumo já efetivado."""
+
+        for row in self.settlements(lobby_id):
+            release_ticket_holds(
+                self.session,
+                ref_type="closed_lobby_settlement",
+                ref_id=row.id,
+            )
 
     def _frozen_ticket_total(self, lobby: ClosedLobby) -> int:
         """Total de tickets congelado na reserva da quadra privada."""
@@ -1796,6 +1837,7 @@ class ClosedLobbyService:
         if len(remaining) < MIN_CLOSED_LOBBY_PLAYERS:
             lobby.status = "CANCELLED"
             lobby.cancelled_at = moment
+            self._release_settlement_holds(lobby.id)
             if lobby.booking_id is not None:
                 BookingService(self.session).cancel_by_system(
                     lobby.booking_id,
