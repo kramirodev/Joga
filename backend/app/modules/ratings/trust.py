@@ -20,6 +20,9 @@ CANCEL_AFTER_CONFIRMATION_PENALTY = 7
 CANCEL_BEFORE_PAYMENT_PENALTY = 2
 MATCH_COMPLETED_MAX_RECOVERY = 6
 RECOVERY_RATE = 0.2
+HONOR_PER_MATCH_CAP = 2
+HONOR_WEEKLY_CAP = 6
+HONOR_WINDOW = timedelta(days=7)
 RECURRENCE_STEP = 0.5
 RECURRENCE_CAP = 2.0
 WINDOW = timedelta(days=30)
@@ -82,6 +85,37 @@ class TrustService:
             )
             multiplier = 1.0
             delta = min(recovery, gap)
+            severity = 0
+        elif event_type == "honor_received":
+            recent = list(
+                self.session.scalars(
+                    select(TrustEvent).where(
+                        TrustEvent.user_id == user_id,
+                        TrustEvent.event_type == "honor_received",
+                        TrustEvent.created_at >= moment - HONOR_WINDOW,
+                    )
+                ).all()
+            )
+
+            def honored(events: list[TrustEvent]) -> int:
+                return sum(
+                    int((event.details or {}).get("delta", 0))
+                    for event in events
+                    if int((event.details or {}).get("delta", 0)) > 0
+                )
+
+            match_total = honored([event for event in recent if event.match_id == match_id])
+            week_total = honored(recent)
+            multiplier = 1.0
+            delta = max(
+                0,
+                min(
+                    1,
+                    HONOR_PER_MATCH_CAP - match_total,
+                    HONOR_WEEKLY_CAP - week_total,
+                    100 - score_before,
+                ),
+            )
             severity = 0
         else:
             raise ValueError("evento de confiança desconhecido")
