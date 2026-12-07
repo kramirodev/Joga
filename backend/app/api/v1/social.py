@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.api.v1.auth import get_current_session
 from app.infrastructure.database.dependency import get_session
+from app.modules.avatar.public import avatar_urls_for
 from app.modules.identity.clock import utcnow
 from app.modules.identity.sessions import AuthenticatedSession
 from app.modules.presence.online import online_user_ids
@@ -46,6 +47,7 @@ class FriendView(BaseModel):
     display_name: str | None
     tag: str
     online: bool
+    avatar_url: str | None
 
 
 class FriendsResponse(BaseModel):
@@ -71,6 +73,7 @@ class FriendRequestView(BaseModel):
     counterpart_id: UUID
     counterpart_name: str | None
     counterpart_tag: str
+    counterpart_avatar_url: str | None
     direction: Literal["incoming", "outgoing"]
     status: str
     created_at: datetime
@@ -97,7 +100,9 @@ class InviteView(BaseModel):
     id: UUID
     lobby_id: UUID
     inviter_id: UUID
+    inviter_avatar_url: str | None
     invitee_id: UUID
+    invitee_avatar_url: str | None
     status: str
     created_at: datetime
     expires_at: datetime
@@ -172,12 +177,17 @@ def _friendship_view(row: Friendship) -> FriendshipView:
     )
 
 
-def _friend_request_view(entry: FriendRequestEntry) -> FriendRequestView:
+def _friend_request_view(
+    entry: FriendRequestEntry,
+    *,
+    counterpart_avatar_url: str | None,
+) -> FriendRequestView:
     return FriendRequestView(
         id=entry.id,
         counterpart_id=entry.counterpart_id,
         counterpart_name=entry.counterpart_name,
         counterpart_tag=entry.counterpart_tag,
+        counterpart_avatar_url=counterpart_avatar_url,
         direction=entry.direction,
         status=entry.status,
         created_at=entry.created_at,
@@ -185,17 +195,31 @@ def _friend_request_view(entry: FriendRequestEntry) -> FriendRequestView:
     )
 
 
-def _invite_view(row: LobbyInvite) -> InviteView:
+def _invite_view(
+    row: LobbyInvite,
+    *,
+    inviter_avatar_url: str | None,
+    invitee_avatar_url: str | None,
+) -> InviteView:
     return InviteView(
         id=row.id,
         lobby_id=row.lobby_id,
         inviter_id=row.inviter_id,
+        inviter_avatar_url=inviter_avatar_url,
         invitee_id=row.invitee_id,
+        invitee_avatar_url=invitee_avatar_url,
         status=row.status,
         created_at=row.created_at,
         expires_at=row.expires_at,
         responded_at=row.responded_at,
     )
+
+
+def _invite_avatars(session: Session, rows: list[LobbyInvite]) -> dict[UUID, str]:
+    user_ids: list[UUID] = []
+    for row in rows:
+        user_ids.extend((row.inviter_id, row.invitee_id))
+    return avatar_urls_for(session, user_ids)
 
 
 @router.get("/friends", response_model=FriendsResponse)
@@ -205,12 +229,14 @@ def list_friends(
 ) -> FriendsResponse:
     rows = SocialService(session).list_friends(current.user_id)
     online = online_user_ids(session, [row.user_id for row in rows], utcnow())
+    avatars = avatar_urls_for(session, [row.user_id for row in rows])
     friends = [
         FriendView(
             user_id=row.user_id,
             display_name=row.display_name,
             tag=row.tag,
             online=row.user_id in online,
+            avatar_url=avatars.get(row.user_id),
         )
         for row in rows
     ]
@@ -237,7 +263,16 @@ def list_friend_requests(
         direction=direction,
         status=request_status,
     )
-    return FriendRequestsResponse(requests=[_friend_request_view(row) for row in rows])
+    avatars = avatar_urls_for(session, [row.counterpart_id for row in rows])
+    return FriendRequestsResponse(
+        requests=[
+            _friend_request_view(
+                row,
+                counterpart_avatar_url=avatars.get(row.counterpart_id),
+            )
+            for row in rows
+        ]
+    )
 
 
 @router.post(
@@ -327,6 +362,7 @@ def list_blocks(
     session: Annotated[Session, Depends(get_session)],
 ) -> BlocksResponse:
     rows = SocialService(session).list_blocks(current.user_id)
+    avatars = avatar_urls_for(session, [row.user_id for row in rows])
     return BlocksResponse(
         blocks=[
             FriendView(
@@ -334,6 +370,7 @@ def list_blocks(
                 display_name=row.display_name,
                 tag=row.tag,
                 online=False,
+                avatar_url=avatars.get(row.user_id),
             )
             for row in rows
         ]
@@ -371,7 +408,17 @@ def list_invites(
     session: Annotated[Session, Depends(get_session)],
 ) -> InvitesResponse:
     rows = SocialService(session).pending_invites(current.user_id)
-    return InvitesResponse(invites=[_invite_view(row) for row in rows])
+    avatars = _invite_avatars(session, rows)
+    return InvitesResponse(
+        invites=[
+            _invite_view(
+                row,
+                inviter_avatar_url=avatars.get(row.inviter_id),
+                invitee_avatar_url=avatars.get(row.invitee_id),
+            )
+            for row in rows
+        ]
+    )
 
 
 @router.post(
@@ -395,7 +442,12 @@ async def invite_to_lobby(
     except Exception as exc:  # noqa: BLE001
         session.rollback()
         raise _handle(exc) from None
-    view = _invite_view(invite)
+    avatars = _invite_avatars(session, [invite])
+    view = _invite_view(
+        invite,
+        inviter_avatar_url=avatars.get(invite.inviter_id),
+        invitee_avatar_url=avatars.get(invite.invitee_id),
+    )
     await manager.publish_user(
         invite.invitee_id,
         {"type": "lobby.invite.created", "data": view.model_dump(mode="json")},
@@ -419,7 +471,12 @@ async def accept_invite(
     except Exception as exc:  # noqa: BLE001
         session.rollback()
         raise _handle(exc) from None
-    view = _invite_view(invite)
+    avatars = _invite_avatars(session, [invite])
+    view = _invite_view(
+        invite,
+        inviter_avatar_url=avatars.get(invite.inviter_id),
+        invitee_avatar_url=avatars.get(invite.invitee_id),
+    )
     await manager.publish_lobby(
         invite.lobby_id,
         {"type": "lobby.invite.accepted", "data": view.model_dump(mode="json")},
@@ -443,7 +500,12 @@ def decline_invite(
     except Exception as exc:  # noqa: BLE001
         session.rollback()
         raise _handle(exc) from None
-    return _invite_view(invite)
+    avatars = _invite_avatars(session, [invite])
+    return _invite_view(
+        invite,
+        inviter_avatar_url=avatars.get(invite.inviter_id),
+        invitee_avatar_url=avatars.get(invite.invitee_id),
+    )
 
 
 @router.put("/push-tokens", response_model=PushTokenView)
