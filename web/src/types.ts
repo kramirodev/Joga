@@ -876,6 +876,24 @@ export interface OperatorNotificationListResponse {
   offset: number;
 }
 
+/** Notificação da central do usuário (`/me/notifications`). */
+export interface UserNotification {
+  id: string;
+  kind: string;
+  title: string;
+  body: string;
+  data: Record<string, unknown> | null;
+  created_at: string;
+  read_at: string | null;
+}
+
+export interface UserNotificationListResponse {
+  notifications: UserNotification[];
+  unread_count: number;
+  limit: number;
+  offset: number;
+}
+
 export interface MarkAllReadResponse {
   marked: number;
   unread_count: number;

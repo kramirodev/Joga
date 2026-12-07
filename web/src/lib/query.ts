@@ -71,6 +71,9 @@ export const queryKeys = {
   moderationNotifications: (unreadOnly: boolean) =>
     ["moderation", "notifications", unreadOnly ? "unread" : "all"] as const,
   moderationNotificationsUnread: ["moderation", "notifications", "unread-count"] as const,
+  notifications: (unreadOnly: boolean) =>
+    ["me", "notifications", unreadOnly ? "unread" : "all"] as const,
+  notificationsUnread: ["me", "notifications", "unread-count"] as const,
   audit: (organizationId: string) => ["organizations", organizationId, "audit"] as const,
   adminUsers: (query: string, status: string, page: number) =>
     ["admin", "users", query, status, page] as const,

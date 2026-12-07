@@ -2,11 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 
 import { useAuth } from "../lib/auth-context";
-import {
-  MODERATION_NOTIFICATIONS_ENABLED,
-  MODERATION_READ_CAPABILITY,
-  PLATFORM_ADMIN_CAPABILITY,
-} from "../lib/features";
+import { MODERATION_READ_CAPABILITY, PLATFORM_ADMIN_CAPABILITY } from "../lib/features";
 import { NotificationCenter } from "./NotificationCenter";
 import { PasswordDialog } from "./PasswordDialog";
 import { useToast } from "./ui/toast-context";
@@ -330,7 +326,7 @@ export function AppHeader() {
                 {effectiveTheme === "dark" ? "light_mode" : "dark_mode"}
               </span>
             </button>
-            {canModerate && MODERATION_NOTIFICATIONS_ENABLED ? <NotificationCenter /> : null}
+            <NotificationCenter />
             <button
               type="button"
               className="button button--ghost button--compact"

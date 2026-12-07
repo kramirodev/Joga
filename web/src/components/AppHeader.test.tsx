@@ -75,10 +75,10 @@ describe("AppHeader — moderação por capability", () => {
     resetTheme();
   });
 
-  it("jogador não vê moderação nem administração", () => {
+  it("jogador vê o sino, mas não moderação nem administração", () => {
     renderHeader([]);
     expect(screen.queryByRole("link", { name: "Moderação" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Notificações/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Notificações/ })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Usuários" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Esportes" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Quadras" })).not.toBeInTheDocument();
@@ -94,8 +94,8 @@ describe("AppHeader — moderação por capability", () => {
   it("mostra moderação para platform.admin mesmo sem moderation.read", () => {
     renderHeader(["platform.admin"]);
     expect(screen.getByRole("link", { name: "Moderação" })).toBeInTheDocument();
-    // O sino continua dependendo de moderation.read; o link é só descoberta.
-    expect(screen.queryByRole("button", { name: /Notificações/ })).not.toBeInTheDocument();
+    // O sino usa a central do usuário e aparece para qualquer conta logada.
+    expect(screen.getByRole("button", { name: /Notificações/ })).toBeInTheDocument();
   });
 
   it("não duplica o link de moderação quando as duas capabilities existem", () => {

@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 
-import type { OperatorNotification } from "../types";
+import type { UserNotification } from "../types";
 import { EmptyState, ErrorNotice, SkeletonList } from "./Feedback";
 import { Drawer } from "./ui/Drawer";
 import { BellIcon } from "./ui/Icons";
@@ -11,14 +11,28 @@ import { formatError, formatRelative, requestIdOf } from "../lib/format";
 import { queryKeys } from "../lib/query";
 
 const KIND_LABEL: Record<string, string> = {
+  booking_requested: "Nova solicitação de reserva",
+  booking_cancelled: "Reserva cancelada",
   moderation_appeal: "Recurso",
   moderation_report: "Denúncia",
   moderation_action: "Medida",
   moderation_appeal_result: "Resultado",
 };
 
-function notificationTarget(item: OperatorNotification): string | null {
+function bookingTarget(data: Record<string, unknown>): string {
+  const organizationId =
+    typeof data.organization_id === "string" && data.organization_id.length > 0
+      ? data.organization_id
+      : null;
+  // Sem `organization_id` (backend antigo) não há como abrir a organização certa.
+  return organizationId ? `/organizations/${encodeURIComponent(organizationId)}?tab=bookings` : "/";
+}
+
+function notificationTarget(item: UserNotification): string | null {
   const data = item.data ?? {};
+  if (item.kind === "booking_requested" || item.kind === "booking_cancelled") {
+    return bookingTarget(data);
+  }
   if (item.kind === "moderation_appeal") {
     const appealId = typeof data.appeal_id === "string" ? data.appeal_id : null;
     return appealId
@@ -37,8 +51,8 @@ const PAGE_SIZE = 30;
 export function NotificationCenter() {
   const [open, setOpen] = useState(false);
   const unreadQuery = useQuery({
-    queryKey: queryKeys.moderationNotificationsUnread,
-    queryFn: () => api.getModerationNotificationsUnreadCount(),
+    queryKey: queryKeys.notificationsUnread,
+    queryFn: () => api.getNotificationsUnreadCount(),
     refetchInterval: 60_000,
   });
   const unread = unreadQuery.data?.unread_count ?? 0;
@@ -76,20 +90,19 @@ function NotificationDrawer({ onClose }: { onClose: () => void }) {
   const [limit, setLimit] = useState(PAGE_SIZE);
 
   const listQuery = useQuery({
-    queryKey: [...queryKeys.moderationNotifications(unreadOnly), limit],
-    queryFn: () => api.listModerationNotifications({ unreadOnly, limit, offset: 0 }),
+    queryKey: [...queryKeys.notifications(unreadOnly), limit],
+    queryFn: () => api.listNotifications({ unreadOnly, limit, offset: 0 }),
   });
 
-  const invalidate = () =>
-    queryClient.invalidateQueries({ queryKey: ["moderation", "notifications"] });
+  const invalidate = () => queryClient.invalidateQueries({ queryKey: ["me", "notifications"] });
 
   const markRead = useMutation({
-    mutationFn: (notificationId: string) => api.markModerationNotificationRead(notificationId),
+    mutationFn: (notificationId: string) => api.markNotificationRead(notificationId),
     onSuccess: () => void invalidate(),
   });
 
   const markAll = useMutation({
-    mutationFn: () => api.markAllModerationNotificationsRead(),
+    mutationFn: () => api.markAllNotificationsRead(),
     onSuccess: () => void invalidate(),
   });
 
@@ -97,7 +110,7 @@ function NotificationDrawer({ onClose }: { onClose: () => void }) {
   const unread = listQuery.data?.unread_count ?? 0;
   const canLoadMore = items.length >= limit && limit < 100;
 
-  function openItem(item: OperatorNotification) {
+  function openItem(item: UserNotification) {
     if (!item.read_at) markRead.mutate(item.id);
     const target = notificationTarget(item);
     if (target) {
@@ -112,7 +125,7 @@ function NotificationDrawer({ onClose }: { onClose: () => void }) {
       open
       onClose={onClose}
       title="Notificações"
-      description="Avisos de moderação e da sua conta."
+      description="Solicitações de reserva, avisos de moderação e da sua conta."
       footer={
         <div className="drawer__footer-row">
           <button
@@ -171,7 +184,7 @@ function NotificationDrawer({ onClose }: { onClose: () => void }) {
         >
           {unreadOnly
             ? "Você já leu tudo por aqui."
-            : "Avisos de moderação e de medidas aparecem nesta central."}
+            : "Solicitações de reserva, avisos de moderação e da conta aparecem nesta central."}
         </EmptyState>
       ) : (
         <ul className="notification-list">
