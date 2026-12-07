@@ -19,7 +19,7 @@ from app.modules.closed_lobbies.models import (
 )
 from app.modules.closed_lobbies.service import split_settlement_tickets
 from app.modules.notifications.models import Notification
-from app.modules.tickets.models import TicketLedgerEntry, TicketLot
+from app.modules.tickets.models import TicketHold, TicketLedgerEntry, TicketLot
 from tests.helpers_results import make_format
 
 # O helper de API reaproveita as fÃ¡bricas da fase 2B1: usuÃ¡rio, passe, tickets,
@@ -336,11 +336,22 @@ def test_settle_insufficient_idempotent_and_confirms_when_all_paid(
     assert first["viewer"]["paid_tickets"] == 5
     assert first["all_paid"] is False
     assert first["status"] == "COURT_PENDING"
-    assert consumption_count(db_session) == 1
+    # Pagamento parcial fica em hold: ninguém perde ticket ainda.
+    assert consumption_count(db_session) == 0
+    holds = db_session.scalars(
+        select(TicketHold).where(
+            TicketHold.user_id == member_id,
+            TicketHold.status == "HELD",
+        )
+    ).all()
+    assert sum(hold.amount for hold in holds) == 5
 
     repeated = settle(api, context, member_token)
     assert repeated["viewer"]["status"] == "PAID"
-    assert consumption_count(db_session) == 1
+    assert consumption_count(db_session) == 0
+    assert len(
+        db_session.scalars(select(TicketHold).where(TicketHold.user_id == member_id)).all()
+    ) == len(holds)
     assert (
         db_session.scalars(select(TicketLot).where(TicketLot.user_id == member_id)).one().remaining
         == 0
@@ -363,6 +374,12 @@ def test_settle_insufficient_idempotent_and_confirms_when_all_paid(
     ).all()
     assert {item.payment_status for item in participants} == {"PAID"}
     assert sum(item.tickets_consumed for item in participants) == 10
+    assert {
+        hold.status
+        for hold in db_session.scalars(
+            select(TicketHold).where(TicketHold.ref_type == "closed_lobby_settlement")
+        ).all()
+    } == {"CONSUMED"}
 
 
 def test_generic_booking_payment_cannot_bypass_split(
@@ -418,6 +435,33 @@ def test_owner_100_waives_non_owner_and_charges_only_owner(
     member_seat = booking_participant(db_session, booking.id, member_id)
     assert member_seat.payment_status == "PAID"
     assert member_seat.tickets_consumed == 0
+
+
+def test_cancel_before_full_payment_releases_hold_without_consumption(
+    api: TestClient,
+    db_session: Session,
+) -> None:
+    context = setup_lobby(api, db_session, payment_split="ALL", members=2)
+    select_private_court(api, db_session, context)
+    lobby_id = UUID(str(context["lobby"]["id"]))  # type: ignore[index]
+    member_id = context["member_ids"][0]
+    settle(api, context, str(context["member_tokens"][0]))
+    lot = db_session.scalars(select(TicketLot).where(TicketLot.user_id == member_id)).one()
+    assert lot.remaining == 95
+    assert consumption_count(db_session) == 0
+
+    cancelled = api.post(
+        f"/api/v1/closed-lobbies/{lobby_id}/cancel",
+        headers=bearer(str(context["owner_token"])),
+    )
+    assert cancelled.status_code == 200, cancelled.text
+    assert cancelled.json()["status"] == "CANCELLED"
+    db_session.refresh(lot)
+    assert lot.remaining == 100
+    assert consumption_count(db_session) == 0
+    holds = db_session.scalars(select(TicketHold).where(TicketHold.user_id == member_id)).all()
+    assert {hold.status for hold in holds} == {"RELEASED"}
+    assert booking_for(db_session, lobby_id).status == "CANCELLED"
 
 
 def test_kick_redistributes_all_and_removes_from_lobby_and_booking(
@@ -518,6 +562,14 @@ def test_kick_without_pending_payer_keeps_lobby_pending_and_reports_gap(
     assert body["booking_status"] == "PAYMENT_PENDING"
     assert body["confirmed"] is False
     assert booking_for(db_session, lobby_id).status == "PAYMENT_PENDING"
+    # A vaga descoberta não consome: as partes já pagas continuam em hold.
+    assert consumption_count(db_session) == 0
+    assert {
+        hold.status
+        for hold in db_session.scalars(
+            select(TicketHold).where(TicketHold.ref_type == "closed_lobby_settlement")
+        ).all()
+    } == {"HELD"}
 
 
 def test_kick_owner_50_keeps_creator_half(

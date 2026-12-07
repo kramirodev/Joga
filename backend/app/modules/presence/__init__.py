@@ -1,0 +1,1 @@
+"""Presença online do jogador."""

@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 
 from app.api.v1.auth import get_current_session
 from app.infrastructure.database.dependency import get_session
-from app.modules.avatar.models import UserAvatar
+from app.modules.avatar.public import avatar_urls_for
 from app.modules.bookings.models import Booking
 from app.modules.bookings.service import CourtCandidate
 from app.modules.closed_lobbies.models import (
@@ -32,6 +32,7 @@ from app.modules.closed_lobbies.models import (
     ClosedLobbySettlement,
 )
 from app.modules.closed_lobbies.service import (
+    ActiveLobbyExists,
     AlreadyJoined,
     ApprovalRequired,
     CannotCancelConfirmed,
@@ -43,7 +44,6 @@ from app.modules.closed_lobbies.service import (
     CourtNotSelectable,
     CourtSpaceOutOfCategory,
     CourtSpaceUnavailable,
-    EntitlementRequired,
     InsufficientTickets,
     InvalidCourtChoice,
     InvalidFormat,
@@ -57,6 +57,7 @@ from app.modules.closed_lobbies.service import (
     KickTargetNotFound,
     LobbyCancelled,
     LobbyFull,
+    LobbyKeyRequiredError,
     LobbyNotFound,
     LobbyNotOpen,
     NotMember,
@@ -93,8 +94,6 @@ PaymentSplit = Literal["OWNER_100", "OWNER_50", "ALL"]
 Level = Literal["beginner", "intermediate", "advanced"]
 QueueJoinMode = Literal["CLOSED", "AUTO", "APPROVAL"]
 JoinRequestStatus = Literal["PENDING", "APPROVED", "DECLINED", "CANCELLED"]
-
-PUBLIC_AVATAR_URL = "/api/v1/users/{user_id}/avatar/content"
 
 
 class CreateClosedLobbyRequest(BaseModel):
@@ -356,22 +355,13 @@ def _people(session: Session, user_ids: set[UUID]) -> dict[UUID, PersonView]:
         .outerjoin(UserProfile, UserProfile.user_id == User.id)
         .where(User.id.in_(user_ids))
     ).all()
-    with_avatar = set(
-        session.scalars(
-            select(UserAvatar.user_id).where(
-                UserAvatar.user_id.in_(user_ids),
-                UserAvatar.storage_key.is_not(None),
-            )
-        ).all()
-    )
+    avatars = avatar_urls_for(session, user_ids)
     return {
         user_id: PersonView(
             user_id=user_id,
             display_name=display_name,
             tag=tag,
-            avatar_url=(
-                PUBLIC_AVATAR_URL.format(user_id=user_id) if user_id in with_avatar else None
-            ),
+            avatar_url=avatars.get(user_id),
         )
         for user_id, tag, display_name in rows
     }
@@ -772,8 +762,10 @@ def _settlement_view(
 def _raise_known(exc: ClosedLobbyError) -> HTTPException:
     """Mapeia os erros de domínio para o contrato HTTP."""
 
-    if isinstance(exc, EntitlementRequired):
-        return _error(status.HTTP_403_FORBIDDEN, "private_lobby_required")
+    if isinstance(exc, LobbyKeyRequiredError):
+        return _error(status.HTTP_409_CONFLICT, "lobby_key_required")
+    if isinstance(exc, ActiveLobbyExists):
+        return _error(status.HTTP_409_CONFLICT, "active_lobby_exists")
     if isinstance(exc, InvalidFormat):
         return _error(status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid_format")
     if isinstance(exc, InvalidStartTime):
@@ -876,7 +868,7 @@ def create_closed_lobby(
     session: Annotated[Session, Depends(get_session)],
     service: Annotated[ClosedLobbyService, Depends(_service)],
 ) -> ClosedLobbyDetailView:
-    """Cria o lobby fechado; exige passe vigente com ``private_lobby``."""
+    """Cria o lobby fechado; ``AUTO``/``APPROVAL`` reserva uma Chave de Lobby."""
 
     try:
         lobby = service.create(

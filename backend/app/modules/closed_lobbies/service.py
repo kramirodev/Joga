@@ -2,7 +2,9 @@
 
 Invariantes da Fase 1:
 
-- criar exige o entitlement ``private_lobby`` vigente (passe de temporada);
+- criar um lobby só para convidados (``CLOSED``) é grátis; abrir à fila casual
+  (``AUTO``/``APPROVAL``) reserva uma Chave de Lobby (ADR 0082);
+- cada pessoa mantém no máximo um lobby ativo por vez;
 - o lobby é sempre casual e nunca entra na fila de matchmaking;
 - o dono entra automaticamente e não pode sair, apenas cancelar;
 - a capacidade é o total de participantes do formato (sempre par), com
@@ -55,7 +57,6 @@ from app.modules.bookings.service import (
     BookingService,
     CourtCandidate,
 )
-from app.modules.catalog_v2.entitlements import PRIVATE_LOBBY_ENTITLEMENT, has_entitlement
 from app.modules.closed_lobbies.models import (
     MIN_CLOSED_LOBBY_PLAYERS,
     POLL_DURATION_MINUTES,
@@ -72,6 +73,13 @@ from app.modules.closed_lobbies.models import (
     ClosedLobbySettlement,
 )
 from app.modules.identity.clock import ensure_utc, utcnow
+from app.modules.lobby_keys.service import (
+    LobbyKeyRequired,
+    consume_for_lobby,
+    held_key_for_lobby,
+    hold_for_lobby,
+    release_for_lobby,
+)
 from app.modules.notifications.service import NotificationService
 from app.modules.organizations.models import Organization, OrganizationVenue
 from app.modules.pricing.service import (
@@ -82,7 +90,12 @@ from app.modules.pricing.service import (
     tickets_for,
 )
 from app.modules.profile.models import SportFormat, UserSportProfile
-from app.modules.tickets.service import paid_tickets_available, usable_non_paid_tickets
+from app.modules.tickets.service import (
+    consume_ticket_holds,
+    paid_tickets_available,
+    release_ticket_holds,
+    usable_non_paid_tickets,
+)
 from app.modules.venues.models import VenueSpace
 
 MAX_DURATION_MINUTES = 240
@@ -92,8 +105,12 @@ class ClosedLobbyError(Exception):
     """Erro de regra do lobby fechado."""
 
 
-class EntitlementRequired(ClosedLobbyError):
-    """O jogador não tem passe de temporada vigente com ``private_lobby``."""
+class LobbyKeyRequiredError(ClosedLobbyError):
+    """Falta uma Chave de Lobby AVAILABLE para abrir à fila casual."""
+
+
+class ActiveLobbyExists(ClosedLobbyError):
+    """O dono já tem um lobby não cancelado que ainda não terminou."""
 
 
 class InvalidFormat(ClosedLobbyError):
@@ -381,13 +398,15 @@ class ClosedLobbyService:
         moment = ensure_utc(now or utcnow())
         if queue_join_mode not in QUEUE_JOIN_MODES:
             raise InvalidQueueJoinMode
-        if not has_entitlement(
-            self.session,
-            owner_id,
-            PRIVATE_LOBBY_ENTITLEMENT,
-            now=moment,
-        ):
-            raise EntitlementRequired
+        active = self.session.scalar(
+            select(func.count(ClosedLobby.id)).where(
+                ClosedLobby.owner_id == owner_id,
+                ClosedLobby.status != "CANCELLED",
+                ClosedLobby.scheduled_end_at > moment,
+            )
+        )
+        if active:
+            raise ActiveLobbyExists
 
         sport_format = self.session.get(SportFormat, format_id)
         if sport_format is None or not sport_format.active:
@@ -432,6 +451,17 @@ class ClosedLobbyService:
         )
         self.session.add(lobby)
         self.session.flush()
+        if queue_join_mode != "CLOSED":
+            try:
+                hold_for_lobby(
+                    self.session,
+                    user_id=owner_id,
+                    lobby_id=lobby.id,
+                    now=moment,
+                    actor_user_id=owner_id,
+                )
+            except LobbyKeyRequired:
+                raise LobbyKeyRequiredError from None
         self.session.add(
             ClosedLobbyParticipant(
                 lobby_id=lobby.id,
@@ -669,6 +699,13 @@ class ClosedLobbyService:
                 now=moment,
             )
 
+        self._release_settlement_holds(lobby.id)
+        release_for_lobby(
+            self.session,
+            lobby.id,
+            now=moment,
+            actor_user_id=user_id,
+        )
         lobby.status = "CANCELLED"
         lobby.cancelled_at = moment
         self.session.flush()
@@ -713,6 +750,31 @@ class ClosedLobbyService:
                 request.status = "DECLINED"
                 request.decided_by = user_id
                 request.decided_at = moment
+        if (
+            lobby.queue_join_mode == "CLOSED"
+            and mode != "CLOSED"
+            and held_key_for_lobby(self.session, lobby.id) is None
+        ):
+            # Abrir à fila depois da criação também exige reservar a chave.
+            try:
+                hold_for_lobby(
+                    self.session,
+                    user_id=user_id,
+                    lobby_id=lobby.id,
+                    now=moment,
+                    actor_user_id=user_id,
+                )
+            except LobbyKeyRequired:
+                raise LobbyKeyRequiredError from None
+        elif lobby.queue_join_mode != "CLOSED" and mode == "CLOSED":
+            # Fechar antes do consumo devolve a chave. Se já foi consumida,
+            # release_for_lobby não encontra HELD e não devolve.
+            release_for_lobby(
+                self.session,
+                lobby.id,
+                now=moment,
+                actor_user_id=user_id,
+            )
         lobby.queue_join_mode = mode
         self.session.flush()
         return lobby
@@ -1427,6 +1489,7 @@ class ClosedLobbyService:
         if category == PUBLIC_CATEGORY:
             lobby.booking_id = None
             lobby.status = "CONFIRMED"
+            consume_for_lobby(self.session, lobby.id, now=moment, actor_user_id=user_id)
         else:
             try:
                 bundle = BookingService(self.session).create_for_closed_lobby(
@@ -1610,6 +1673,7 @@ class ClosedLobbyService:
             settlement.status = "WAIVED"
             BookingService(self.session).waive_closed_lobby_share(lobby.booking_id, user_id)
             self.session.flush()
+            self._confirm_lobby_if_booking_confirmed(lobby, moment)
             return lobby
 
         available = ticket_balance(self.session, user_id, now=moment)
@@ -1642,31 +1706,66 @@ class ClosedLobbyService:
         lobby: ClosedLobby,
         moment: datetime,
     ) -> bool:
-        """Sincroniza o lobby com a confirmação da reserva, sem forçar estado."""
+        """Confirma a reserva quando 100% das partes estão pagas.
 
-        if lobby.booking_id is None:
+        Só neste ponto os holds de tickets viram consumo. Enquanto faltar uma
+        parte, ninguém perde ticket e o lobby continua ``COURT_PENDING``.
+        """
+
+        if lobby.booking_id is None or lobby.status == "CONFIRMED":
+            return lobby.status == "CONFIRMED"
+        rows = self.settlements(lobby.id)
+        active_rows = [row for row in rows if row.status != "KICKED"]
+        if not active_rows or any(row.status not in {"PAID", "WAIVED"} for row in active_rows):
             return False
         # Uma redistribuição sem parte pendente para absorver a sobra deixa o
         # total descoberto. Nesse caso a reserva não pode confirmar: o lobby
         # permanece COURT_PENDING e o contrato mostra total pago menor.
         total = self._frozen_ticket_total(lobby)
-        covered = sum(
-            row.required_tickets for row in self.settlements(lobby.id) if row.status != "KICKED"
-        )
+        covered = sum(row.required_tickets for row in active_rows)
         if covered < total:
             return False
         bookings = BookingService(self.session)
-        for row in self.settlements(lobby.id):
+        for row in active_rows:
             if row.status == "WAIVED":
                 bookings.waive_closed_lobby_share(lobby.booking_id, row.user_id)
+                continue
+            if row.required_tickets <= 0:
+                continue
+            consumed = consume_ticket_holds(
+                self.session,
+                row.user_id,
+                hold_ref_type="closed_lobby_settlement",
+                hold_ref_id=row.id,
+                ref_type="booking",
+                ref_id=lobby.booking_id,
+            )
+            if consumed != row.required_tickets:
+                raise SettlementNotAvailable
+            bookings.mark_closed_lobby_consumed(
+                lobby.booking_id,
+                row.user_id,
+                tickets=consumed,
+            )
         booking = bookings.confirm_if_all_paid(
             lobby.booking_id,
             now=moment,
         )
         if booking.status == "CONFIRMED":
             lobby.status = "CONFIRMED"
+            consume_for_lobby(self.session, lobby.id, now=moment)
             return True
         return False
+
+    def _release_settlement_holds(self, lobby_id: uuid.UUID) -> None:
+        """Devolve holds de todas as partes, sem tocar consumo já efetivado."""
+
+        for row in self.settlements(lobby_id):
+            release_ticket_holds(
+                self.session,
+                ref_type="closed_lobby_settlement",
+                ref_id=row.id,
+            )
 
     def _frozen_ticket_total(self, lobby: ClosedLobby) -> int:
         """Total de tickets congelado na reserva da quadra privada."""
@@ -1738,6 +1837,7 @@ class ClosedLobbyService:
         if len(remaining) < MIN_CLOSED_LOBBY_PLAYERS:
             lobby.status = "CANCELLED"
             lobby.cancelled_at = moment
+            self._release_settlement_holds(lobby.id)
             if lobby.booking_id is not None:
                 BookingService(self.session).cancel_by_system(
                     lobby.booking_id,

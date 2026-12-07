@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.api.v1.auth import get_current_session
 from app.core.config import get_settings
 from app.infrastructure.database.dependency import get_session
+from app.modules.avatar.public import avatar_urls_for
 from app.modules.idempotency import service as idempotency
 from app.modules.identity.clock import ensure_utc, utcnow
 from app.modules.identity.sessions import AuthenticatedSession
@@ -97,6 +98,7 @@ class ResultView(BaseModel):
 class ReportView(BaseModel):
     participant_id: UUID
     display_name: str | None
+    avatar_url: str | None
     outcome: str
     is_captain: bool
     submitted_at: datetime
@@ -378,15 +380,24 @@ def list_result_reports(
     if round_row is None:
         raise _error("invalid_round", status.HTTP_422_UNPROCESSABLE_CONTENT)
 
+    votes = service.effective_votes(round_row)
+    participants = {
+        participant_id: session.get(MatchParticipant, participant_id) for participant_id in votes
+    }
+    avatars = avatar_urls_for(
+        session,
+        [participant.user_id for participant in participants.values() if participant is not None],
+    )
     reports: list[ReportView] = []
-    for participant_id, report in service.effective_votes(round_row).items():
-        participant = session.get(MatchParticipant, participant_id)
+    for participant_id, report in votes.items():
+        participant = participants[participant_id]
         if participant is None:
             continue
         reports.append(
             ReportView(
                 participant_id=participant_id,
                 display_name=service.display_name(participant.user_id),
+                avatar_url=avatars.get(participant.user_id),
                 outcome=report.outcome,
                 is_captain=participant.is_captain,
                 submitted_at=report.submitted_at,

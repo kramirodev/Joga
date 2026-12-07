@@ -98,6 +98,10 @@ services:
         # Preenchido no dashboard/API com https://<host-do-demo>. Nao versionar
         # a URL real do ambiente de demonstracao em repositorio publico.
         sync: false
+      # ADR 0073: scraping do Instagram só é permitido em demo/teste/local.
+      # Nunca habilitar em produção; a integração oficial futura usa `api`.
+      - key: JOGA_INSTAGRAM_IMPORT_MODE
+        value: scrape
       - key: JOGA_MEDIA_ROOT
         value: /app/backend/var/media
       - key: DEMO_BASIC_AUTH_HASH

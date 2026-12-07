@@ -16,6 +16,7 @@ from app.api.v1.auth import get_current_session
 from app.core.config import Settings, get_settings
 from app.core.text import OptionalDisplayName, OptionalMultilineText
 from app.infrastructure.database.dependency import get_session
+from app.modules.avatar.public import avatar_url_for
 from app.modules.identity.models import User
 from app.modules.identity.sessions import AuthenticatedSession
 from app.modules.profile.cep import (
@@ -96,6 +97,7 @@ class ProfileResponse(BaseModel):
     user_id: UUID
     display_name: str | None
     tag: str
+    avatar_url: str | None
     bio: str | None
     theme_id: str | None
     sports: list[UserSportResponse]
@@ -224,6 +226,7 @@ def _profile_response(session: Session, snapshot: ProfileSnapshot) -> ProfileRes
         user_id=snapshot.user_id,
         display_name=snapshot.display_name,
         tag=snapshot.tag,
+        avatar_url=avatar_url_for(session, snapshot.user_id),
         bio=snapshot.bio,
         theme_id=snapshot.theme_id,
         sports=sports,

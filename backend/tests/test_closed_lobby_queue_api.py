@@ -25,6 +25,7 @@ from app.modules.closed_lobbies.models import (
 from app.modules.closed_lobbies.service import minimum_tickets_for_format
 from app.modules.identity.models import User
 from app.modules.identity.sessions import SessionService
+from app.modules.lobby_keys.service import grant as grant_lobby_key
 from app.modules.matchmaking.models import Lobby, QueueEntry
 from app.modules.matchmaking.service import MatchmakingService
 from app.modules.profile.models import (
@@ -91,6 +92,17 @@ def give_pass(session: Session, user_id: UUID) -> None:
             tickets_granted=6,
         )
     )
+    session.commit()
+
+
+def give_lobby_key(session: Session, user_id: UUID, amount: int = 1) -> None:
+    for _ in range(amount):
+        grant_lobby_key(
+            session,
+            user_id=user_id,
+            source="admin",
+            expires_at=NOW + timedelta(days=90),
+        )
     session.commit()
 
 
@@ -387,6 +399,7 @@ def test_approval_request_approve_decline_and_cancel(
     _, sport_format = make_format(db_session)
     owner_id, owner_token = make_user(db_session, display_name="Dono")
     give_pass(db_session, owner_id)
+    give_lobby_key(db_session, owner_id)
     lobby = create_lobby(api, owner_token, sport_format, queue_join_mode="APPROVAL")
     lobby_id = lobby["id"]
     player_id, player_token = make_user(db_session, display_name="Jogador")
@@ -474,6 +487,7 @@ def test_approval_requires_approval_and_owner_decision(
     _, sport_format = make_format(db_session)
     owner_id, owner_token = make_user(db_session)
     give_pass(db_session, owner_id)
+    give_lobby_key(db_session, owner_id)
     lobby = create_lobby(api, owner_token, sport_format, queue_join_mode="APPROVAL")
     lobby_id = lobby["id"]
     player_id, player_token = make_user(db_session)
@@ -503,6 +517,7 @@ def test_approval_approve_respects_capacity(api: TestClient, db_session: Session
     _, sport_format = make_format(db_session)
     owner_id, owner_token = make_user(db_session)
     give_pass(db_session, owner_id)
+    give_lobby_key(db_session, owner_id)
     lobby = create_lobby(api, owner_token, sport_format, queue_join_mode="APPROVAL")
     lobby_id = lobby["id"]
     stored = db_session.get(ClosedLobby, UUID(lobby_id))
@@ -544,6 +559,7 @@ def test_private_court_requires_ticket_balance_but_public_does_not(
     _, sport_format = make_format(db_session)
     owner_id, owner_token = make_user(db_session)
     give_pass(db_session, owner_id)
+    give_lobby_key(db_session, owner_id)
     required = minimum_tickets_for_format(db_session, sport_format.team_size)
     give_tickets(db_session, owner_id, required)
     _, player_token = make_user(db_session)
@@ -563,12 +579,15 @@ def test_private_court_requires_ticket_balance_but_public_does_not(
     assert error_code(denied) == "insufficient_tickets"
     assert denied.json()["detail"]["required"] == required
 
+    public_owner, public_owner_token = make_user(db_session)
+    give_lobby_key(db_session, public_owner)
     public_lobby = create_lobby(
         api,
-        owner_token,
+        public_owner_token,
         sport_format,
         court_type="PUBLIC",
         queue_join_mode="AUTO",
+        scheduled_start_at=(NOW + timedelta(days=2)).isoformat(),
     )
     allowed = api.post(
         f"/api/v1/closed-lobbies/{public_lobby['id']}/join",
@@ -582,6 +601,7 @@ def test_join_rejects_duplicate_and_full(api: TestClient, db_session: Session) -
     _, sport_format = make_format(db_session)
     owner_id, token = make_user(db_session)
     give_pass(db_session, owner_id)
+    give_lobby_key(db_session, owner_id)
     lobby = create_lobby(api, token, sport_format, queue_join_mode="AUTO")
     lobby_id = lobby["id"]
     _, player_token = make_user(db_session)
@@ -616,6 +636,7 @@ def test_only_owner_changes_mode_and_only_while_open(api: TestClient, db_session
     _, sport_format = make_format(db_session)
     owner_id, owner_token = make_user(db_session)
     give_pass(db_session, owner_id)
+    give_lobby_key(db_session, owner_id)
     lobby = create_lobby(api, owner_token, sport_format)
     lobby_id = lobby["id"]
     _, outsider_token = make_user(db_session)

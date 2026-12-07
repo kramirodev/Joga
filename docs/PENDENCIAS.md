@@ -33,6 +33,9 @@ Este arquivo consolida o que ficou aberto após as Fases 11–17, com a 14D como
 | Vaga paga em no-show | 15 | **Implementada**: substituto `WAIVED`/`covered_by_payment_id`, sem nova cobrança |
 | Presença por GPS/geofence | 13B/15 | **Implementada** com `lat/lng` obrigatórios no cadastro e fallback `UNVERIFIED` → estabelecimento; capitão não confirma |
 | Trust Factor interno | 17 | **Implementado** na ADR 0041: −30 no-show, −7 cancelamento pós-confirmação, −2 pré-pagamento, recuperação não linear e restrição ranqueada |
+| Faixas de trust no matchmaking (ADR 0086) | 8/17 | **PLANNED**: soft banding silencioso na fila casual, com faixas 80/50 **PROPOSED**, alargamento por tempo de espera e telemetria interna; ranqueada e lobby fechado ficam fora |
+| Honra pós-partida (ADR 0084) | 17 | **PLANNED**: tabela/evento `honor_received`, endpoints e tela pós-partida; honras armazenadas para Trust Factor e auditoria, sem contador público, selo ou ranking; sem MMR ou consequência negativa |
+| Tema do app e card do perfil (ADR 0085) | App/UI | **PLANNED**: separar tema (claro/escuro) do card do perfil, persistir `app_theme` e `profile_card_id` em campos separados, seletor com prévia do card e migração dos temas decorativos para cards |
 | UI de presença/check-in no mobile | 13B/19 | Backend pronto; tela e revisão LGPD pendentes |
 | Reversão/ajuste da ADR 0038 no código | 15 | **Concluída**: coluna, migração, lógica e testes da ADR 0038 foram removidos |
 | Repasse à quadra em desistência pós-confirmação | 14B/15 | **Decidido em 17/11/2026**: antes do cutoff há devolução integral e sem repasse; depois do cutoff/no-show não há devolução, a quadra recebe integral e o repasse continua |
@@ -205,6 +208,31 @@ A implementação usa `eligible_at = starts_at + release_delay_hours` (padrão 2
   painel consumir receita diferida/reembolso.
 - **Rollout:** `catalog_v2_enabled` segue falsa por padrão; definir ambiente e critério para ligar.
 
+## Backlog de dados financeiros (2026-12-07)
+
+Especificação canônica: `docs/ESPECIFICACAO_DADOS_FINANCEIROS.md`. O extrato
+`finance_events` e `GET /api/v1/admin/finance/events` já estão implementados; o
+restante segue a ordem abaixo, em que **1 é a prioridade de execução**.
+
+| # | Item | Pendência |
+|---:|---|---|
+| **1** | `payment_fees` | **Pendente.** Campos `payment_id`, `method`, `installments`, `psp_fee_cents`, `psp_fee_rate_bps`, `net_amount_cents`, `settlement_date` e `fee_source`; extrair do Mercado Pago `fee_details`, `net_received_amount` e `money_release_date`; simulador determinístico; `payment.approved` passa a levar `method`, `installments`, `psp_fee_cents`, `net_amount_cents`, `settlement_date` e `fee_source`. |
+| 2 | `chargebacks` | **Pendente.** Campos `payment_id`, `opened_at`, `reason_code`, `amount_cents`, `outcome`, `evidence_ref` e `decided_at`; eventos `chargeback.opened` e `chargeback.decided`. |
+| 3 | Metadata v1 | **Pendente.** Schema versionado por `event_type` (`schema_version`), com chaves obrigatórias por evento. |
+| 4 | Eventos faltantes | **Pendente.** Emitir `pass.renewed`, `chargeback.*`, `xp.capped` e `season.closed`. |
+| 5 | Papel `finance_read`/serviço | **Pendente.** Leitura financeira separada do platform admin e credencial de serviço para exportação, sem escrita. |
+| 6 | Cursor | **Pendente.** Paginação por `after_id`/`before_id`, sem depender de `offset`. |
+| 7 | CSV mensal imutável | **Pendente.** Fechamento mensal imutável; **não há CSV diário**. |
+| 8 | Critério de aceite | **Pendente.** `receita − psp_fee − custo de quadra − reembolsos − chargebacks = ledger`, conferido no fechamento. |
+| 9 | Privacidade e retenção | **Pendente.** Nos eventos financeiros, só `user_id`; 5 anos para pagamento/fiscal; 2 temporadas para ticket/XP; nunca e-mail, CPF, telefone, nome ou chat. |
+
+**Lacunas de modelo ainda abertas:** reembolso parcial; `kind = 'plan'`; origem
+do lote (`season_id`, `track`, `track_level`, `claim_id`, `unit_cost_cents`);
+`season_rules` (`daily_xp_cap`, `free_tickets_enabled`,
+`pass_track_window_days`, `free_track_window_days`, `ticket_cost_cents`,
+`tax_rate_bps`); `xp_daily`; `finance_monthly`; e `season.closed` com os
+agregados do fechamento.
+
 ## Dívidas técnicas conhecidas
 
 - `MercadoPagoAdapter` usa credenciais do ambiente; testes continuam em simulador. Validação com credenciais reais pendente (MP-03).
@@ -286,7 +314,7 @@ Decisão do dono em 30/11/2026. **Não é agora.**
 
 ## Lobby fechado e fim da reserva avulsa (ADR 0081)
 
-Decisão de produto de 29/11/2026: a reserva avulsa de quadra é removida e a quadra só existe em lobby fechado, que pula o matchmaking. **Fase 1 do backend implementada e mergeada** (PR #126): criar/entrar/buscar/sair/cancelar, gate do passe, saldo mínimo sem consumir e quadra privada exigindo saldo na criação (ADR 0081 §10). **Fases 2A (enquete, PR #129), 2B1 (quadra/reserva, PR #132) e 2B2 (rateio/kick, PR #133) mergeadas no `main`**; a **2B3** (lobby aberto à fila casual) está **nesta branch/PR**. O **app mobile consome lista, criação, detalhe, entrada `AUTO`, pedidos/aprovação/recusa `APPROVAL`, card na fila casual e PATCH do modo pelo dono no PR #140**; faltam enquete, pagamento/rateio, kick e compra de pacote, e o **painel web não consome** nada de lobby. A correção do consumo de tickets da 2B2 continua **pendente** (tabela abaixo).
+Decisão de produto de 29/11/2026: a reserva avulsa de quadra é removida e a quadra só existe em lobby fechado, que pula o matchmaking. **Fase 1 do backend implementada e mergeada** (PR #126): criar/entrar/buscar/sair/cancelar, gate do passe, saldo mínimo sem consumir e quadra privada exigindo saldo na criação (ADR 0081 §10). **Fases 2A (enquete, PR #129), 2B1 (quadra/reserva, PR #132) e 2B2 (rateio/kick, PR #133) mergeadas no `main`**; a **2B3** (lobby aberto à fila casual) está **nesta branch/PR**. O **app mobile consome lista, criação, detalhe, entrada `AUTO`, pedidos/aprovação/recusa `APPROVAL`, card na fila casual e PATCH do modo pelo dono no PR #140**; faltam enquete, pagamento/rateio, kick e compra de pacote, e o **painel web não consome** nada de lobby. A correção do consumo de tickets da 2B2 continua **pendente** (tabela abaixo). A criação gratuita de lobby fechado e as chaves de lobby da **ADR 0082** estão **PLANNED**; até a implementação, o gate do passe continua valendo. A cota solidária em lobby fechado da **ADR 0083** também está **PLANNED** e, quando implementada, incide sobre o rateio da ADR 0081/2B2.
 
 | Pendência | Gravidade | Próximo passo |
 |---|---|---|
@@ -295,13 +323,24 @@ Decisão de produto de 29/11/2026: a reserva avulsa de quadra é removida e a qu
 | Consumo de tickets na fase 2B2: hoje o `settle` debita a parte de cada participante assim que ela é paga, antes de a quadra estar 100% confirmada e paga. A regra do dono é consumir somente com todos confirmados e pagos, com o substituto cobrindo a vaga descoberta | P0 | Produto + backend (ADR 0039/0049) |
 | Definição de “menor quadra possível” por formato (piso de faixa e versionamento com a tabela 2D) | P0 | Produto + tabela 2D |
 | Implementação do lobby fechado no app e no painel (consumo das fases 1, 2A–2B2 e 2B3): o app entrega lista, criação, detalhe, entrada `AUTO`, pedidos/aprovação/recusa `APPROVAL`, card na fila casual e PATCH do modo pelo dono no PR #140; faltam enquete de quadra, pagamento/rateio, kick, compra de pacote e todo o painel | P0 | App + painel + backend |
+| Chaves de lobby (ADR 0082): modelo/backend/UI **PLANNED** — `lobby_keys`, eventos, `GET /me/lobby-keys`, reserva/consumo/devolução/expiração e telas de criação, carteira, passe e indicação | P0 | Produto + backend + app |
+| Cota solidária em lobby fechado (ADR 0083): ofertas/holds/recálculo/UI **PLANNED** — oferta de X% em passos de 5%, desconto proporcional sobre o rateio da ADR 0081 e badge, integrada às chaves da ADR 0082 | P1 | Produto + backend + app |
 | Filtro de distância e busca textual na descoberta de lobbies (a §2.8 pede distância; a fase 1 só filtra por esporte/formato, tipo de quadra, nível e horário) | P1 | App + backend |
 | Corrigir a fase 1 para não exigir piso de tickets ao entrar em lobby de quadra pública, como dizem a §2.4/§2.9, ou emendar a ADR | P1 | Backend |
 | Remoção efetiva da reserva avulsa: desativar endpoints no servidor, remover telas e a aba “Explorar”, preservando reservas históricas e recibos | P0 | Backend + app + painel |
 | Feriados, fechamentos e a janela de 10 minutos da enquete na confirmação e no cutoff | P1 | Produto + operação |
 | Fórmula da evolução do rateio de 50% (“prevalece o valor individual”) | P1 | Produto |
-| Comunicação do passe como requisito para organizar lobby e do free tier que só entra | P1 | Produto |
+| Comunicação da criação gratuita para grupo fechado e da chave de lobby para abrir à fila (ADR 0082), substituindo a mensagem de passe obrigatório | P1 | Produto |
 
+
+## Tags de quatro caracteres (ADR 0087)
+
+- **PLANNED:** usuários e clãs com `#` + 4 hexadecimais maiúsculos, gerados pelo
+  servidor; clã deixa de digitar a tag e a edição não a altera.
+- **PLANNED:** busca por `nome#tag` e `#tag` no novo formato.
+- **PLANNED:** migração/backfill — usuários cortados para os 4 primeiros hex com
+  colisão determinística; clãs existentes convertidos para 4 hex; atualização
+  do app, painel e testes.
 
 ## Regra de avanço
 

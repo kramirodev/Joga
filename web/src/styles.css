@@ -3008,6 +3008,12 @@ pre {
   overflow-wrap: anywhere;
 }
 
+.admin-table .finance-table__amount {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .admin-table__actions {
   text-align: right;
   white-space: nowrap;
