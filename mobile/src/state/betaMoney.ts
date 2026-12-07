@@ -5,6 +5,30 @@
 export const BETA_MONEY_NOTICE =
   'A versão beta do JOGA não envolve dinheiro por enquanto. Seus ingressos e créditos continuam válidos.';
 
+/** Faixa persistente das telas de dinheiro. */
+export const BETA_MONEY_BANNER = 'Versão beta: funções com dinheiro estão desabilitadas.';
+
+/** Explicação única de ingressos como crédito (Carteira/custo). */
+export const BETA_TICKETS_NOTICE =
+  'Ingressos são créditos: quadra pública não consome; quadra privada consome ingressos.';
+
+/** Telas que exibem a faixa persistente, mesmo sem ação de checkout. */
+export const BETA_MONEY_SCREEN_IDS = [
+  'wallet',
+  'wallet-breakdown',
+  'match-cost',
+  'payment-email',
+  'insufficient-tickets',
+] as const;
+
+export function betaMoneyScreen(id: string): boolean {
+  return (BETA_MONEY_SCREEN_IDS as readonly string[]).includes(id) || betaMoneyBlockedRoute(id);
+}
+
+export function betaTicketsScreen(id: string): boolean {
+  return ['wallet', 'wallet-breakdown', 'match-cost', 'insufficient-tickets'].includes(id);
+}
+
 export const BETA_MONEY_ACTIONS = [
   'tickets-purchase',
   'checkout-pix',
