@@ -925,12 +925,14 @@ export function QueueScreen() {
               artWidth={260}
               artHeight={240}
               artRight={-40}
-              artBottom={60}
+              artBottom={0}
               artOnTop
+              artFadeHeight={70}
               titleWidth="70%"
               title={'BUSCAR\nJOGO'}
               titleSize={82}
               titleLines={2}
+              minHeight={250}
               kicker="Fila de jogo · sem trava de nível"
             />
 

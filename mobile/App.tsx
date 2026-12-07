@@ -1108,6 +1108,7 @@ function Shell() {
       app.themeId,
       app.cardThemeId,
       app.setTheme,
+      app.setCardTheme,
       app.dark,
       app.setDark,
       app.accessibility,

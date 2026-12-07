@@ -2540,6 +2540,8 @@ function Matches() {
         artWidth={195}
         artHeight={188}
         artRight={-50}
+        artFadeHeight={70}
+        artFadeLeftWidth={90}
         titleWidth="56%"
         title="PARTIDAS"
         titleLines={1}

@@ -81,6 +81,34 @@ export function BottomScrim({
   );
 }
 
+/** Scrim lateral: funde a borda esquerda da arte com a página. */
+export function LeftScrim({
+  width = 90,
+  color = authPhoto.scrim,
+}: {
+  width?: number;
+  color?: string;
+}) {
+  const gradientId = `editorial-left-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  return (
+    <Svg
+      pointerEvents="none"
+      style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width }}
+      width={width}
+      height="100%"
+      preserveAspectRatio="none"
+    >
+      <Defs>
+        <LinearGradient id={gradientId} x1="0" y1="0" x2="1" y2="0">
+          <Stop offset="0" stopColor={color} stopOpacity="1" />
+          <Stop offset="1" stopColor={color} stopOpacity="0" />
+        </LinearGradient>
+      </Defs>
+      <Rect width="100%" height="100%" fill={`url(#${gradientId})`} />
+    </Svg>
+  );
+}
+
 /** Traço curto + rótulo em caixa alta, como no protótipo. */
 export function Kicker({
   children,
@@ -224,6 +252,8 @@ export function ScreenHero({
   titleLines,
   artOnTop = false,
   artBottom = 0,
+  artFadeHeight = 0,
+  artFadeLeftWidth = 0,
 }: {
   title: string;
   kicker?: ReactNode;
@@ -243,6 +273,10 @@ export function ScreenHero({
   artOnTop?: boolean;
   /** Desloca a arte para cima, invadindo o bloco de título. */
   artBottom?: number;
+  /** Degradê de base sobre a arte, na cor da página. */
+  artFadeHeight?: number;
+  /** Degradê lateral esquerdo sobre a arte. */
+  artFadeLeftWidth?: number;
 }) {
   const { palette, dark } = useTheme();
   const source = art ? ART[dark ? 'dark' : 'light'][art] : null;
@@ -255,19 +289,45 @@ export function ScreenHero({
       ) : null}
       <View style={{ minHeight, justifyContent: 'center' }}>
         {source ? (
-          <Image
-            source={source}
-            resizeMode="contain"
-            accessibilityIgnoresInvertColors
-            style={{
-              position: 'absolute',
-              right: artRight,
-              bottom: artBottom,
-              width: artWidth,
-              height: artHeight,
-              zIndex: artOnTop ? 3 : 0,
-            }}
-          />
+          artFadeHeight > 0 || artFadeLeftWidth > 0 ? (
+            <View
+              pointerEvents="none"
+              style={{
+                position: 'absolute',
+                right: artRight,
+                bottom: artBottom,
+                width: artWidth,
+                height: artHeight,
+                zIndex: artOnTop ? 3 : 0,
+                overflow: 'hidden',
+              }}
+            >
+              <Image
+                source={source}
+                resizeMode="contain"
+                accessibilityIgnoresInvertColors
+                style={{ width: artWidth, height: artHeight }}
+              />
+              {artFadeHeight > 0 ? <BottomScrim height={artFadeHeight} color={palette.bg} /> : null}
+              {artFadeLeftWidth > 0 ? (
+                <LeftScrim width={artFadeLeftWidth} color={palette.bg} />
+              ) : null}
+            </View>
+          ) : (
+            <Image
+              source={source}
+              resizeMode="contain"
+              accessibilityIgnoresInvertColors
+              style={{
+                position: 'absolute',
+                right: artRight,
+                bottom: artBottom,
+                width: artWidth,
+                height: artHeight,
+                zIndex: artOnTop ? 3 : 0,
+              }}
+            />
+          )
         ) : null}
         <View style={{ width: titleWidth, zIndex: 2, gap: 8 }}>
           <Text
