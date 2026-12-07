@@ -308,6 +308,15 @@ Decisão de produto de 29/11/2026: a reserva avulsa de quadra é removida e a qu
 | Comunicação da criação gratuita para grupo fechado e da chave de lobby para abrir à fila (ADR 0082), substituindo a mensagem de passe obrigatório | P1 | Produto |
 
 
+## Tags de quatro caracteres (ADR 0087)
+
+- **PLANNED:** usuários e clãs com `#` + 4 hexadecimais maiúsculos, gerados pelo
+  servidor; clã deixa de digitar a tag e a edição não a altera.
+- **PLANNED:** busca por `nome#tag` e `#tag` no novo formato.
+- **PLANNED:** migração/backfill — usuários cortados para os 4 primeiros hex com
+  colisão determinística; clãs existentes convertidos para 4 hex; atualização
+  do app, painel e testes.
+
 ## Regra de avanço
 
 - Não iniciar 14B, 15 ou 19 antes da 14E e dos pareceres da ADR 0049.
