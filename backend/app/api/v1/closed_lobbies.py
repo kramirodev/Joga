@@ -32,6 +32,7 @@ from app.modules.closed_lobbies.models import (
     ClosedLobbySettlement,
 )
 from app.modules.closed_lobbies.service import (
+    ActiveLobbyExists,
     AlreadyJoined,
     ApprovalRequired,
     CannotCancelConfirmed,
@@ -43,7 +44,6 @@ from app.modules.closed_lobbies.service import (
     CourtNotSelectable,
     CourtSpaceOutOfCategory,
     CourtSpaceUnavailable,
-    EntitlementRequired,
     InsufficientTickets,
     InvalidCourtChoice,
     InvalidFormat,
@@ -57,6 +57,7 @@ from app.modules.closed_lobbies.service import (
     KickTargetNotFound,
     LobbyCancelled,
     LobbyFull,
+    LobbyKeyRequiredError,
     LobbyNotFound,
     LobbyNotOpen,
     NotMember,
@@ -761,8 +762,10 @@ def _settlement_view(
 def _raise_known(exc: ClosedLobbyError) -> HTTPException:
     """Mapeia os erros de domínio para o contrato HTTP."""
 
-    if isinstance(exc, EntitlementRequired):
-        return _error(status.HTTP_403_FORBIDDEN, "private_lobby_required")
+    if isinstance(exc, LobbyKeyRequiredError):
+        return _error(status.HTTP_409_CONFLICT, "lobby_key_required")
+    if isinstance(exc, ActiveLobbyExists):
+        return _error(status.HTTP_409_CONFLICT, "active_lobby_exists")
     if isinstance(exc, InvalidFormat):
         return _error(status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid_format")
     if isinstance(exc, InvalidStartTime):
@@ -865,7 +868,7 @@ def create_closed_lobby(
     session: Annotated[Session, Depends(get_session)],
     service: Annotated[ClosedLobbyService, Depends(_service)],
 ) -> ClosedLobbyDetailView:
-    """Cria o lobby fechado; exige passe vigente com ``private_lobby``."""
+    """Cria o lobby fechado; ``AUTO``/``APPROVAL`` reserva uma Chave de Lobby."""
 
     try:
         lobby = service.create(

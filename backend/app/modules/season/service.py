@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.modules.finance.events import record_event
 from app.modules.identity.clock import ensure_utc, utcnow
+from app.modules.lobby_keys.service import grant as grant_lobby_key
 from app.modules.season.models import (
     Badge,
     MissionProgress,
@@ -251,6 +252,7 @@ TRACK_ITEMS: tuple[tuple[int, str, str, str, str], ...] = (
 )
 
 FREE_TICKET_LEVELS = (5, 10, 15, 20, 25, 30)
+LOBBY_KEY_LEVELS = (12, 20, 28)
 MAX_EQUIPPED_BADGES = 3
 
 
@@ -308,6 +310,7 @@ def seed_season_track(session: Session, season: Season) -> None:
                 xp_required=xp_for_level(level),
                 item_code=item_code,
                 free_tickets=1 if level in FREE_TICKET_LEVELS else 0,
+                lobby_keys=1 if level in LOBBY_KEY_LEVELS else 0,
                 track=track_value,
             )
         )
@@ -394,6 +397,19 @@ def claim_level(
             expires_at=ensure_utc(season.ends_at),
         )
 
+    # A Chave de Lobby só nasce com passe ativo no momento do claim; sem passe
+    # o nível continua claimável pelo reward normal, apenas não gera chave.
+    if row.lobby_keys and has_pass:
+        for _ in range(row.lobby_keys):
+            grant_lobby_key(
+                session,
+                user_id=user_id,
+                source="pass",
+                season_id=season.id,
+                source_ref=f"level:{level}",
+                expires_at=ensure_utc(season.ends_at),
+            )
+
     record_event(
         session,
         "claim.granted",
@@ -406,6 +422,7 @@ def claim_level(
             "level": level,
             "item_code": row.item_code,
             "free_tickets": row.free_tickets,
+            "lobby_keys": row.lobby_keys if has_pass else 0,
         },
         dedupe_key=f"claim.granted:{user_id}:{season.id}:{level}",
     )
