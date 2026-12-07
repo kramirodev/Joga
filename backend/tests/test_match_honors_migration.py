@@ -12,11 +12,13 @@ from alembic.config import Config
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Connection
 
+from tests.migration_head import current_alembic_head
+
 TEST_DATABASE_URL = os.environ.get("JOGA_TEST_DATABASE_URL")
 SCHEMA = "match_honors_migration_test"
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 PREVIOUS_REVISION = "a9b8c7d6e5f4"
-HEAD_REVISION = "b0c1d2e3f4a5"
+HEAD_REVISION = current_alembic_head()
 
 pytestmark = pytest.mark.skipif(
     not TEST_DATABASE_URL,
