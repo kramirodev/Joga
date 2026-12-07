@@ -108,7 +108,7 @@ def test_lobby_keys_migration_is_additive_reversible_and_append_only(
     connection.execute(
         text(
             "INSERT INTO seasons (id, code, starts_at, ends_at, status) "
-            "VALUES (:id, '2026-Q4', now() - interval '1 day', "
+            "VALUES (:id, '1999-Q1', now() - interval '1 day', "
             "now() + interval '30 days', 'active')"
         ),
         {"id": season_id},
