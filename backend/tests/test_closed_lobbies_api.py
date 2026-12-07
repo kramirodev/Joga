@@ -138,7 +138,7 @@ def error_code(response: Response) -> str:
     return str(response.json()["detail"]["code"])
 
 
-def test_create_requires_private_lobby_entitlement(api: TestClient, db_session: Session) -> None:
+def test_create_closed_lobby_is_free_without_pass(api: TestClient, db_session: Session) -> None:
     _, sport_format = make_format(db_session)
     _, token = make_user(db_session)
 
@@ -148,12 +148,12 @@ def test_create_requires_private_lobby_entitlement(api: TestClient, db_session: 
         json=create_body(sport_format),
     )
 
-    assert response.status_code == 403
-    assert error_code(response) == "private_lobby_required"
-    assert db_session.scalar(select(func.count()).select_from(ClosedLobby)) == 0
+    assert response.status_code == 201, response.text
+    assert response.json()["queue_join_mode"] == "CLOSED"
+    assert db_session.scalar(select(func.count()).select_from(ClosedLobby)) == 1
 
 
-def test_expired_pass_does_not_create(api: TestClient, db_session: Session) -> None:
+def test_expired_pass_does_not_block_closed_lobby(api: TestClient, db_session: Session) -> None:
     _, sport_format = make_format(db_session)
     owner_id, token = make_user(db_session)
     seed_catalog_v2(db_session)
@@ -181,11 +181,11 @@ def test_expired_pass_does_not_create(api: TestClient, db_session: Session) -> N
         json=create_body(sport_format),
     )
 
-    assert response.status_code == 403
-    assert error_code(response) == "private_lobby_required"
+    assert response.status_code == 201, response.text
+    assert response.json()["queue_join_mode"] == "CLOSED"
 
 
-def test_active_subscription_does_not_unlock_private_lobby(
+def test_active_subscription_does_not_block_closed_lobby(
     api: TestClient, db_session: Session
 ) -> None:
     _, sport_format = make_format(db_session)
@@ -216,8 +216,8 @@ def test_active_subscription_does_not_unlock_private_lobby(
         json=create_body(sport_format),
     )
 
-    assert response.status_code == 403
-    assert error_code(response) == "private_lobby_required"
+    assert response.status_code == 201, response.text
+    assert response.json()["queue_join_mode"] == "CLOSED"
 
 
 def test_get_unknown_lobby_returns_404(api: TestClient, db_session: Session) -> None:
@@ -420,10 +420,12 @@ def test_tickets_required_min_is_exposed_only_for_private_court(
     owner_id, token, five = context(db_session)
     _, six = make_format(db_session, sport_slug="volei", team_size=6)
     give_tickets(db_session, owner_id, 5)
+    second_owner, second_token = make_user(db_session)
+    give_tickets(db_session, second_owner, 5)
     public = create_lobby(api, token, five)
     private = create_lobby(
         api,
-        token,
+        second_token,
         six,
         court_type="PRIVATE",
         scheduled_start_at=(NOW + timedelta(days=2)).isoformat(),
@@ -624,19 +626,22 @@ def test_list_filters_and_excludes_cancelled(api: TestClient, db_session: Sessio
     _, six = make_format(db_session, sport_slug="volei", team_size=6)
     _, three = make_format(db_session, sport_slug="futevolei", team_size=3)
 
+    second_owner, second_token = make_user(db_session)
+    give_tickets(db_session, second_owner, 8)
+    third_owner, third_token = make_user(db_session)
     public_five = create_lobby(api, token, five)
     private_six = create_lobby(
         api,
-        token,
+        second_token,
         six,
         court_type="PRIVATE",
         level="advanced",
         scheduled_start_at=(NOW + timedelta(days=2)).isoformat(),
     )
-    cancelled = create_lobby(api, token, three)
+    cancelled = create_lobby(api, third_token, three)
     api.post(
         f"/api/v1/closed-lobbies/{cancelled['id']}/cancel",
-        headers=bearer(token),
+        headers=bearer(third_token),
     )
 
     everything = api.get("/api/v1/closed-lobbies", headers=bearer(token))

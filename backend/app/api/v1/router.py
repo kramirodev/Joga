@@ -20,6 +20,7 @@ from app.api.v1.email_auth import router as email_auth_router
 from app.api.v1.geo import router as geo_router
 from app.api.v1.health import router as health_router
 from app.api.v1.legal import router as legal_router
+from app.api.v1.lobby_keys import router as lobby_keys_router
 from app.api.v1.matches import router as matches_router
 from app.api.v1.matchmaking import router as matchmaking_router
 from app.api.v1.moderation import router as moderation_router
@@ -62,6 +63,7 @@ api_router.include_router(closed_lobbies_router)
 api_router.include_router(matches_router)
 api_router.include_router(results_router)
 api_router.include_router(ratings_router)
+api_router.include_router(lobby_keys_router)
 api_router.include_router(organizations_router)
 api_router.include_router(venues_router)
 api_router.include_router(pricing_router)

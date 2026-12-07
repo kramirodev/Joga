@@ -171,6 +171,7 @@ class SeasonTrackLevel(Base):
         CheckConstraint("level BETWEEN 1 AND 30", name="level_valid"),
         CheckConstraint("xp_required >= 0", name="xp_non_negative"),
         CheckConstraint("free_tickets >= 0", name="tickets_non_negative"),
+        CheckConstraint("lobby_keys >= 0", name="lobby_keys_non_negative"),
         CheckConstraint("track IN ('free', 'pass')", name="track_valid"),
     )
 
@@ -181,6 +182,10 @@ class SeasonTrackLevel(Base):
     xp_required: Mapped[int] = mapped_column(Integer, nullable=False)
     item_code: Mapped[str | None] = mapped_column(String(40), nullable=True)
     free_tickets: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    # Chaves de Lobby concedidas ao reivindicar o nível com passe ativo.
+    lobby_keys: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default=text("0")
     )
     track: Mapped[str] = mapped_column(
