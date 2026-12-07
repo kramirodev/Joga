@@ -466,6 +466,14 @@ describe("OrganizationPage — permissões na interface", () => {
     });
   });
 
+  it("mostra a contagem de solicitações na aba Reservas", async () => {
+    stubApi("OPERATOR", [booking]);
+    renderPage();
+
+    const tab = await screen.findByRole("tab", { name: /Reservas/ });
+    expect(within(tab).getByLabelText("1 solicitação aguardando resposta")).toBeInTheDocument();
+  });
+
   it("abre direto na aba indicada pelo deep link", async () => {
     stubApi("OWNER");
     renderPage("/organizations/org-1?tab=financial");

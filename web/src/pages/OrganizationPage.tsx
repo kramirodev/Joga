@@ -20,6 +20,7 @@ import {
 } from "../lib/format";
 import { queryKeys } from "../lib/query";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
+import { usePendingBookingRequests } from "../lib/usePendingBookingRequests";
 import {
   cnpjError,
   cpfError,
@@ -90,6 +91,8 @@ export function OrganizationPage() {
   const members = membersQuery.data ?? [];
   const venues = venuesQuery.data ?? [];
   const bookingsPage = bookingsQuery.data;
+  const pendingRequests = usePendingBookingRequests(organizationId);
+  const pendingCount = pendingRequests.isError ? 0 : (pendingRequests.data?.total ?? 0);
   const bookings = bookingsPage?.bookings ?? [];
   const bookingsTotal = bookingsPage?.total ?? 0;
   const bookingsLimit = bookingsPage?.limit ?? bookingParams.limit ?? 50;
@@ -237,10 +240,17 @@ export function OrganizationPage() {
 
   const canUpdateOrganization = organization.role !== "OPERATOR";
   const verified = organization.verification_status === "verified";
-  const hasBookingFilters = Boolean(bookingParams.status || bookingParams.from || bookingParams.to);
   const tabItems = [
     { id: "overview", label: "Visão geral" },
-    { id: "bookings", label: "Reservas", count: hasBookingFilters ? undefined : bookingsTotal },
+    {
+      id: "bookings",
+      label: "Reservas",
+      count: pendingCount > 0 ? pendingCount : undefined,
+      countLabel:
+        pendingCount === 1
+          ? "1 solicitação aguardando resposta"
+          : `${pendingCount} solicitações aguardando resposta`,
+    },
     { id: "venues", label: "Estabelecimentos", count: venues.length },
     { id: "members", label: "Membros", count: members.length },
     { id: "financial", label: "Financeiro" },

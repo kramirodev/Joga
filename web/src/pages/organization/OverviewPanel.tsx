@@ -15,6 +15,7 @@ import {
   verificationStatusLabel,
 } from "../../lib/format";
 import { queryKeys } from "../../lib/query";
+import { usePendingBookingRequests } from "../../lib/usePendingBookingRequests";
 import { formatCnpj } from "../../lib/validation";
 import type { Organization } from "../../types";
 
@@ -55,10 +56,7 @@ export function OverviewPanel({
     };
   }, []);
 
-  const requestedQuery = useQuery({
-    queryKey: [...queryKeys.bookings(organization.id), { status: "REQUESTED", limit: 3 }],
-    queryFn: () => api.listOrganizationBookings(organization.id, { status: "REQUESTED", limit: 3 }),
-  });
+  const pendingRequests = usePendingBookingRequests(organization.id);
   const upcomingQuery = useQuery({
     queryKey: [
       ...queryKeys.bookings(organization.id),
@@ -92,8 +90,7 @@ export function OverviewPanel({
     enabled: Boolean(organization),
   });
 
-  const requestedTotal = requestedQuery.data?.total ?? 0;
-  const requestedItems = requestedQuery.data?.bookings ?? [];
+  const pendingTotal = pendingRequests.isError ? 0 : (pendingRequests.data?.total ?? 0);
   const upcoming = [...(upcomingQuery.data?.bookings ?? [])]
     .sort((a, b) => new Date(a.starts_at).getTime() - new Date(b.starts_at).getTime())
     .slice(0, 5);
@@ -103,7 +100,7 @@ export function OverviewPanel({
   const payoutPending = organization.payout_ready === false;
   const cnpjPending = !verified;
   const attentionCount =
-    (requestedItems.length > 0 ? 1 : 0) + (payoutPending ? 1 : 0) + (cnpjPending ? 1 : 0);
+    (pendingTotal > 0 ? 1 : 0) + (payoutPending ? 1 : 0) + (cnpjPending ? 1 : 0);
 
   function openCompliance() {
     const details = document.getElementById("organization-compliance");
@@ -120,11 +117,11 @@ export function OverviewPanel({
           type="button"
           className="kpi-card"
           onClick={() => onOpenTab("bookings")}
-          disabled={requestedQuery.isPending}
+          disabled={pendingRequests.isPending}
         >
           <span className="kpi-card__label">Solicitações para responder</span>
           <strong className="kpi-card__value tabular-nums">
-            {requestedQuery.error ? "—" : requestedTotal}
+            {pendingRequests.isError ? "—" : pendingTotal}
           </strong>
           <span className="kpi-card__context">Reservas aguardando a sua resposta</span>
           <span className="kpi-card__action">Abrir reservas</span>
@@ -190,7 +187,7 @@ export function OverviewPanel({
               : "Nada pendente agora."
           }
         />
-        {requestedQuery.isPending && summaryQuery.isPending ? (
+        {pendingRequests.isPending && summaryQuery.isPending ? (
           <SkeletonList rows={2} label="Verificando pendências..." />
         ) : attentionCount === 0 ? (
           <p className="overview-empty">
@@ -201,18 +198,18 @@ export function OverviewPanel({
           </p>
         ) : (
           <ul className="attention-list">
-            {requestedItems.map((booking) => (
-              <li key={booking.id}>
+            {pendingTotal > 0 ? (
+              <li>
                 <span className="attention-list__mark" aria-hidden="true">
-                  !
+                  {pendingTotal}
                 </span>
                 <span>
-                  <strong>Solicitação de reserva aguardando resposta</strong>
-                  <small>
-                    {formatDateRange(booking.starts_at, booking.ends_at, booking.timezone)} ·{" "}
-                    {booking.organization_venue_name ?? "Estabelecimento"} ·{" "}
-                    {booking.venue_space_name ?? "Quadra"}
-                  </small>
+                  <strong>
+                    {pendingTotal === 1
+                      ? "1 solicitação aguardando resposta"
+                      : `${pendingTotal} solicitações aguardando resposta`}
+                  </strong>
+                  <small>Responder a tempo mantém a agenda e os jogadores alinhados.</small>
                 </span>
                 <button
                   type="button"
@@ -220,28 +217,6 @@ export function OverviewPanel({
                   onClick={() => onOpenTab("bookings")}
                 >
                   Responder
-                </button>
-              </li>
-            ))}
-            {requestedTotal > requestedItems.length ? (
-              <li>
-                <span className="attention-list__mark" aria-hidden="true">
-                  +{requestedTotal - requestedItems.length}
-                </span>
-                <span>
-                  <strong>
-                    {requestedTotal - requestedItems.length === 1
-                      ? "1 outra solicitação aguardando resposta"
-                      : `${requestedTotal - requestedItems.length} outras solicitações aguardando resposta`}
-                  </strong>
-                  <small>Abra as reservas para responder todas.</small>
-                </span>
-                <button
-                  type="button"
-                  className="button button--small button--ghost"
-                  onClick={() => onOpenTab("bookings")}
-                >
-                  Ver todas
                 </button>
               </li>
             ) : null}

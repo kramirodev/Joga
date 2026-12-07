@@ -206,6 +206,16 @@ describe("OverviewPanel — visão geral da organização", () => {
     expect(await within(pending).findByText("R$ 400,00")).toBeInTheDocument();
   });
 
+  it("mostra a linha de atenção com a contagem e abre Reservas", async () => {
+    stubApi();
+    const { onOpenTab } = renderOverview();
+    const user = userEvent.setup();
+
+    expect(await screen.findByText("2 solicitações aguardando resposta")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Responder" }));
+    expect(onOpenTab).toHaveBeenCalledWith("bookings");
+  });
+
   it("abre a aba de reservas ao acionar o KPI de solicitações", async () => {
     stubApi();
     const { onOpenTab } = renderOverview();

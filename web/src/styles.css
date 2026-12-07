@@ -3076,9 +3076,42 @@ pre {
 }
 
 .login-editorial__media img {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+/* A fotografia segue o tema efetivo: atributo explícito vence o sistema. */
+.login-editorial__image--dark {
+  display: none;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .login-editorial__image--light {
+    display: none;
+  }
+
+  :root:not([data-theme="light"]) .login-editorial__image--dark {
+    display: block;
+  }
+}
+
+:root[data-theme="light"] .login-editorial__image--light {
+  display: block;
+}
+
+:root[data-theme="light"] .login-editorial__image--dark {
+  display: none;
+}
+
+:root[data-theme="dark"] .login-editorial__image--light {
+  display: none;
+}
+
+:root[data-theme="dark"] .login-editorial__image--dark {
+  display: block;
 }
 
 /* véu funcional: mantém contraste AA do texto sem apagar a fotografia.
@@ -5093,5 +5126,108 @@ pre {
 
   .attention-list li {
     flex-wrap: wrap;
+  }
+}
+
+/* ---------- Configurações / tema ---------- */
+
+.app-sidebar__footer {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.app-nav__badge {
+  display: inline-grid;
+  flex: 0 0 auto;
+  place-items: center;
+  min-width: 1.35rem;
+  height: 1.35rem;
+  margin-left: auto;
+  padding: 0 0.35rem;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 0.68rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.theme-fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.theme-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.65rem;
+  margin-top: 0.55rem;
+}
+
+.theme-option {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.95rem 1rem;
+  border: 1px solid var(--divider);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.theme-option:hover {
+  background: var(--surface-soft);
+}
+
+.theme-option.is-selected {
+  border-color: var(--ink);
+  background: var(--surface-soft);
+  box-shadow: inset 0 0 0 1px var(--ink);
+}
+
+.theme-option:focus-within {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+
+.theme-option__input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.theme-option .material-symbols-outlined {
+  font-size: 22px;
+}
+
+.theme-option__label {
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.theme-option__hint {
+  color: var(--ink-muted);
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+
+.settings-account {
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: 0.85rem;
+}
+
+@media (max-width: 640px) {
+  .theme-options {
+    grid-template-columns: 1fr;
   }
 }

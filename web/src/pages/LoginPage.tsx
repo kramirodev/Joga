@@ -289,10 +289,24 @@ export function LoginPage() {
   return (
     <main className="login-page">
       <section className="login-editorial" aria-label="Painel de gestão JOGA">
-        <picture className="login-editorial__media">
-          <source media="(prefers-color-scheme: dark)" srcSet="/login/arena-dark.jpg" />
-          <img src="/login/quadra-light.jpg" alt="" width={896} height={1200} decoding="async" />
-        </picture>
+        <div className="login-editorial__media">
+          <img
+            className="login-editorial__image login-editorial__image--light"
+            src="/login/quadra-light.jpg"
+            alt=""
+            width={896}
+            height={1200}
+            decoding="async"
+          />
+          <img
+            className="login-editorial__image login-editorial__image--dark"
+            src="/login/arena-dark.jpg"
+            alt=""
+            width={896}
+            height={1200}
+            decoding="async"
+          />
+        </div>
         <span className="login-editorial__scrim" aria-hidden="true" />
 
         <div className="login-brand">

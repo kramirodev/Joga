@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 
 import { useAuth } from "../lib/auth-context";
@@ -9,6 +9,12 @@ import {
 } from "../lib/features";
 import { NotificationCenter } from "./NotificationCenter";
 import { PasswordDialog } from "./PasswordDialog";
+import { useToast } from "./ui/toast-context";
+import { toggleThemePreference } from "../lib/theme";
+import { useEffectiveTheme } from "../lib/useTheme";
+import { usePendingBookingRequests } from "../lib/usePendingBookingRequests";
+
+const REQUEST_TOAST_COOLDOWN_MS = 60_000;
 
 function Icon({ name }: { name: string }) {
   return (
@@ -60,15 +66,13 @@ function areaCopy(pathname: string): {
   }
 
   if (pathname.startsWith("/organizations/")) {
-    const establishment = /^\/organizations\/[^/]+\/venues\/[^/]+/.test(pathname);
     return {
       tag: "Painel",
       pill: "Gestão",
       role: "Gestão de organizações",
       initials: "GE",
-      trail: establishment
-        ? ["Organizações", "Painel da organização", "Estabelecimento"]
-        : ["Organizações", "Painel da organização"],
+      // O cabeçalho da própria página carrega a trilha específica da organização.
+      trail: [],
     };
   }
 
@@ -77,7 +81,7 @@ function areaCopy(pathname: string): {
     pill: "Gestão",
     role: "Gestão de organizações",
     initials: "GE",
-    trail: ["Organizações"],
+    trail: pathname === "/" ? ["Organizações"] : [],
   };
 }
 
@@ -93,6 +97,9 @@ export function AppHeader() {
   // A autorização real continua no servidor (GET /moderation/me).
   const showModerationLink = canModerate || canAdmin;
   const [passwordOpen, setPasswordOpen] = useState(false);
+  const effectiveTheme = useEffectiveTheme();
+  const nextThemeLabel =
+    effectiveTheme === "dark" ? "Mudar para tema claro" : "Mudar para tema escuro";
 
   async function handleSignOut() {
     await signOut();
@@ -104,6 +111,37 @@ export function AppHeader() {
   const showGovernance = showModerationLink || canAdmin;
   const organizationId = organizationIdFrom(location.pathname);
   const organizationTab = new URLSearchParams(location.search).get("tab");
+  const pendingRequests = usePendingBookingRequests(organizationId);
+  const pendingCount = pendingRequests.isError ? 0 : (pendingRequests.data?.total ?? 0);
+  const pendingLabel =
+    pendingCount === 1
+      ? "1 solicitação aguardando resposta"
+      : `${pendingCount} solicitações aguardando resposta`;
+  const toast = useToast();
+  const previousPending = useRef<number | null>(null);
+  const lastRequestToastAt = useRef(0);
+
+  useEffect(() => {
+    previousPending.current = null;
+    lastRequestToastAt.current = 0;
+  }, [organizationId]);
+
+  useEffect(() => {
+    const total = pendingRequests.data?.total;
+    if (total === undefined) return;
+    const previous = previousPending.current;
+    previousPending.current = total;
+    if (previous === null || total <= previous) return;
+    const now = Date.now();
+    // Evita repetir o aviso quando a contagem oscila em sequência.
+    if (now - lastRequestToastAt.current < REQUEST_TOAST_COOLDOWN_MS) return;
+    lastRequestToastAt.current = now;
+    toast.push({
+      title: "Nova solicitação de reserva",
+      description: pendingLabel + ". Abra Reservas para responder.",
+      tone: "info",
+    });
+  }, [pendingRequests.data?.total, pendingLabel, toast]);
 
   return (
     <>
@@ -150,6 +188,11 @@ export function AppHeader() {
                   >
                     <Icon name="event_available" />
                     <span>Reservas</span>
+                    {pendingCount > 0 ? (
+                      <span className="app-nav__badge" aria-label={pendingLabel}>
+                        {pendingCount}
+                      </span>
+                    ) : null}
                   </NavLink>
                   <NavLink
                     to={`/organizations/${organizationId}?tab=financial`}
@@ -214,7 +257,7 @@ export function AppHeader() {
                       }
                     >
                       <Icon name="account_balance" />
-                      <span>Financeiro</span>
+                      <span>Financeiro da plataforma</span>
                     </NavLink>
                     <NavLink
                       to="/admin/observability"
@@ -232,39 +275,61 @@ export function AppHeader() {
           </nav>
         </div>
 
-        <div className="app-sidebar__user">
-          <span className="app-sidebar__avatar" aria-hidden="true">
-            {area.initials}
-          </span>
-          <div className="app-sidebar__identity">
-            <p className="app-sidebar__name">Conta autenticada</p>
-            <p className="app-sidebar__role">{area.role}</p>
+        <div className="app-sidebar__footer">
+          <NavLink
+            to="/settings"
+            className={({ isActive }) => (isActive ? "app-nav__link is-active" : "app-nav__link")}
+          >
+            <Icon name="settings" />
+            <span>Configurações</span>
+          </NavLink>
+          <div className="app-sidebar__user">
+            <span className="app-sidebar__avatar" aria-hidden="true">
+              {area.initials}
+            </span>
+            <div className="app-sidebar__identity">
+              <p className="app-sidebar__name">Conta autenticada</p>
+              <p className="app-sidebar__role">{area.role}</p>
+            </div>
           </div>
         </div>
       </aside>
 
       <header className="app-header">
         <div className="app-header__inner">
-          <nav className="breadcrumb" aria-label="Trilha de navegação">
-            {area.trail.map((item, index) => (
-              <span key={`${item}-${index}`} className="breadcrumb__item">
-                {index > 0 ? (
-                  <span className="breadcrumb__separator" aria-hidden="true">
-                    /
+          {area.trail.length > 0 ? (
+            <nav className="breadcrumb" aria-label="Trilha de navegação">
+              {area.trail.map((item, index) => (
+                <span key={`${item}-${index}`} className="breadcrumb__item">
+                  {index > 0 ? (
+                    <span className="breadcrumb__separator" aria-hidden="true">
+                      /
+                    </span>
+                  ) : null}
+                  <span
+                    className={index === area.trail.length - 1 ? "is-current" : undefined}
+                    aria-current={index === area.trail.length - 1 ? "page" : undefined}
+                  >
+                    {item}
                   </span>
-                ) : null}
-                <span
-                  className={index === area.trail.length - 1 ? "is-current" : undefined}
-                  aria-current={index === area.trail.length - 1 ? "page" : undefined}
-                >
-                  {item}
                 </span>
-              </span>
-            ))}
-          </nav>
+              ))}
+            </nav>
+          ) : null}
 
           <div className="app-header__actions">
             <span className="app-header__pill">{area.pill}</span>
+            <button
+              type="button"
+              className="button button--ghost button--compact"
+              aria-label={nextThemeLabel}
+              title={nextThemeLabel}
+              onClick={toggleThemePreference}
+            >
+              <span className="material-symbols-outlined" aria-hidden="true">
+                {effectiveTheme === "dark" ? "light_mode" : "dark_mode"}
+              </span>
+            </button>
             {canModerate && MODERATION_NOTIFICATIONS_ENABLED ? <NotificationCenter /> : null}
             <button
               type="button"
