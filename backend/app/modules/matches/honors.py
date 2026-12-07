@@ -6,15 +6,27 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import distinct, func, select
 from sqlalchemy.orm import Session
 
 from app.modules.identity.clock import ensure_utc, utcnow
 from app.modules.matches.models import Match, MatchHonor, MatchHonorSubmission, MatchParticipant
 from app.modules.ratings.trust import TrustService
+from app.modules.season.models import PlayerBadge, Season
+from app.modules.season.service import (
+    SeasonNotFound,
+    active_season,
+    award_badge,
+    honored_badge,
+)
 
 HONOR_WINDOW = timedelta(hours=48)
 HONOR_MAX_PER_VOTER = 2
+
+# Critério de O Honrado (docs/product/ELOS_E_INSIGNIAS.md).
+HONORED_MIN_MATCHES = 5
+HONORED_MIN_PLAYERS = 8
+HONORED_MIN_VALID_MATCHES = 10
 
 
 class HonorError(Exception):
@@ -49,6 +61,84 @@ class HonorState:
     honoree_ids: tuple[uuid.UUID, ...]
     window_open: bool
     window_closes_at: datetime
+
+
+@dataclass(frozen=True)
+class HonoredProgress:
+    """Progresso de O Honrado dentro de uma temporada."""
+
+    matches: int
+    players: int
+    valid_matches: int
+
+    @property
+    def eligible(self) -> bool:
+        return (
+            self.matches >= HONORED_MIN_MATCHES
+            and self.players >= HONORED_MIN_PLAYERS
+            and self.valid_matches >= HONORED_MIN_VALID_MATCHES
+        )
+
+
+def honored_progress(session: Session, user_id: uuid.UUID, season: Season) -> HonoredProgress:
+    """Agrega honras recebidas na temporada sem trazer linhas para o Python.
+
+    Partida válida segue o domínio: ``FINALIZED`` com presença confirmada
+    (``checked_in``) do jogador. A temporada da partida é a do ``finalized_at``,
+    coerente com o gancho de XP e streak da ADR 0043.
+    """
+
+    valid_matches = (
+        select(MatchParticipant.match_id)
+        .join(Match, Match.id == MatchParticipant.match_id)
+        .where(
+            MatchParticipant.user_id == user_id,
+            MatchParticipant.status == "checked_in",
+            Match.state == "FINALIZED",
+            Match.finalized_at >= season.starts_at,
+            Match.finalized_at < season.ends_at,
+        )
+    )
+    total = int(session.scalar(select(func.count()).select_from(valid_matches.subquery())) or 0)
+    if total == 0:
+        return HonoredProgress(matches=0, players=0, valid_matches=0)
+
+    matches, players = session.execute(
+        select(
+            func.count(distinct(MatchHonor.match_id)),
+            func.count(distinct(MatchHonor.voter_id)),
+        ).where(
+            MatchHonor.honoree_id == user_id,
+            MatchHonor.match_id.in_(valid_matches),
+        )
+    ).one()
+    return HonoredProgress(
+        matches=int(matches),
+        players=int(players),
+        valid_matches=total,
+    )
+
+
+def award_honored_badge(
+    session: Session,
+    *,
+    user_id: uuid.UUID,
+    now: datetime | None = None,
+) -> PlayerBadge | None:
+    """Concede O Honrado se o critério estiver cumprido na temporada corrente.
+
+    Sem temporada ativa o gancho é silencioso, como os demais ganchos de
+    temporada. A concessão é idempotente por ``award_badge``.
+    """
+
+    moment = ensure_utc(now or utcnow())
+    try:
+        season = active_season(session, moment)
+    except SeasonNotFound:
+        return None
+    if not honored_progress(session, user_id, season).eligible:
+        return None
+    return award_badge(session, user_id=user_id, badge=honored_badge(session, season))
 
 
 class MatchHonorService:
@@ -186,6 +276,8 @@ class MatchHonorService:
                 details={"honor_id": str(honor.id)},
                 now=moment,
             )
+        for target_id in targets:
+            award_honored_badge(self._session, user_id=target_id, now=moment)
         self._session.add(
             MatchHonorSubmission(
                 match_id=match_id,
@@ -199,6 +291,10 @@ class MatchHonorService:
 
 
 __all__ = [
+    "HONORED_MIN_MATCHES",
+    "HONORED_MIN_PLAYERS",
+    "HONORED_MIN_VALID_MATCHES",
+    "HONOR_MAX_PER_VOTER",
     "HONOR_WINDOW",
     "HonorAlreadySubmitted",
     "HonorError",
@@ -207,5 +303,8 @@ __all__ = [
     "HonorSelfInvalid",
     "HonorState",
     "HonorWindowClosed",
+    "HonoredProgress",
     "MatchHonorService",
+    "award_honored_badge",
+    "honored_progress",
 ]
