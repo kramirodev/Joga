@@ -22,6 +22,7 @@ from app.core.text import (
     escape_like,
 )
 from app.infrastructure.database.dependency import get_session
+from app.modules.avatar.public import avatar_urls_for
 from app.modules.clans.models import Clan, ClanInvite, ClanJoinRequest, ClanMember, ClanReport
 from app.modules.clans.service import (
     MAX_MEMBERS,
@@ -107,9 +108,11 @@ class ClanInviteView(BaseModel):
     inviter_id: UUID
     inviter_display_name: str | None
     inviter_tag: str
+    inviter_avatar_url: str | None
     invitee_id: UUID
     invitee_display_name: str | None
     invitee_tag: str
+    invitee_avatar_url: str | None
     status: str
     created_at: datetime
     expires_at: datetime
@@ -138,6 +141,7 @@ class MemberView(BaseModel):
     user_id: UUID
     display_name: str | None
     tag: str
+    avatar_url: str | None
     role: str
     joined_at: datetime
 
@@ -151,6 +155,7 @@ class RequestView(BaseModel):
     user_id: UUID
     display_name: str | None
     tag: str
+    avatar_url: str | None
     status: str
     message: str | None
     created_at: datetime
@@ -190,6 +195,7 @@ class MessageView(BaseModel):
     id: UUID
     sender_id: UUID
     display_name: str | None
+    sender_avatar_url: str | None
     body: str
     hidden: bool
     created_at: datetime
@@ -222,20 +228,15 @@ def _season(session: Session) -> tuple[UUID | None, str | None]:
     return season.id, season.code
 
 
-def _display_name(session: Session, user_id: UUID) -> str | None:
-    from app.modules.profile.models import UserProfile
-
-    return session.scalar(select(UserProfile.display_name).where(UserProfile.user_id == user_id))
-
-
 @dataclass(frozen=True)
 class _PlayerLabel:
     display_name: str | None
     tag: str
+    avatar_url: str | None
 
 
 def _player_labels(session: Session, user_ids: list[UUID]) -> dict[UUID, _PlayerLabel]:
-    """Nome e tag pública de vários jogadores, em uma única consulta."""
+    """Nome, tag e avatar públicos de vários jogadores, em poucas consultas."""
 
     from app.modules.identity.models import User
     from app.modules.profile.models import UserProfile
@@ -248,11 +249,19 @@ def _player_labels(session: Session, user_ids: list[UUID]) -> dict[UUID, _Player
         .outerjoin(UserProfile, UserProfile.user_id == User.id)
         .where(User.id.in_(unique_ids))
     ).all()
-    return {row.id: _PlayerLabel(display_name=row.display_name, tag=row.tag) for row in rows}
+    avatars = avatar_urls_for(session, unique_ids)
+    return {
+        row.id: _PlayerLabel(
+            display_name=row.display_name,
+            tag=row.tag,
+            avatar_url=avatars.get(row.id),
+        )
+        for row in rows
+    }
 
 
 def _player_label(session: Session, user_id: UUID) -> _PlayerLabel:
-    return _player_labels(session, [user_id]).get(user_id, _PlayerLabel(None, ""))
+    return _player_labels(session, [user_id]).get(user_id, _PlayerLabel(None, "", None))
 
 
 def _my_request_summary(request: ClanJoinRequest | None) -> MyRequestSummaryView | None:
@@ -330,9 +339,11 @@ def _invite_view(
         inviter_id=invite.inviter_id,
         inviter_display_name=inviter.display_name,
         inviter_tag=inviter.tag,
+        inviter_avatar_url=inviter.avatar_url,
         invitee_id=invite.invitee_id,
         invitee_display_name=invitee.display_name,
         invitee_tag=invitee.tag,
+        invitee_avatar_url=invitee.avatar_url,
         status=invite.status,
         created_at=invite.created_at,
         expires_at=invite.expires_at,
@@ -351,6 +362,7 @@ def _request_view(
         user_id=request.user_id,
         display_name=player.display_name,
         tag=player.tag,
+        avatar_url=player.avatar_url,
         status=request.status,
         message=request.message,
         created_at=request.created_at,
@@ -370,6 +382,7 @@ def _member_view(
         user_id=member.user_id,
         display_name=player.display_name,
         tag=player.tag,
+        avatar_url=player.avatar_url,
         role=member.role,
         joined_at=member.joined_at,
     )
@@ -823,12 +836,18 @@ def read_messages(
         messages = list_messages(session, current.user_id, clan_id, limit=limit)
     except Exception as exc:  # noqa: BLE001
         raise _handle(exc) from None
+    labels = _player_labels(session, [message.sender_id for message in messages])
     return MessageListView(
         messages=[
             MessageView(
                 id=message.id,
                 sender_id=message.sender_id,
-                display_name=_display_name(session, message.sender_id),
+                display_name=(
+                    labels[message.sender_id].display_name if message.sender_id in labels else None
+                ),
+                sender_avatar_url=(
+                    labels[message.sender_id].avatar_url if message.sender_id in labels else None
+                ),
                 body=message.body,
                 hidden=message.hidden_at is not None,
                 created_at=message.created_at,
@@ -855,10 +874,12 @@ def send(
     except Exception as exc:  # noqa: BLE001
         session.rollback()
         raise _handle(exc) from None
+    label = _player_label(session, message.sender_id)
     return MessageView(
         id=message.id,
         sender_id=message.sender_id,
-        display_name=_display_name(session, message.sender_id),
+        display_name=label.display_name,
+        sender_avatar_url=label.avatar_url,
         body=message.body,
         hidden=False,
         created_at=message.created_at,
