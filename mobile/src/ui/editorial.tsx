@@ -222,6 +222,8 @@ export function ScreenHero({
   titleWidth = '64%',
   minHeight = 215,
   titleLines,
+  artOnTop = false,
+  artBottom = 0,
 }: {
   title: string;
   kicker?: ReactNode;
@@ -237,6 +239,10 @@ export function ScreenHero({
   titleWidth?: DimensionValue;
   minHeight?: number;
   titleLines?: number;
+  /** Arte por cima do texto (referência da fila). */
+  artOnTop?: boolean;
+  /** Desloca a arte para cima, invadindo o bloco de título. */
+  artBottom?: number;
 }) {
   const { palette, dark } = useTheme();
   const source = art ? ART[dark ? 'dark' : 'light'][art] : null;
@@ -256,9 +262,10 @@ export function ScreenHero({
             style={{
               position: 'absolute',
               right: artRight,
-              bottom: 0,
+              bottom: artBottom,
               width: artWidth,
               height: artHeight,
+              zIndex: artOnTop ? 3 : 0,
             }}
           />
         ) : null}

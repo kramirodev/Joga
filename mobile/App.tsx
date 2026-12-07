@@ -1093,6 +1093,8 @@ function Shell() {
     () => ({
       themeId: app.themeId,
       setTheme: app.setTheme,
+      cardThemeId: app.cardThemeId,
+      setCardTheme: app.setCardTheme,
       palette,
       dark: app.dark,
       setDark: app.setDark,
@@ -1104,6 +1106,7 @@ function Shell() {
     [
       palette,
       app.themeId,
+      app.cardThemeId,
       app.setTheme,
       app.dark,
       app.setDark,

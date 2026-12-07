@@ -29,8 +29,8 @@ type Busy = 'story' | 'feed' | 'save' | null;
  * o Instagram cobre com a interface.
  */
 export function StoryShareCard({ data }: { data: ProfileCardData }) {
-  const { themeId } = useTheme();
-  const theme = themeById(themeId);
+  const { cardThemeId } = useTheme();
+  const theme = themeById(cardThemeId);
   const palette = theme.palette;
   const artText = palette.brandInk;
   const artShadow = {

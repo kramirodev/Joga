@@ -162,7 +162,7 @@ function errorDetail(error: unknown): string {
 
 function Home() {
   const nav = useNav();
-  const { palette } = useTheme();
+  const { palette, dark } = useTheme();
   const {
     wallet,
     progress,
@@ -292,8 +292,10 @@ function Home() {
         art="home"
         artWidth={225}
         artHeight={238}
-        title={nextMatch ? 'PRÓXIMA\nPARTIDA' : 'BUSCAR\nPARTIDA'}
-        titleSize={52}
+        title={nextMatch ? 'PRÓXIMA\nPARTIDA' : 'CHAMA,\nJOGA.'}
+        titleSize={62}
+        titleLines={2}
+        titleWidth="60%"
         kickerTone={queueEntry ? 'brand' : 'muted'}
         kicker={
           queueEntry
@@ -302,38 +304,34 @@ function Home() {
               ? `Agenda · ${shortDate(start)} ${timeOnly(start)}`
               : 'Agenda · livre'
         }
-        actions={
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 2 }}>
-            <Btn
-              small
-              block={false}
-              onPress={() => {
-                if (!nextMatch) {
-                  nav.go('queue', { mode: 'casual' });
-                  return;
-                }
-                if (nextMatch.state === 'PENDING_CONFIRMATION') {
-                  nav.go('lobby-t1', { matchId: nextMatch.id });
-                  return;
-                }
-                nav.go('checkin-pre', { matchId: nextMatch.id });
-              }}
-            >
-              {nextMatch ? 'Confirmar' : 'Buscar partida'}
-            </Btn>
-            {nextMatch ? (
-              <Btn
-                small
-                block={false}
-                tone="ghost"
-                onPress={() => nav.go('lobby-detail', { matchId: nextMatch.id })}
-              >
-                Detalhes
-              </Btn>
-            ) : null}
-          </View>
-        }
       />
+
+      <Pressable
+        onPress={() => nav.go('queue', { mode: 'casual' })}
+        accessibilityRole="button"
+        accessibilityLabel="Buscar partida"
+        style={({ pressed }) => ({
+          minHeight: 50,
+          borderRadius: 999,
+          backgroundColor: palette.brandInk,
+          borderWidth: 1.5,
+          borderColor: palette.lineStrong,
+          alignItems: 'center',
+          justifyContent: 'center',
+          opacity: pressed ? 0.88 : 1,
+        })}
+      >
+        <Text
+          style={{
+            fontSize: 14.5,
+            lineHeight: 19,
+            fontWeight: '800',
+            color: dark ? palette.bg : palette.ink,
+          }}
+        >
+          Buscar partida
+        </Text>
+      </Pressable>
 
       {nextMatch ? (
         <View style={{ gap: 12 }}>
@@ -424,14 +422,6 @@ function Home() {
           <Text style={{ fontSize: 13, lineHeight: 18, color: palette.muted }}>
             Entre na fila ou escolha uma quadra aberta perto de você.
           </Text>
-          <Btn
-            small
-            block={false}
-            tone="primary"
-            onPress={() => nav.go('queue', { mode: 'casual' })}
-          >
-            Buscar partida
-          </Btn>
         </Card>
       )}
 

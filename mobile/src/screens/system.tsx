@@ -204,10 +204,11 @@ function Accessibility() {
 }
 
 function Customization() {
-  const { themeId, setTheme, palette } = useTheme();
+  const { themeId, setTheme, cardThemeId, setCardTheme, palette } = useTheme();
   const [density, setDensity] = useState('Confortável');
   const [sounds, setSounds] = useState(true);
   const [animations, setAnimations] = useState(true);
+  const cardThemes = themes.filter((theme) => theme.id !== 'claro' && theme.id !== 'escuro');
   return (
     <Page brandHeader title="Personalização">
       <Row between>
@@ -215,14 +216,29 @@ function Customization() {
         <Badge>APARÊNCIA</Badge>
       </Row>
       <Card>
-        <Txt variant="h3">Tema</Txt>
+        <Txt variant="h3">Tema do app</Txt>
         <Txt variant="tiny" style={{ marginTop: 4 }}>
-          Muda as cores do seu card e do card compartilhável.
+          Aplica ao app inteiro: claro ou escuro.
+        </Txt>
+        <View style={{ marginTop: 12 }}>
+          <Seg>
+            <SegBtn on={themeId !== 'escuro'} onPress={() => setTheme('claro')}>
+              Claro
+            </SegBtn>
+            <SegBtn on={themeId === 'escuro'} onPress={() => setTheme('escuro')}>
+              Escuro
+            </SegBtn>
+          </Seg>
+        </View>
+      </Card>
+      <Card>
+        <Txt variant="h3">Card do perfil</Txt>
+        <Txt variant="tiny" style={{ marginTop: 4 }}>
+          Muda as cores do card do seu perfil e do card compartilhável.
         </Txt>
         <View style={{ marginTop: 12, gap: 8 }}>
-          {themes.map((theme) => {
-            const selected = theme.id === themeId;
-            const isBase = theme.id === 'claro' || theme.id === 'escuro';
+          {cardThemes.map((theme) => {
+            const selected = theme.id === cardThemeId;
             const samples = [theme.palette.bg, theme.palette.brand, theme.palette.ink];
             return (
               <Pressable
@@ -230,7 +246,7 @@ function Customization() {
                 accessibilityRole="radio"
                 accessibilityState={{ selected }}
                 accessibilityLabel={`Tema ${theme.name}`}
-                onPress={() => setTheme(theme.id)}
+                onPress={() => setCardTheme(theme.id)}
                 style={({ pressed }) => ({
                   flexDirection: 'row',
                   alignItems: 'center',
@@ -262,7 +278,7 @@ function Customization() {
                     {theme.name}
                   </Text>
                   <Text style={{ fontSize: 12, color: palette.muted, marginTop: 1 }}>
-                    {isBase ? 'Base claro/escuro' : 'Arte do card'}
+                    Arte do card
                   </Text>
                   <View style={{ flexDirection: 'row', gap: 4, marginTop: 6 }}>
                     {samples.map((color, index) => (

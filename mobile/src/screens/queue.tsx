@@ -922,14 +922,16 @@ export function QueueScreen() {
           <>
             <ScreenHero
               art="queue"
-              artWidth={200}
-              artHeight={175}
-              artRight={-34}
-              titleWidth="58%"
+              artWidth={260}
+              artHeight={240}
+              artRight={-40}
+              artBottom={60}
+              artOnTop
+              titleWidth="70%"
               title={'BUSCAR\nJOGO'}
-              titleSize={60}
+              titleSize={82}
+              titleLines={2}
               kicker="Fila de jogo · sem trava de nível"
-              subtitle="Escolha os formatos e a preferência de quadra. O matching usa seu perfil e sua região."
             />
 
             <View style={{ gap: 10 }}>

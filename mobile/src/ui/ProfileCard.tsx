@@ -53,8 +53,8 @@ export function ProfileCard({
   /** Toque no emblema/avatar; a imagem compartilhável não recebe ação. */
   onPressAvatar?: () => void;
 }) {
-  const { themeId: viewerThemeId } = useTheme();
-  const theme = themeById(themeId ?? viewerThemeId);
+  const { cardThemeId } = useTheme();
+  const theme = themeById(themeId ?? cardThemeId);
   const palette = theme.palette;
   const window = useWindowDimensions();
   const compact = window.width < 360;
