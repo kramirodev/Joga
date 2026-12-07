@@ -70,6 +70,8 @@ import type {
   ReceivableListResponse,
   Role,
   SportCatalogResponse,
+  UserNotification,
+  UserNotificationListResponse,
   Venue,
   VenueAvailability,
   VenueAvailabilityListResponse,
@@ -1205,6 +1207,31 @@ export const api = {
 
   markAllModerationNotificationsRead(): Promise<MarkAllReadResponse> {
     return request<MarkAllReadResponse>("/moderation/notifications/read-all", { method: "POST" });
+  },
+
+  listNotifications(
+    params: { unreadOnly?: boolean; limit?: number; offset?: number } = {},
+  ): Promise<UserNotificationListResponse> {
+    const query = new URLSearchParams();
+    if (params.unreadOnly) query.set("unread_only", "true");
+    query.set("limit", String(params.limit ?? 30));
+    query.set("offset", String(params.offset ?? 0));
+    return request<UserNotificationListResponse>(`/me/notifications?${query.toString()}`);
+  },
+
+  getNotificationsUnreadCount(): Promise<{ unread_count: number }> {
+    return request<{ unread_count: number }>("/me/notifications/unread-count");
+  },
+
+  markNotificationRead(notificationId: string): Promise<UserNotification> {
+    return request<UserNotification>(
+      `/me/notifications/${encodeURIComponent(notificationId)}/read`,
+      { method: "POST" },
+    );
+  },
+
+  markAllNotificationsRead(): Promise<MarkAllReadResponse> {
+    return request<MarkAllReadResponse>("/me/notifications/read-all", { method: "POST" });
   },
 
   listAdminUsers(

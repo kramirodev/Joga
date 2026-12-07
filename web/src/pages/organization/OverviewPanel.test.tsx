@@ -1,0 +1,263 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import type { Booking, Organization, Venue } from "../../types";
+import { OverviewPanel } from "./OverviewPanel";
+
+const organization: Organization = {
+  id: "org-1",
+  name: "Arena Tijuca",
+  status: "active",
+  role: "OWNER",
+  cnpj: "11222333000181",
+  cnpj_status: "ATIVA",
+  verification_status: "verified",
+  cnpj_verified_at: "2026-11-01T12:00:00Z",
+  cnpj_next_check_at: "2026-11-08T12:00:00Z",
+  payout_ready: true,
+  payout_status: "active",
+  pix_key_type: "cnpj",
+  pix_key_masked: "****0001",
+  created_at: "2026-11-01T12:00:00Z",
+  updated_at: "2026-11-01T12:00:00Z",
+};
+
+const venue: Venue = {
+  id: "venue-1",
+  organization_id: "org-1",
+  venue_id: null,
+  name: "Quadra Central",
+  city: "Rio de Janeiro",
+  state: "RJ",
+  address_line: null,
+  latitude: null,
+  longitude: null,
+  postal_code: null,
+  geocoding_source: null,
+  geocoding_precision: null,
+  geocoded_at: null,
+  timezone: "America/Sao_Paulo",
+  status: "active",
+  created_at: "2026-11-01T12:00:00Z",
+  updated_at: "2026-11-01T12:00:00Z",
+};
+
+function booking(overrides: Partial<Booking>): Booking {
+  return {
+    id: "booking-1",
+    lobby_id: "lobby-1",
+    organization_id: "org-1",
+    organization_venue_id: "venue-1",
+    venue_space_id: "space-1",
+    organization_venue_name: "Quadra Central",
+    venue_space_name: "Quadra 1",
+    format_id: "format-1",
+    format_name: "Futebol 2x2",
+    band_code: "economica_dia",
+    band_label: "Econômica dia",
+    tickets_per_seat: 6,
+    status: "REQUESTED",
+    starts_at: "2026-12-15T18:00:00Z",
+    ends_at: "2026-12-15T19:00:00Z",
+    price_cents: 40000,
+    currency: "BRL",
+    seats: 4,
+    policy_version: "v1",
+    cancellation_policy: "full_refund_until_confirmed",
+    response_due_at: null,
+    payment_due_at: null,
+    hold_expires_at: null,
+    accepted_at: null,
+    confirmed_at: null,
+    cancelled_at: null,
+    expired_at: null,
+    completed_at: null,
+    presence_closed_at: null,
+    players_per_team: null,
+    formation_note: null,
+    cancellation_reason: null,
+    created_at: "2026-12-01T12:00:00Z",
+    updated_at: "2026-12-01T12:00:00Z",
+    participants: [],
+    timers: [],
+    hold: null,
+    payments: [],
+    timezone: "America/Sao_Paulo",
+    ...overrides,
+  };
+}
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+function stubApi({
+  org = organization,
+  requestedTotal = 2,
+  confirmedTotal = 3,
+  commissionError = false,
+}: {
+  org?: Organization;
+  requestedTotal?: number;
+  confirmedTotal?: number;
+  commissionError?: boolean;
+} = {}) {
+  const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+    const url = new URL(String(input), "http://joga.local");
+    if (url.pathname === "/api/v1/organizations/org-1") return jsonResponse(org);
+    if (url.pathname.endsWith("/members")) return jsonResponse({ members: [] });
+    if (url.pathname.endsWith("/venues")) return jsonResponse({ venues: [venue] });
+    if (url.pathname.endsWith("/bookings")) {
+      const status = url.searchParams.get("status");
+      const total = status === "CONFIRMED" ? confirmedTotal : requestedTotal;
+      const bookings =
+        total === 0
+          ? []
+          : status === "CONFIRMED"
+            ? [booking({ id: "booking-2", status: "CONFIRMED" })]
+            : [booking({ id: "booking-1", status: "REQUESTED" })];
+      return jsonResponse({
+        bookings,
+        total,
+        limit: 50,
+        offset: 0,
+      });
+    }
+    if (url.pathname.endsWith("/financial/commission")) {
+      if (commissionError) return jsonResponse({ detail: { code: "boom" } }, 500);
+      return jsonResponse({
+        rows: [],
+        totals: {
+          bookings: 1,
+          venue_price_cents: 40000,
+          joga_fee_cents: 8000,
+          total_cents: 48000,
+        },
+        limit: 1,
+        offset: 0,
+      });
+    }
+    if (url.pathname.endsWith("/financial/summary")) {
+      return jsonResponse({
+        charged_cents: 48000,
+        paid_cents: 48000,
+        refunded_cents: 0,
+        pending_cents: 0,
+        released_cents: 12000,
+        pending_release_cents: 40000,
+        reversed_cents: 0,
+        failed_cents: 0,
+        disputed_cents: 5000,
+        venue_price_cents: 40000,
+        joga_fee_cents: 8000,
+        payments: 1,
+        refunds: 0,
+      });
+    }
+    return jsonResponse({ detail: { code: "not_found" } }, 404);
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
+function renderOverview(props: Partial<Parameters<typeof OverviewPanel>[0]> = {}) {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const onOpenTab = vi.fn();
+  const onVerify = vi.fn();
+  render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter>
+        <OverviewPanel
+          organization={props.organization ?? organization}
+          canVerify={props.canVerify ?? true}
+          onVerify={props.onVerify ?? onVerify}
+          onOpenTab={props.onOpenTab ?? onOpenTab}
+        />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  return { onOpenTab, onVerify };
+}
+
+describe("OverviewPanel — visão geral da organização", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("mostra os quatro KPIs com dados do servidor", async () => {
+    stubApi();
+    renderOverview();
+
+    const requested = await screen.findByRole("button", { name: /Solicitações para responder/ });
+    expect(await within(requested).findByText("2")).toBeInTheDocument();
+    const confirmed = screen.getByRole("button", { name: /Reservas confirmadas/ });
+    expect(await within(confirmed).findByText("3")).toBeInTheDocument();
+    const revenue = screen.getByRole("button", { name: /Sua receita no mês/ });
+    expect(await within(revenue).findByText("R$ 400,00")).toBeInTheDocument();
+    const pending = screen.getByRole("button", { name: /Repasses pendentes/ });
+    expect(await within(pending).findByText("R$ 400,00")).toBeInTheDocument();
+  });
+
+  it("mostra a linha de atenção com a contagem e abre Reservas", async () => {
+    stubApi();
+    const { onOpenTab } = renderOverview();
+    const user = userEvent.setup();
+
+    expect(await screen.findByText("2 solicitações aguardando resposta")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Responder" }));
+    expect(onOpenTab).toHaveBeenCalledWith("bookings");
+  });
+
+  it("abre a aba de reservas ao acionar o KPI de solicitações", async () => {
+    stubApi();
+    const { onOpenTab } = renderOverview();
+    const user = userEvent.setup();
+
+    const requested = await screen.findByRole("button", { name: /Solicitações para responder/ });
+    await user.click(requested);
+    expect(onOpenTab).toHaveBeenCalledWith("bookings");
+  });
+
+  it("mostra traço no KPI quando a consulta falha sem derrubar a página", async () => {
+    stubApi({ commissionError: true });
+    renderOverview();
+
+    const revenue = await screen.findByRole("button", { name: /Sua receita no mês/ });
+    await waitFor(() => expect(within(revenue).getByText("—")).toBeInTheDocument());
+    expect(screen.getByRole("heading", { name: "Próximas reservas" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Estabelecimentos" })).toBeInTheDocument();
+  });
+
+  it("lista pendências de repasse e CNPJ e permite iniciar a verificação", async () => {
+    const pendingOrg: Organization = {
+      ...organization,
+      payout_ready: false,
+      verification_status: "pending",
+      cnpj: null,
+      cnpj_status: null,
+    };
+    stubApi({ org: pendingOrg });
+    const { onVerify } = renderOverview({ organization: pendingOrg });
+    const user = userEvent.setup();
+
+    expect(await screen.findByText("Destino de repasse não configurado")).toBeInTheDocument();
+    expect(screen.getByText("CNPJ ainda não verificado")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Verificar CNPJ" }));
+    expect(onVerify).toHaveBeenCalled();
+  });
+
+  it("mostra 'Tudo em dia' quando não há pendências", async () => {
+    stubApi({ requestedTotal: 0 });
+    renderOverview();
+
+    expect(await screen.findByText(/Tudo em dia/)).toBeInTheDocument();
+  });
+});

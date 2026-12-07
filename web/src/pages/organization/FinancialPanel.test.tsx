@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -248,19 +248,20 @@ function renderPanel(org: Organization = organization) {
 }
 
 describe("FinancialPanel — ledger em reais", () => {
-  it("separa a comissão do JOGA do valor do fornecedor", async () => {
+  it("mostra o valor da quadra e não expõe a comissão do JOGA", async () => {
     stubApi();
     renderPanel();
 
-    expect((await screen.findAllByText("Comissão do JOGA")).length).toBeGreaterThan(0);
-    expect(await screen.findByText("Cobrança total")).toBeInTheDocument();
-    expect(screen.getAllByText(money(8000)).length).toBeGreaterThan(0);
-    expect(screen.getAllByText("Valor do fornecedor").length).toBeGreaterThan(0);
+    expect(await screen.findByText("Sua receita no mês")).toBeInTheDocument();
+    expect(screen.getAllByText("Valor do espaço").length).toBeGreaterThan(0);
     expect(screen.getAllByText(money(40000)).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/não é receita do JOGA/i).length).toBeGreaterThan(0);
+    expect(screen.queryByText("Comissão do JOGA")).not.toBeInTheDocument();
+    expect(screen.queryByText("Cobrança total")).not.toBeInTheDocument();
+    expect(screen.queryByText(money(8000))).not.toBeInTheDocument();
+    expect(screen.queryByText(/não é receita do JOGA/i)).not.toBeInTheDocument();
   });
 
-  it("mostra composição, comprovante simulado e prazo de contestação no repasse", async () => {
+  it("mostra comprovante simulado e prazo de contestação no repasse", async () => {
     stubApi();
     renderPanel();
 
@@ -268,7 +269,7 @@ describe("FinancialPanel — ledger em reais", () => {
       await screen.findByText("simulated:release-2 (comprovante simulado)"),
     ).toBeInTheDocument();
     expect(screen.getAllByText(/Contestação até/).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/Espaço/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Espaço/)).not.toBeInTheDocument();
   });
 
   it("envia o filtro de status dos repasses ao servidor", async () => {
@@ -296,33 +297,24 @@ describe("FinancialPanel — ledger em reais", () => {
     expect(screen.queryByText("payment-1")).not.toBeInTheDocument();
   });
 
-  it("filtra a comissão por período com from/to ISO", async () => {
+  it("consulta a receita do mês com from/to ISO sem expor a taxa", async () => {
     const fetchMock = stubApi();
     renderPanel();
 
-    await screen.findByText("Comissão do JOGA");
-    fireEvent.change(screen.getByLabelText("De"), { target: { value: "2026-11-01" } });
-    fireEvent.change(screen.getByLabelText("Até"), { target: { value: "2026-11-30" } });
+    await screen.findByText("Sua receita no mês");
     const call = await waitFor(() => {
-      const found = fetchMock.mock.calls.find(([url]) => {
-        const candidate = new URL(String(url), "http://localhost");
-        return (
-          candidate.pathname.includes("/financial/commission") &&
-          candidate.searchParams.has("from") &&
-          candidate.searchParams.has("to")
-        );
-      });
+      const found = fetchMock.mock.calls.find(([url]) =>
+        new URL(String(url), "http://localhost").pathname.includes("/financial/commission"),
+      );
       expect(found).toBeDefined();
       return found as unknown as [RequestInfo | URL, RequestInit | undefined];
     });
     const params = new URL(String(call[0]), "http://localhost").searchParams;
-    const from = params.get("from");
-    const to = params.get("to");
-    expect(from?.startsWith("2026-11-01T")).toBe(true);
-    expect(to).not.toBeNull();
-    const toDate = new Date(to ?? "");
-    expect([toDate.getFullYear(), toDate.getMonth() + 1, toDate.getDate()]).toEqual([2026, 11, 30]);
-    expect(toDate.getTime()).toBeGreaterThan(new Date(from ?? "").getTime());
+    expect(params.get("from")).not.toBeNull();
+    expect(params.get("to")).not.toBeNull();
+    expect(params.get("limit")).toBe("1");
+    expect(screen.queryByText("Comissão do JOGA")).not.toBeInTheDocument();
+    expect(screen.queryByText(money(8000))).not.toBeInTheDocument();
   });
 
   it("mostra prazo e decisão auditável da contestação", async () => {
@@ -351,9 +343,11 @@ describe("FinancialPanel — ledger em reais", () => {
     await user.click(buttons[0]);
 
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText("Composição da reserva")).toBeInTheDocument();
+    expect(within(dialog).getByText("Valores da reserva")).toBeInTheDocument();
     expect(within(dialog).getAllByText(money(40000)).length).toBeGreaterThan(0);
-    expect(within(dialog).getAllByText(money(8000)).length).toBeGreaterThan(0);
+    expect(within(dialog).queryByText("Valor do JOGA")).not.toBeInTheDocument();
+    expect(within(dialog).queryByText("Percentual de referência")).not.toBeInTheDocument();
+    expect(within(dialog).queryByText(money(8000))).not.toBeInTheDocument();
     expect(within(dialog).getAllByText(money(48000)).length).toBeGreaterThan(0);
     expect(within(dialog).getByText("Intenção registrada — sem emissão")).toBeInTheDocument();
     expect(within(dialog).getByText("Sem comprovante enquanto pendente")).toBeInTheDocument();
@@ -375,7 +369,7 @@ describe("FinancialPanel — ledger em reais", () => {
   it("busca o financeiro de outra organização ao trocar o escopo", async () => {
     const fetchMock = stubApi();
     const { rerender, queryClient } = renderPanel();
-    await screen.findByText("Comissão do JOGA");
+    await screen.findByText("Sua receita no mês");
 
     const other = { ...organization, id: "org-2", name: "Arena Copacabana" };
     rerender(

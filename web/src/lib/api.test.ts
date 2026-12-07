@@ -329,6 +329,49 @@ describe("cliente HTTP do painel", () => {
     expect(result.marked).toBe(4);
   });
 
+  it("consome a central do usuário com filtro e paginação", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(
+        jsonResponse({ notifications: [], unread_count: 2, limit: 30, offset: 0 }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await api.listNotifications({ unreadOnly: true, limit: 30, offset: 0 });
+
+    const [url] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const parsed = new URL(url, "http://joga.local");
+    expect(parsed.pathname).toBe("/api/v1/me/notifications");
+    expect(parsed.searchParams.get("unread_only")).toBe("true");
+    expect(parsed.searchParams.get("limit")).toBe("30");
+    expect(parsed.searchParams.get("offset")).toBe("0");
+    expect(result.unread_count).toBe(2);
+  });
+
+  it("conta, marca uma e marca todas as notificações do usuário", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ unread_count: 2 }))
+      .mockResolvedValueOnce(jsonResponse({ id: "notification-1", read_at: "now" }))
+      .mockResolvedValueOnce(jsonResponse({ marked: 2, unread_count: 0 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    expect((await api.getNotificationsUnreadCount()).unread_count).toBe(2);
+    await api.markNotificationRead("notification-1");
+    expect((await api.markAllNotificationsRead()).marked).toBe(2);
+
+    const paths = fetchMock.mock.calls.map(
+      ([url]) => new URL(String(url), "http://joga.local").pathname,
+    );
+    expect(paths).toEqual([
+      "/api/v1/me/notifications/unread-count",
+      "/api/v1/me/notifications/notification-1/read",
+      "/api/v1/me/notifications/read-all",
+    ]);
+    expect((fetchMock.mock.calls[1][1] as RequestInit).method).toBe("POST");
+    expect((fetchMock.mock.calls[2][1] as RequestInit).method).toBe("POST");
+  });
+
   it("envia a proveniência do CEP ao cadastrar estabelecimento", async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       jsonResponse({

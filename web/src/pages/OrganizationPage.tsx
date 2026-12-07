@@ -2,19 +2,16 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { useState, type FormEvent } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 
-import { ErrorNotice, InfoNotice, SkeletonList } from "../components/Feedback";
+import { ErrorNotice, SkeletonList } from "../components/Feedback";
 import { TextField } from "../components/ui/Field";
-import { BuildingIcon } from "../components/ui/Icons";
 import { Modal } from "../components/ui/Modal";
-import { Breadcrumbs, PageHeader, SectionHeading } from "../components/ui/PageHeader";
+import { Breadcrumbs, PageHeader } from "../components/ui/PageHeader";
 import { Tabs } from "../components/ui/Tabs";
 import { tabId, tabPanelId } from "../components/ui/tab-ids";
 import { useToast } from "../components/ui/toast-context";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth-context";
 import {
-  cnpjStatusLabel,
-  formatDate,
   formatError,
   organizationStatusLabel,
   requestIdOf,
@@ -23,6 +20,7 @@ import {
 } from "../lib/format";
 import { queryKeys } from "../lib/query";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
+import { usePendingBookingRequests } from "../lib/usePendingBookingRequests";
 import {
   cnpjError,
   cpfError,
@@ -38,10 +36,11 @@ import { AuditPanel } from "./organization/AuditPanel";
 import { BookingsPanel } from "./organization/BookingsPanel";
 import { FinancialPanel } from "./organization/FinancialPanel";
 import { MembersPanel } from "./organization/MembersPanel";
+import { OverviewPanel } from "./organization/OverviewPanel";
 import { VenuesPanel } from "./organization/VenuesPanel";
 
-type Tab = "members" | "venues" | "bookings" | "financial" | "audit";
-const TABS: Tab[] = ["members", "venues", "bookings", "financial", "audit"];
+type Tab = "overview" | "bookings" | "venues" | "members" | "financial" | "audit";
+const TABS: Tab[] = ["overview", "bookings", "venues", "members", "financial", "audit"];
 
 function canReadAudit(role: Organization["role"]): boolean {
   return role === "OWNER" || role === "ADMIN";
@@ -92,6 +91,8 @@ export function OrganizationPage() {
   const members = membersQuery.data ?? [];
   const venues = venuesQuery.data ?? [];
   const bookingsPage = bookingsQuery.data;
+  const pendingRequests = usePendingBookingRequests(organizationId);
+  const pendingCount = pendingRequests.isError ? 0 : (pendingRequests.data?.total ?? 0);
   const bookings = bookingsPage?.bookings ?? [];
   const bookingsTotal = bookingsPage?.total ?? 0;
   const bookingsLimit = bookingsPage?.limit ?? bookingParams.limit ?? 50;
@@ -102,7 +103,7 @@ export function OrganizationPage() {
   const activeTab: Tab =
     requestedTab && TABS.includes(requestedTab) && (requestedTab !== "audit" || showAudit)
       ? requestedTab
-      : "members";
+      : "overview";
 
   useDocumentTitle(organization?.name ?? "Organização");
 
@@ -239,11 +240,19 @@ export function OrganizationPage() {
 
   const canUpdateOrganization = organization.role !== "OPERATOR";
   const verified = organization.verification_status === "verified";
-  const hasBookingFilters = Boolean(bookingParams.status || bookingParams.from || bookingParams.to);
   const tabItems = [
-    { id: "members", label: "Membros", count: members.length },
+    { id: "overview", label: "Visão geral" },
+    {
+      id: "bookings",
+      label: "Reservas",
+      count: pendingCount > 0 ? pendingCount : undefined,
+      countLabel:
+        pendingCount === 1
+          ? "1 solicitação aguardando resposta"
+          : `${pendingCount} solicitações aguardando resposta`,
+    },
     { id: "venues", label: "Estabelecimentos", count: venues.length },
-    { id: "bookings", label: "Reservas", count: hasBookingFilters ? undefined : bookingsTotal },
+    { id: "members", label: "Membros", count: members.length },
     { id: "financial", label: "Financeiro" },
     ...(showAudit ? [{ id: "audit", label: "Auditoria" }] : []),
   ];
@@ -255,7 +264,7 @@ export function OrganizationPage() {
       <PageHeader
         eyebrow={roleLabel(organization.role)}
         title={organization.name}
-        description={
+        meta={
           <>
             <span
               className={
@@ -263,27 +272,49 @@ export function OrganizationPage() {
               }
             >
               {organizationStatusLabel(organization.status)}
-            </span>{" "}
-            Organização criada em {formatDate(organization.created_at)}.
+            </span>
+            <span
+              className={
+                verified
+                  ? "badge badge--success"
+                  : organization.verification_status === "invalid"
+                    ? "badge badge--danger"
+                    : "badge badge--warning"
+              }
+            >
+              {verificationStatusLabel(organization.verification_status)}
+            </span>
+            {organization.cnpj ? (
+              <span className="badge badge--muted tabular-nums">
+                {formatCnpj(organization.cnpj)}
+              </span>
+            ) : null}
           </>
         }
         actions={
-          canUpdateOrganization ? (
-            <button
-              type="button"
-              className={editingName ? "button button--ghost" : "button"}
-              onClick={() => {
-                if (editingName) {
-                  setEditingName(false);
-                  setNameError(null);
-                } else {
-                  beginRename();
-                }
-              }}
-            >
-              {editingName ? "Cancelar edição" : "Editar nome"}
-            </button>
-          ) : null
+          <>
+            {!verified && canUpdateOrganization ? (
+              <button type="button" className="button button--primary" onClick={openVerification}>
+                Verificar CNPJ
+              </button>
+            ) : null}
+            {canUpdateOrganization ? (
+              <button
+                type="button"
+                className={editingName ? "button button--ghost" : "button"}
+                onClick={() => {
+                  if (editingName) {
+                    setEditingName(false);
+                    setNameError(null);
+                  } else {
+                    beginRename();
+                  }
+                }}
+              >
+                {editingName ? "Cancelar edição" : "Editar nome"}
+              </button>
+            ) : null}
+          </>
         }
       />
 
@@ -317,73 +348,6 @@ export function OrganizationPage() {
         </div>
       ) : null}
 
-      <section className="card">
-        <SectionHeading
-          title="Cadastro empresarial"
-          description="O CNPJ é verificado na Receita Federal e reconferido periodicamente. Quadras só podem ser publicadas com o cadastro regular."
-          actions={
-            !verified && canUpdateOrganization ? (
-              <button type="button" className="button button--primary" onClick={openVerification}>
-                Verificar CNPJ
-              </button>
-            ) : null
-          }
-        />
-        <dl className="admin-meta">
-          <div>
-            <dt>CNPJ</dt>
-            <dd>{organization.cnpj ? formatCnpj(organization.cnpj) : "Não informado"}</dd>
-          </div>
-          <div>
-            <dt>Situação na Receita</dt>
-            <dd>{cnpjStatusLabel(organization.cnpj_status)}</dd>
-          </div>
-          <div>
-            <dt>Verificação</dt>
-            <dd>
-              <span
-                className={
-                  verified
-                    ? "badge badge--success"
-                    : organization.verification_status === "invalid"
-                      ? "badge badge--danger"
-                      : "badge badge--warning"
-                }
-              >
-                {verificationStatusLabel(organization.verification_status)}
-              </span>
-            </dd>
-          </div>
-          <div>
-            <dt>Verificado em</dt>
-            <dd>
-              {organization.cnpj_verified_at ? formatDate(organization.cnpj_verified_at) : "—"}
-            </dd>
-          </div>
-          <div>
-            <dt>Próxima conferência</dt>
-            <dd>
-              {organization.cnpj_next_check_at ? formatDate(organization.cnpj_next_check_at) : "—"}
-            </dd>
-          </div>
-        </dl>
-        {!verified && canUpdateOrganization ? (
-          <InfoNotice>
-            {organization.verification_status === "invalid"
-              ? "A verificação do CNPJ não está válida. As quadras desta organização ficam fora da descoberta até a regularização."
-              : "Esta organização ainda não teve o CNPJ verificado. Cadastrar quadras e publicar continuam bloqueados até a aprovação."}
-          </InfoNotice>
-        ) : null}
-      </section>
-
-      <div className="context-note">
-        <BuildingIcon size={17} />
-        <span>
-          Você está vendo apenas os dados desta organização. O acesso a outra organização exige um
-          vínculo próprio.
-        </span>
-      </div>
-
       <Tabs
         items={tabItems}
         active={activeTab}
@@ -399,6 +363,15 @@ export function OrganizationPage() {
         tabIndex={0}
         className="tab-panel"
       >
+        {activeTab === "overview" ? (
+          <OverviewPanel
+            organization={organization}
+            canVerify={!verified && canUpdateOrganization}
+            onVerify={openVerification}
+            onOpenTab={setTab}
+          />
+        ) : null}
+
         {activeTab === "members" ? (
           <MembersPanel
             organization={organization}

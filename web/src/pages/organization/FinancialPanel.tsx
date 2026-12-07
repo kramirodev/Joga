@@ -30,7 +30,7 @@ import {
   pixKeyError,
   type PixKeyType,
 } from "../../lib/validation";
-import type { CommissionResponse, Organization, Receivable } from "../../types";
+import type { Organization, Receivable } from "../../types";
 import { BookingFinancialDialog } from "./BookingFinancialDialog";
 
 const PIX_TYPE_LABELS: Record<PixKeyType, string> = {
@@ -65,16 +65,6 @@ const DISPUTE_STATUS: Array<{ value: string | null; label: string }> = [
   { value: "WITHDRAWN", label: "Retiradas" },
 ];
 
-function dayBoundary(value: string, endOfDay: boolean): string | null {
-  if (!value) return null;
-  const date = new Date(`${value}T${endOfDay ? "23:59:59.999" : "00:00:00"}`);
-  return Number.isNaN(date.getTime()) ? null : date.toISOString();
-}
-
-function feePercentLabel(basisPoints: number): string {
-  return `${(basisPoints / 100).toFixed(2).replace(".", ",")}%`;
-}
-
 function receiptLabel(reference: string): string {
   if (reference.startsWith("simulated:")) return `${reference} (comprovante simulado)`;
   if (reference.startsWith("bank:")) return `${reference} (comprovante bancário)`;
@@ -86,22 +76,12 @@ function deadlinePassed(value: string): boolean {
   return !Number.isNaN(date.getTime()) && date.getTime() <= Date.now();
 }
 
-function Composition({
-  venuePriceCents,
-  feeCents,
-  totalCents,
-}: {
-  venuePriceCents: number | null;
-  feeCents: number | null;
-  totalCents: number | null;
-}) {
-  if (venuePriceCents === null || feeCents === null || totalCents === null) return null;
-  return (
-    <p className="financial-composition">
-      Espaço <strong>{formatMoney(venuePriceCents)}</strong> + JOGA{" "}
-      <strong>{formatMoney(feeCents)}</strong> = <strong>{formatMoney(totalCents)}</strong>
-    </p>
-  );
+function monthBounds(): { from: string; to: string } {
+  const now = new Date();
+  return {
+    from: new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0).toISOString(),
+    to: new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999).toISOString(),
+  };
 }
 
 export function FinancialPanel({ organization }: { organization: Organization }) {
@@ -112,9 +92,6 @@ export function FinancialPanel({ organization }: { organization: Organization })
   const [statementOffset, setStatementOffset] = useState(0);
   const [disputeStatus, setDisputeStatus] = useState<string | null>(null);
   const [disputeOffset, setDisputeOffset] = useState(0);
-  const [commissionFrom, setCommissionFrom] = useState("");
-  const [commissionTo, setCommissionTo] = useState("");
-  const [commissionOffset, setCommissionOffset] = useState(0);
   const [detailBookingId, setDetailBookingId] = useState<string | null>(null);
 
   const [cnpjInput, setCnpjInput] = useState("");
@@ -131,12 +108,21 @@ export function FinancialPanel({ organization }: { organization: Organization })
   const [disputeActionError, setDisputeActionError] = useState<unknown>(null);
 
   const canManage = organization.role === "OWNER" || organization.role === "ADMIN";
-  const commissionFromIso = useMemo(() => dayBoundary(commissionFrom, false), [commissionFrom]);
-  const commissionToIso = useMemo(() => dayBoundary(commissionTo, true), [commissionTo]);
+  const { from: monthFrom, to: monthTo } = useMemo(() => monthBounds(), []);
 
   const summaryQuery = useQuery({
     queryKey: queryKeys.financialSummary(organization.id),
     queryFn: () => api.getOrganizationFinancialSummary(organization.id),
+  });
+  const commissionMonthQuery = useQuery({
+    queryKey: [...queryKeys.commission(organization.id, monthFrom, monthTo), 1],
+    queryFn: () =>
+      api.getFinancialCommission(organization.id, {
+        from: monthFrom,
+        to: monthTo,
+        limit: 1,
+        offset: 0,
+      }),
   });
   const receivablesQuery = useQuery({
     queryKey: [
@@ -158,20 +144,6 @@ export function FinancialPanel({ organization }: { organization: Organization })
     queryFn: () => api.getFinancialStatement(organization.id, PAGE_SIZE, statementOffset),
     placeholderData: keepPreviousData,
   });
-  const commissionQuery = useQuery<CommissionResponse>({
-    queryKey: [
-      ...queryKeys.commission(organization.id, commissionFromIso, commissionToIso),
-      commissionOffset,
-    ],
-    queryFn: () =>
-      api.getFinancialCommission(organization.id, {
-        from: commissionFromIso,
-        to: commissionToIso,
-        limit: PAGE_SIZE,
-        offset: commissionOffset,
-      }),
-    placeholderData: keepPreviousData,
-  });
   const disputesQuery = useQuery({
     queryKey: [...queryKeys.disputes(organization.id), disputeStatus, PAGE_SIZE, disputeOffset],
     queryFn: () =>
@@ -188,20 +160,14 @@ export function FinancialPanel({ organization }: { organization: Organization })
   const receivablesTotal = receivablesQuery.data?.total ?? 0;
   const statement = statementQuery.data?.entries ?? [];
   const statementTotal = statementQuery.data?.total ?? 0;
-  const commission = commissionQuery.data;
   const disputes = disputesQuery.data?.disputes ?? [];
   const disputesTotal = disputesQuery.data?.total ?? 0;
   const error =
-    summaryQuery.error ??
-    receivablesQuery.error ??
-    statementQuery.error ??
-    commissionQuery.error ??
-    disputesQuery.error;
+    summaryQuery.error ?? receivablesQuery.error ?? statementQuery.error ?? disputesQuery.error;
   const loading =
     summaryQuery.isPending ||
     receivablesQuery.isPending ||
     statementQuery.isPending ||
-    commissionQuery.isPending ||
     disputesQuery.isPending;
 
   const invalidateFinancial = async () => {
@@ -321,16 +287,12 @@ export function FinancialPanel({ organization }: { organization: Organization })
       <div className="card">
         <SectionHeading
           title="Financeiro"
-          description="Repasses ao fornecedor, comissão do JOGA e extrato das reservas."
+          description="Repasses ao fornecedor, destino do PIX e extrato das reservas."
         />
         <InfoNotice>
           <p>
-            O ledger controla a substância financeira em reais. O ticket é a unidade de exibição e
-            consumo (R$ 3,10); o valor jurídico é o valor do espaço mais a taxa.
-          </p>
-          <p>
-            O valor do espaço pertence ao fornecedor e nunca é receita do JOGA. A receita do JOGA é
-            a comissão de intermediação. Não há split nem transferência real nesta fase.
+            O valor do espaço é seu. A taxa de intermediação é cobrada pelo JOGA do jogador e não é
+            descontada do seu repasse. Não há transferência real nesta fase beta.
           </p>
           <p>
             O repasse fica elegível em <strong>início da reserva + 2 h</strong>. Uma contestação
@@ -346,7 +308,6 @@ export function FinancialPanel({ organization }: { organization: Organization })
               void summaryQuery.refetch();
               void receivablesQuery.refetch();
               void statementQuery.refetch();
-              void commissionQuery.refetch();
               void disputesQuery.refetch();
             }}
           />
@@ -495,30 +456,18 @@ export function FinancialPanel({ organization }: { organization: Organization })
           <>
             <div className="financial-summary">
               <div>
-                <span>Comissão do JOGA</span>
-                <strong>{formatMoney(summary.joga_fee_cents)}</strong>
-                <small>Receita de intermediação</small>
+                <span>Sua receita no mês</span>
+                <strong>
+                  {commissionMonthQuery.error
+                    ? "—"
+                    : commissionMonthQuery.isPending
+                      ? "…"
+                      : formatMoney(commissionMonthQuery.data?.totals.venue_price_cents ?? 0)}
+                </strong>
+                <small>Valor do espaço confirmado no mês</small>
               </div>
               <div>
-                <span>Valor do fornecedor</span>
-                <strong>{formatMoney(summary.venue_price_cents)}</strong>
-                <small>Não é receita do JOGA</small>
-              </div>
-              <div>
-                <span>Cobrança total</span>
-                <strong>{formatMoney(summary.charged_cents)}</strong>
-                <small>Espaço + JOGA; não é receita</small>
-              </div>
-              <div>
-                <span>Pago</span>
-                <strong>{formatMoney(summary.paid_cents)}</strong>
-              </div>
-              <div>
-                <span>Reembolsado</span>
-                <strong>{formatMoney(summary.refunded_cents)}</strong>
-              </div>
-              <div>
-                <span>Repasse pendente</span>
+                <span>A receber</span>
                 <strong>{formatMoney(summary.pending_release_cents)}</strong>
               </div>
               <div>
@@ -526,25 +475,21 @@ export function FinancialPanel({ organization }: { organization: Organization })
                 <strong>{formatMoney(summary.released_cents)}</strong>
               </div>
               <div>
-                <span>Revertido após reembolso</span>
-                <strong>{formatMoney(summary.reversed_cents)}</strong>
-              </div>
-              <div>
-                <span>Repasse com falha</span>
-                <strong>{formatMoney(summary.failed_cents)}</strong>
+                <span>Reembolsado</span>
+                <strong>{formatMoney(summary.refunded_cents)}</strong>
               </div>
               <div>
                 <span>Em contestação</span>
                 <strong>{formatMoney(summary.disputed_cents)}</strong>
               </div>
               <div>
-                <span>Pagamento pendente</span>
-                <strong>{formatMoney(summary.pending_cents)}</strong>
+                <span>Repasse com falha</span>
+                <strong>{formatMoney(summary.failed_cents)}</strong>
               </div>
             </div>
             <p className="hint">
-              Cobrança total é o valor cobrado do jogador, não a receita do JOGA. A comissão do JOGA
-              é o campo separado acima.
+              O total pago pelo jogador inclui a taxa de intermediação do JOGA e não é receita da
+              quadra. O repasse da quadra é sempre o valor do espaço.
             </p>
           </>
         ) : null}
@@ -610,14 +555,9 @@ export function FinancialPanel({ organization }: { organization: Organization })
                       elegível em {formatDate(item.eligible_at)}
                     </p>
                     <p className="hint">Contestação até {formatDate(item.dispute_deadline)}.</p>
-                    <Composition
-                      venuePriceCents={item.venue_price_cents}
-                      feeCents={item.fee_cents}
-                      totalCents={item.total_cents}
-                    />
                   </div>
                   <div className="booking-card__price">
-                    <span>Valor do fornecedor</span>
+                    <span>Valor do espaço</span>
                     <strong>{formatMoney(item.amount_cents)}</strong>
                   </div>
                 </div>
@@ -671,157 +611,6 @@ export function FinancialPanel({ organization }: { organization: Organization })
           onChange={setReceivableOffset}
           disabled={receivablesQuery.isFetching}
         />
-      </div>
-
-      <div className="card">
-        <SectionHeading
-          title="Comissão do JOGA"
-          description="Relatório por reserva confirmada. O valor do fornecedor e a comissão aparecem separados."
-        />
-        <div className="form-row form-row--three">
-          <TextField
-            id="commission-from"
-            label="De"
-            type="date"
-            value={commissionFrom}
-            onChange={(event) => {
-              setCommissionFrom(event.target.value);
-              setCommissionOffset(0);
-            }}
-          />
-          <TextField
-            id="commission-to"
-            label="Até"
-            type="date"
-            value={commissionTo}
-            onChange={(event) => {
-              setCommissionTo(event.target.value);
-              setCommissionOffset(0);
-            }}
-          />
-          <div className="field">
-            <span className="field__label" aria-hidden="true">
-              &nbsp;
-            </span>
-            <button
-              type="button"
-              className="button button--ghost"
-              onClick={() => {
-                setCommissionFrom("");
-                setCommissionTo("");
-                setCommissionOffset(0);
-              }}
-              disabled={!commissionFrom && !commissionTo}
-            >
-              Limpar período
-            </button>
-          </div>
-        </div>
-        {commissionQuery.isPending ? (
-          <SkeletonList rows={2} label="Carregando comissão..." />
-        ) : commissionQuery.error ? (
-          <ErrorNotice
-            message={formatError(commissionQuery.error)}
-            requestId={requestIdOf(commissionQuery.error)}
-            onRetry={() => void commissionQuery.refetch()}
-          />
-        ) : commission ? (
-          <>
-            <div className="financial-summary">
-              <div>
-                <span>Reservas confirmadas</span>
-                <strong>{commission.totals.bookings}</strong>
-              </div>
-              <div>
-                <span>Comissão do JOGA</span>
-                <strong>{formatMoney(commission.totals.joga_fee_cents)}</strong>
-                <small>Receita de intermediação</small>
-              </div>
-              <div>
-                <span>Valor do fornecedor</span>
-                <strong>{formatMoney(commission.totals.venue_price_cents)}</strong>
-                <small>Não é receita do JOGA</small>
-              </div>
-              <div>
-                <span>Total das reservas</span>
-                <strong>{formatMoney(commission.totals.total_cents)}</strong>
-              </div>
-            </div>
-            {commission.rows.length === 0 ? (
-              <EmptyState title="Nenhuma reserva no período">
-                Ajuste as datas para consultar a comissão confirmada.
-              </EmptyState>
-            ) : (
-              <ul className="booking-list">
-                {commission.rows.map((row) => (
-                  <li key={row.booking_id} className="booking-card booking-card--compact">
-                    <div className="booking-card__top">
-                      <div>
-                        <h3>{formatDate(row.starts_at)}</h3>
-                        <p className="muted">
-                          Confirmada em {formatDate(row.confirmed_at)}
-                          {row.release_status
-                            ? ` · repasse: ${releaseStatusLabel(row.release_status)}`
-                            : ""}
-                        </p>
-                        <Composition
-                          venuePriceCents={row.venue_price_cents}
-                          feeCents={row.fee_cents}
-                          totalCents={row.total_cents}
-                        />
-                        <p className="hint">
-                          Relação JOGA / espaço:{" "}
-                          {row.venue_price_cents > 0
-                            ? feePercentLabel(
-                                Math.round((row.fee_cents / row.venue_price_cents) * 10000),
-                              )
-                            : "—"}
-                        </p>
-                      </div>
-                      <div className="booking-card__price">
-                        <span>Comissão do JOGA</span>
-                        <strong>{formatMoney(row.fee_cents)}</strong>
-                      </div>
-                    </div>
-                    <div className="booking-card__actions">
-                      <button
-                        type="button"
-                        className="button button--small button--ghost"
-                        onClick={() => setDetailBookingId(row.booking_id)}
-                      >
-                        Ver detalhe financeiro
-                      </button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <div className="pagination">
-              <span className="pagination__info">
-                Página {Math.floor(commissionOffset / PAGE_SIZE) + 1}
-                {commission.rows.length < PAGE_SIZE ? " · fim do período" : ""}
-              </span>
-              <div className="pagination__actions">
-                <button
-                  type="button"
-                  className="button button--small button--ghost"
-                  onClick={() => setCommissionOffset(Math.max(0, commissionOffset - PAGE_SIZE))}
-                  disabled={commissionOffset === 0 || commissionQuery.isFetching}
-                >
-                  Anterior
-                </button>
-                <button
-                  type="button"
-                  className="button button--small button--ghost"
-                  onClick={() => setCommissionOffset(commissionOffset + PAGE_SIZE)}
-                  disabled={commission.rows.length < PAGE_SIZE || commissionQuery.isFetching}
-                >
-                  Próxima
-                </button>
-              </div>
-            </div>
-          </>
-        ) : null}
       </div>
 
       <div className="card">
@@ -959,11 +748,6 @@ export function FinancialPanel({ organization }: { organization: Organization })
                         Repasse <span className="mono">#{shortId(entry.release_id)}</span>
                       </p>
                     ) : null}
-                    <Composition
-                      venuePriceCents={entry.venue_price_cents}
-                      feeCents={entry.fee_cents}
-                      totalCents={entry.total_cents}
-                    />
                   </div>
                   <div className="booking-card__price">
                     <strong>{formatMoney(entry.amount_cents)}</strong>
