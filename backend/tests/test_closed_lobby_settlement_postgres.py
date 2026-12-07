@@ -28,7 +28,7 @@ from app.modules.closed_lobbies.models import (
 from app.modules.closed_lobbies.service import ClosedLobbyService
 from app.modules.identity.models import User
 from app.modules.organizations.models import Organization, OrganizationVenue
-from app.modules.tickets.models import TicketLedgerEntry, TicketLot
+from app.modules.tickets.models import TicketHold, TicketLedgerEntry, TicketLot
 from app.modules.venues.models import VenueAvailability, VenueSpace
 from tests.helpers_results import make_format
 
@@ -191,17 +191,26 @@ def test_concurrent_settle_consumes_only_once(
                 ),
             ]
         )
-        session.add(
-            TicketLot(
-                user_id=first.id,
-                source="free_level",
-                original_amount=10,
-                remaining=10,
-            )
+        session.add_all(
+            [
+                TicketLot(
+                    user_id=first.id,
+                    source="free_level",
+                    original_amount=10,
+                    remaining=10,
+                ),
+                TicketLot(
+                    user_id=second.id,
+                    source="free_level",
+                    original_amount=10,
+                    remaining=10,
+                ),
+            ]
         )
         session.commit()
         lobby_id = lobby.id
         user_id = first.id
+        other_id = second.id
 
     barrier = threading.Barrier(2)
 
@@ -231,13 +240,42 @@ def test_concurrent_settle_consumes_only_once(
         ).one()
         assert row.status == "PAID"
         assert row.paid_tickets == 5
+        # Pagamento parcial só reserva: nenhum consumo no ledger.
         assert (
             session.scalar(
                 select(func.count())
                 .select_from(TicketLedgerEntry)
                 .where(TicketLedgerEntry.source == "consumption")
             )
-            == 1
+            == 0
         )
+        holds = session.scalars(
+            select(TicketHold).where(
+                TicketHold.user_id == user_id,
+                TicketHold.status == "HELD",
+            )
+        ).all()
+        assert sum(hold.amount for hold in holds) == 5
         lot = session.scalars(select(TicketLot).where(TicketLot.user_id == user_id)).one()
         assert lot.remaining == 5
+
+    # A última parte fecha o lobby e transforma os holds em consumo único.
+    with session_factory() as session:
+        ClosedLobbyService(session).settle(lobby_id, other_id)
+        session.commit()
+
+    with session_factory() as session:
+        assert (
+            session.scalar(
+                select(func.count())
+                .select_from(TicketLedgerEntry)
+                .where(TicketLedgerEntry.source == "consumption")
+            )
+            == 2
+        )
+        statuses = set(
+            session.scalars(
+                select(TicketHold.status).where(TicketHold.user_id.in_({user_id, other_id}))
+            ).all()
+        )
+        assert statuses == {"CONSUMED"}

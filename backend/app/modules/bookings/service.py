@@ -67,6 +67,7 @@ from app.modules.tickets.service import (
     InsufficientTickets,
     consume,
     consume_paid_tickets,
+    hold_tickets,
     non_paid_tickets_available,
     paid_tickets_available,
     player_credit_cents,
@@ -849,20 +850,20 @@ class BookingService:
         ):
             raise BookingConflict("insufficient_credit")
         try:
-            consume(
+            hold_tickets(
                 self.session,
                 actor_user_id,
                 tickets,
-                # A referência é a reserva para que o cancelamento consiga
-                # devolver os tickets ao lote original (ADR 0039).
-                ref_type="booking",
-                ref_id=booking.id,
+                # O hold pertence ao settlement: no fechamento ele vira consumo
+                # da reserva e no cancelamento volta ao lote.
+                ref_type="closed_lobby_settlement",
+                ref_id=settlement_id,
             )
         except InsufficientTickets as exc:
             raise BookingConflict("insufficient_tickets") from exc
 
-        now = utcnow()
-        participant.tickets_consumed = tickets
+        # O ticket ainda não é consumido: fica reservado até 100% das partes
+        # estarem pagas. ``tickets_consumed`` só é preenchido no fechamento.
         participant.settled_with = "tickets"
         participant.payment_status = "PAID"
         participant.funding_source = funding_source
@@ -877,11 +878,35 @@ class BookingService:
             "participant.settled_with_tickets",
             booking.status,
             booking.status,
-            details={"settlement_id": str(settlement_id), "tickets": tickets},
+            details={
+                "settlement_id": str(settlement_id),
+                "tickets": tickets,
+                "ticket_hold": True,
+            },
         )
-        self._confirm_if_all_paid(booking, actor_user_id, now)
         self.session.flush()
         return self._bundle(booking)
+
+    def mark_closed_lobby_consumed(
+        self,
+        booking_id: uuid.UUID,
+        user_id: uuid.UUID,
+        *,
+        tickets: int,
+    ) -> None:
+        """Registra o consumo já efetivado do hold no fechamento do lobby."""
+
+        booking = self._lock_booking(booking_id)
+        participant = self._active_participant(booking.id, user_id)
+        if participant is None:
+            raise BookingNotFound
+        if participant.tickets_consumed == tickets:
+            return
+        if participant.tickets_consumed not in (0, tickets):
+            raise BookingConflict("tickets_already_consumed")
+        participant.tickets_consumed = tickets
+        participant.settled_with = "tickets"
+        self.session.flush()
 
     def waive_closed_lobby_share(
         self,

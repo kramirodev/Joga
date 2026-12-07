@@ -184,6 +184,55 @@ class TicketLot(Base):
     )
 
 
+class TicketHold(Base):
+    """Reserva temporária de tickets em um lote, antes do consumo definitivo.
+
+    O valor fica fora de ``remaining`` enquanto está ``HELD`` para impedir que o
+    jogador gaste o mesmo ticket em outra reserva. No fechamento do lobby o hold
+    vira ``TicketLotConsumption``; se o lobby for cancelado antes, o valor volta
+    ao lote sem gerar consumo nem reembolso.
+    """
+
+    __tablename__ = "ticket_holds"
+    __table_args__ = (
+        CheckConstraint("amount > 0", name="amount_positive"),
+        CheckConstraint(
+            "status IN ('HELD', 'CONSUMED', 'RELEASED')",
+            name="status_valid",
+        ),
+        CheckConstraint(
+            "status <> 'CONSUMED' OR consumed_at IS NOT NULL",
+            name="consumed_has_timestamp",
+        ),
+        CheckConstraint(
+            "status <> 'RELEASED' OR released_at IS NOT NULL",
+            name="released_has_timestamp",
+        ),
+        UniqueConstraint("lot_id", "ref_type", "ref_id", name="uq_ticket_holds_lot_ref"),
+        Index("ix_ticket_holds_user_ref", "user_id", "ref_type", "ref_id"),
+        Index("ix_ticket_holds_user_status", "user_id", "status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    lot_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("ticket_lots.id", ondelete="CASCADE"), nullable=False
+    )
+    amount: Mapped[int] = mapped_column(Integer, nullable=False)
+    ref_type: Mapped[str] = mapped_column(String(40), nullable=False)
+    ref_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(10), nullable=False, default="HELD", server_default=text("'HELD'")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, server_default=func.now()
+    )
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    released_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class TicketLotConsumption(Base):
     """Relação entre consumo de uma reserva e o lote de origem."""
 
