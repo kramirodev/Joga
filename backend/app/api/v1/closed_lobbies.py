@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 
 from app.api.v1.auth import get_current_session
 from app.infrastructure.database.dependency import get_session
-from app.modules.avatar.models import UserAvatar
+from app.modules.avatar.public import avatar_urls_for
 from app.modules.bookings.models import Booking
 from app.modules.bookings.service import CourtCandidate
 from app.modules.closed_lobbies.models import (
@@ -93,8 +93,6 @@ PaymentSplit = Literal["OWNER_100", "OWNER_50", "ALL"]
 Level = Literal["beginner", "intermediate", "advanced"]
 QueueJoinMode = Literal["CLOSED", "AUTO", "APPROVAL"]
 JoinRequestStatus = Literal["PENDING", "APPROVED", "DECLINED", "CANCELLED"]
-
-PUBLIC_AVATAR_URL = "/api/v1/users/{user_id}/avatar/content"
 
 
 class CreateClosedLobbyRequest(BaseModel):
@@ -356,22 +354,13 @@ def _people(session: Session, user_ids: set[UUID]) -> dict[UUID, PersonView]:
         .outerjoin(UserProfile, UserProfile.user_id == User.id)
         .where(User.id.in_(user_ids))
     ).all()
-    with_avatar = set(
-        session.scalars(
-            select(UserAvatar.user_id).where(
-                UserAvatar.user_id.in_(user_ids),
-                UserAvatar.storage_key.is_not(None),
-            )
-        ).all()
-    )
+    avatars = avatar_urls_for(session, user_ids)
     return {
         user_id: PersonView(
             user_id=user_id,
             display_name=display_name,
             tag=tag,
-            avatar_url=(
-                PUBLIC_AVATAR_URL.format(user_id=user_id) if user_id in with_avatar else None
-            ),
+            avatar_url=avatars.get(user_id),
         )
         for user_id, tag, display_name in rows
     }

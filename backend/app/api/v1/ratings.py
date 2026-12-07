@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.api.v1.auth import get_current_session
 from app.infrastructure.database.dependency import get_session
+from app.modules.avatar.public import avatar_urls_for
 from app.modules.identity.clock import utcnow
 from app.modules.identity.sessions import AuthenticatedSession
 from app.modules.profile.models import SportFormat
@@ -44,6 +45,7 @@ class RankingEntry(BaseModel):
     position: int
     user_id: UUID
     display_name: str | None
+    avatar_url: str | None
     division: str
     matches_played: int
 
@@ -133,11 +135,13 @@ def get_ranking(
         limit=limit,
         offset=offset,
     )
+    avatars = avatar_urls_for(session, [account.user_id for account, _, _ in rows])
     entries = [
         RankingEntry(
             position=offset + index + 1,
             user_id=account.user_id,
             display_name=display_name,
+            avatar_url=avatars.get(account.user_id),
             division=division_for(account.rating, matches),
             matches_played=matches,
         )

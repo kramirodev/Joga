@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.api.v1.auth import get_current_session
 from app.infrastructure.database.dependency import get_session
+from app.modules.avatar.public import avatar_url_for, avatar_urls_for
 from app.modules.clans.service import active_clan_for
 from app.modules.identity.models import User
 from app.modules.identity.sessions import AuthenticatedSession
@@ -40,6 +41,7 @@ class PlayerSearchResult(BaseModel):
     display_name: str | None
     tag: str
     relation: PlayerRelation
+    avatar_url: str | None
 
 
 class PlayerSearchResponse(BaseModel):
@@ -85,6 +87,7 @@ class PublicPlayerView(BaseModel):
     display_name: str | None
     tag: str
     relation: PlayerRelation
+    avatar_url: str | None
     clan: PublicClanView | None
     card: PublicCardView | None
 
@@ -150,6 +153,7 @@ def search_players(
             detail={"code": "rate_limited"},
             headers={"Retry-After": str(exc.retry_after_seconds)},
         ) from None
+    avatars = avatar_urls_for(session, [entry.user_id for entry in entries])
     return PlayerSearchResponse(
         results=[
             PlayerSearchResult(
@@ -157,6 +161,7 @@ def search_players(
                 display_name=entry.display_name,
                 tag=entry.tag,
                 relation=entry.relation,
+                avatar_url=avatars.get(entry.user_id),
             )
             for entry in entries
         ]
@@ -197,6 +202,7 @@ def read_player(
         display_name=row.display_name,
         tag=row.tag,
         relation=relation,
+        avatar_url=avatar_url_for(session, user_id),
         clan=(
             PublicClanView(id=clan.id, name=clan.name, tag=clan.tag) if clan is not None else None
         ),

@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.api.v1.auth import get_current_session
 from app.api.v1.visual_views import PublicVisualResponse, public_visual
 from app.infrastructure.database.dependency import get_session
+from app.modules.avatar.public import avatar_urls_for
 from app.modules.identity.sessions import AuthenticatedSession
 from app.modules.matches.models import Match, MatchParticipant
 from app.modules.matches.service import (
@@ -31,6 +32,7 @@ router = APIRouter(prefix="/matches", tags=["matches"])
 class MatchParticipantResponse(BaseModel):
     user_id: UUID
     display_name: str | None
+    avatar_url: str | None
     team: int
     level: str
     status: str
@@ -92,7 +94,8 @@ def _summary(
             select(MatchParticipant)
             .where(MatchParticipant.match_id == match.id)
             .order_by(MatchParticipant.team, MatchParticipant.is_substitute)
-        )
+        ).all()
+        avatars = avatar_urls_for(session, [row.user_id for row in rows])
         participants = []
         for row in rows:
             profile = session.get(UserProfile, row.user_id)
@@ -100,6 +103,7 @@ def _summary(
                 MatchParticipantResponse(
                     user_id=row.user_id,
                     display_name=profile.display_name if profile else None,
+                    avatar_url=avatars.get(row.user_id),
                     team=row.team,
                     level=row.level,
                     status=row.status,
