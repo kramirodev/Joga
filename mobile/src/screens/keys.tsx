@@ -31,16 +31,67 @@ function balanceOf(data: LobbyKeys | null): number | null {
   if (!data) {
     return null;
   }
-  const value = data.balance ?? data.keys ?? data.available;
-  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+  const value = data.balance ?? data.available;
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return value;
+  }
+  return Array.isArray(data.keys)
+    ? data.keys.filter((key) => key.status === 'available').length
+    : null;
+}
+
+function eventLedger(data: LobbyKeys | null): LobbyKeyLedgerEntry[] {
+  if (!data?.events?.length) {
+    return [];
+  }
+  return data.events.map((event) => {
+    const amount =
+      event.kind === 'granted' || event.kind === 'released'
+        ? 1
+        : event.kind === 'expired'
+          ? -1
+          : -1;
+    const labels: Record<string, string> = {
+      granted: 'Ganhou uma chave',
+      held: 'Reservou · Lobby',
+      consumed: 'Usou · Lobby',
+      released: 'Devolveu · Lobby cancelado',
+      expired: 'Expirou',
+    };
+    const reason = typeof event.metadata.reason === 'string' ? event.metadata.reason : '';
+    const level = event.metadata.level;
+    const detail =
+      event.kind === 'granted'
+        ? reason === 'pass' && level != null
+          ? `Ganhou · Passe nível ${level}`
+          : reason === 'referral'
+            ? 'Ganhou · Indicação'
+            : labels.granted
+        : (labels[event.kind] ?? 'Movimento de chave');
+    return {
+      id: event.id,
+      kind: event.kind,
+      label: detail,
+      occurred_at: event.created_at,
+      amount,
+    };
+  });
 }
 
 function ledgerOf(data: LobbyKeys | null): LobbyKeyLedgerEntry[] {
-  return data?.ledger ?? data?.history ?? data?.entries ?? [];
+  return eventLedger(data).concat(data?.ledger ?? data?.history ?? data?.entries ?? []);
 }
 
 function expiryOf(data: LobbyKeys | null): string | null {
-  return data?.expires_at ?? data?.valid_until ?? data?.season?.ends_at ?? null;
+  if (data?.expires_at) {
+    return data.expires_at;
+  }
+  const dates = (data?.keys ?? [])
+    .filter((key) => key.status !== 'consumed' && key.status !== 'expired')
+    .map((key) => key.expires_at)
+    .filter(Boolean)
+    .sort();
+  return dates[0] ?? null;
 }
 
 function entryDate(entry: LobbyKeyLedgerEntry): string | null {

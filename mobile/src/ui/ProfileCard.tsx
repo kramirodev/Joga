@@ -94,9 +94,9 @@ export function ProfileCard({
   const streakSize = Math.round(cardWidth * 0.092);
   const streakLabel = Math.max(6.5, cardWidth * 0.019);
   const footerSize = Math.max(6.5, cardWidth * 0.019);
-  const artText = palette.brandInk;
-  const artMuted = theme.dark ? 'rgba(255, 255, 255, 0.72)' : 'rgba(0, 0, 0, 0.6)';
-  const artDivider = theme.dark ? 'rgba(255, 255, 255, 0.22)' : 'rgba(0, 0, 0, 0.16)';
+  const artText = theme.dark ? palette.onInk : palette.ink;
+  const artMuted = theme.dark ? palette.softOnInk : palette.muted;
+  const artDivider = theme.dark ? palette.lineOnInk : palette.line;
   const artShadow = {
     textShadowColor: theme.dark ? 'rgba(0, 0, 0, 0.82)' : 'rgba(255, 255, 255, 0.92)',
     textShadowOffset: { width: 0, height: 1 },
@@ -345,11 +345,22 @@ export function ProfileCard({
         ) : null}
 
         <View
-          style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: pad * 0.5,
+          }}
         >
           {showElo ? (
             <View
-              style={{ flexDirection: 'row', alignItems: 'center', gap: pad * 0.4, flexShrink: 1 }}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: pad * 0.4,
+                flex: 1,
+                minWidth: 0,
+              }}
             >
               {eloDisplay.elo ? (
                 <Image
@@ -361,10 +372,11 @@ export function ProfileCard({
               ) : (
                 <Icon name="shield" size={eloIcon * 0.8} color={artMuted} />
               )}
-              <View style={{ flexShrink: 1 }}>
+              <View style={{ flex: 1, minWidth: 0 }}>
                 <Text
-                  numberOfLines={1}
+                  numberOfLines={2}
                   adjustsFontSizeToFit
+                  minimumFontScale={0.55}
                   style={[
                     artShadow,
                     {
@@ -400,7 +412,7 @@ export function ProfileCard({
               </View>
             </View>
           ) : (
-            <View />
+            <View style={{ flex: 1 }} />
           )}
 
           {streak != null || detailLine ? (
@@ -409,7 +421,8 @@ export function ProfileCard({
                 flexDirection: 'row',
                 alignItems: 'center',
                 gap: pad * 0.35,
-                flexShrink: 1,
+                flex: 1,
+                minWidth: 0,
                 borderLeftWidth: showElo ? 1 : 0,
                 borderLeftColor: artDivider,
                 paddingLeft: showElo ? pad * 0.45 : 0,
@@ -431,9 +444,12 @@ export function ProfileCard({
                   {streak}
                 </Text>
               ) : null}
-              <View style={{ flexShrink: 1 }}>
+              <View style={{ flex: 1, minWidth: 0 }}>
                 {streak != null ? (
                   <Text
+                    numberOfLines={2}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.6}
                     style={[
                       artShadow,
                       {
@@ -452,6 +468,8 @@ export function ProfileCard({
                 {detailLine ? (
                   <Text
                     numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.7}
                     style={[
                       artShadow,
                       {

@@ -1333,15 +1333,32 @@ function LobbyOpen() {
   );
 }
 
+function nextLobbySlot(): { date: string; time: string } {
+  const slot = new Date(Date.now() + 2 * 3_600_000);
+  slot.setMinutes(0, 0, 0);
+  const date = `${slot.getFullYear()}-${String(slot.getMonth() + 1).padStart(2, '0')}-${String(slot.getDate()).padStart(2, '0')}`;
+  const time = `${String(slot.getHours()).padStart(2, '0')}:${String(slot.getMinutes()).padStart(2, '0')}`;
+  return { date, time };
+}
+
 function LobbyCreate() {
   const nav = useNav();
   const { palette } = useTheme();
-  const { session, matches } = useApp();
-  const [visibility, setVisibility] = useState('Aberto');
+  const { session, matches, profile, catalog } = useApp();
+  const initialSlot = useMemo(() => nextLobbySlot(), []);
+  const [formatId, setFormatId] = useState('');
+  const [date, setDate] = useState(initialSlot.date);
+  const [time, setTime] = useState(initialSlot.time);
+  const [courtType, setCourtType] = useState<'PUBLIC' | 'PRIVATE'>('PUBLIC');
   const [entry, setEntry] = useState<'invited' | 'direct' | 'approval'>('invited');
+  const [busy, setBusy] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [createdId, setCreatedId] = useState<string | null>(null);
   const [keyBalance, setKeyBalance] = useState<number | null>(null);
   const [keysUnavailable, setKeysUnavailable] = useState(false);
   const [activeLobbyId, setActiveLobbyId] = useState<string | null>(null);
+  const formats = useMemo(() => catalog.flatMap((sport) => sport.formats), [catalog]);
+  const activeFormatId = formatId || formats[0]?.id || '';
   const nextMatch = matches.find(
     (match) => !['CANCELLED', 'EXPIRED', 'FINALIZED', 'VOIDED'].includes(match.state),
   );
@@ -1357,7 +1374,12 @@ function LobbyCreate() {
         if (!active) {
           return;
         }
-        const balance = value.balance ?? value.keys ?? value.available;
+        const balance =
+          value.balance ??
+          value.available ??
+          (Array.isArray(value.keys)
+            ? value.keys.filter((key) => key.status === 'available').length
+            : 0);
         setKeyBalance(typeof balance === 'number' && Number.isFinite(balance) ? balance : 0);
         const lobby = value.active_lobby;
         setActiveLobbyId(lobby?.lobby_id ?? lobby?.id ?? null);
@@ -1385,7 +1407,6 @@ function LobbyCreate() {
   }, [session]);
 
   const hasActiveLobby = !!activeLobbyId || !!nextMatch;
-  const keysKnown = keyBalance != null;
   const hasKeys = (keyBalance ?? 0) > 0;
   const requiresKey = entry !== 'invited';
   const keyLocked = keysUnavailable || !hasKeys;
@@ -1415,7 +1436,10 @@ function LobbyCreate() {
     },
   ];
 
-  const submit = () => {
+  const submit = async () => {
+    if (busy) {
+      return;
+    }
     if (hasActiveLobby) {
       nav.toast('Você já tem um lobby ativo nesta conta.');
       return;
@@ -1424,11 +1448,47 @@ function LobbyCreate() {
       nav.toast('Você não tem chaves. Use só convidados (grátis) ou ganhe uma chave no passe.');
       return;
     }
-    if (requiresKey && !keysKnown) {
-      nav.toast('Ainda não foi possível confirmar suas chaves. Tente de novo em instantes.');
+    if (!session || !activeFormatId) {
+      nav.toast('Escolha o formato do lobby.');
       return;
     }
-    nav.go('lobby-detail', { lobbyId: activeLobbyId ?? undefined });
+    const startsAt = new Date(`${date}T${time}:00`);
+    if (Number.isNaN(startsAt.getTime()) || startsAt.getTime() <= Date.now()) {
+      setFormError('Escolha uma data e um horário futuros.');
+      return;
+    }
+    const level = profile?.sports.find((sport) => sport.format_id === activeFormatId)?.level;
+    setBusy(true);
+    setFormError(null);
+    try {
+      const created = await api.closedLobbies.create(session.accessToken, {
+        format_id: activeFormatId,
+        court_type: courtType,
+        payment_split: 'OWNER_100',
+        ...(level === 'beginner' || level === 'intermediate' || level === 'advanced'
+          ? { level }
+          : {}),
+        scheduled_start_at: startsAt.toISOString(),
+        queue_join_mode: entry === 'direct' ? 'AUTO' : entry === 'approval' ? 'APPROVAL' : 'CLOSED',
+      });
+      setCreatedId(created.id);
+      nav.toast('Lobby criado.');
+    } catch (error) {
+      const code = error instanceof ApiError ? error.code : '';
+      if (code === 'lobby_key_required') {
+        setFormError(
+          'Sem chave disponível para este tipo de lobby. Use só convidados ou ganhe uma chave.',
+        );
+      } else if (code === 'invalid_start_time') {
+        setFormError('O horário escolhido não é válido. Escolha um horário futuro.');
+      } else if (code === 'network_unavailable' || code === 'request_timeout') {
+        setFormError('Sem conexão. Tente novamente.');
+      } else {
+        setFormError('Não foi possível criar o lobby. Tente novamente.');
+      }
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -1444,6 +1504,16 @@ function LobbyCreate() {
         <TextBtn onPress={() => nav.go('lobby-keys')}>Como ganhar chaves</TextBtn>
       </Row>
 
+      {createdId ? (
+        <Notice tone="lime" icon="check">
+          Lobby criado. Ele já aparece na sua conta com o modo escolhido.
+        </Notice>
+      ) : null}
+      {formError ? (
+        <Notice tone="orange" icon="alert">
+          {formError}
+        </Notice>
+      ) : null}
       {hasActiveLobby ? (
         <Notice tone="orange" icon="lock">
           Você já tem um lobby ativo. Encerre ou cancele o atual para criar outro.
@@ -1451,31 +1521,42 @@ function LobbyCreate() {
       ) : null}
 
       <Field label="Formato">
-        <Seg>
-          <SegBtn on>Futebol 5x5</SegBtn>
-          <SegBtn>Vôlei 6x6</SegBtn>
-        </Seg>
+        <ChipRow>
+          {formats.map((format) => (
+            <Chip
+              key={format.id}
+              on={activeFormatId === format.id}
+              onPress={() => setFormatId(format.id)}
+            >
+              {format.name}
+            </Chip>
+          ))}
+        </ChipRow>
       </Field>
       <View style={{ flexDirection: 'row', gap: 10 }}>
         <View style={{ flex: 1 }}>
           <Field label="Data">
-            <Input defaultValue="2026-11-17" maxLength={10} />
+            <Input value={date} onChangeText={setDate} maxLength={10} />
           </Field>
         </View>
         <View style={{ flex: 1 }}>
           <Field label="Horário">
-            <Input defaultValue="20:00" maxLength={5} />
+            <Input value={time} onChangeText={setTime} maxLength={5} />
           </Field>
         </View>
       </View>
-      <Field label="Local">
-        <Input defaultValue="Arena Sul · Centro" placeholder="Buscar quadra" maxLength={120} />
-      </Field>
-      <Field label="Visibilidade">
+      <Field label="Quadra">
         <Seg>
-          {['Aberto', 'Fechado'].map((item) => (
-            <SegBtn key={item} on={visibility === item} onPress={() => setVisibility(item)}>
-              {item}
+          {[
+            { id: 'PUBLIC' as const, label: 'Pública' },
+            { id: 'PRIVATE' as const, label: 'Privada' },
+          ].map((option) => (
+            <SegBtn
+              key={option.id}
+              on={courtType === option.id}
+              onPress={() => setCourtType(option.id)}
+            >
+              {option.label}
             </SegBtn>
           ))}
         </Seg>

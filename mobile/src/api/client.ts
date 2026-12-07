@@ -37,6 +37,8 @@ import type {
   ModerationAppeal,
   ModerationReport,
   LobbyKeys,
+  ClosedLobbyCreatePayload,
+  ClosedLobbySummary,
   HonorResult,
   MyClanRequest,
   MyRating,
@@ -775,6 +777,16 @@ export const api = {
   lobbyKeys: {
     get(token: string) {
       return call<LobbyKeys>('/me/lobby-keys', { token });
+    },
+  },
+
+  closedLobbies: {
+    create(token: string, payload: ClosedLobbyCreatePayload) {
+      return call<ClosedLobbySummary>('/closed-lobbies', {
+        method: 'POST',
+        body: payload,
+        token,
+      });
     },
   },
 

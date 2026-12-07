@@ -1128,25 +1128,59 @@ export type LobbyKeyLedgerEntry = {
   delta?: number;
 };
 
+export type LobbyKey = {
+  id: string;
+  source: string;
+  status: string;
+  season_id?: string | null;
+  lobby_id?: string | null;
+  granted_at: string;
+  consumed_at?: string | null;
+  expires_at: string;
+};
+
+export type LobbyKeyEvent = {
+  id: string;
+  key_id: string;
+  kind: 'granted' | 'held' | 'consumed' | 'released' | 'expired' | string;
+  lobby_id?: string | null;
+  created_at: string;
+  metadata: Record<string, unknown>;
+};
+
 /**
- * `GET /me/lobby-keys`: contrato defensivo porque o backend pode devolver
- * `balance`/`keys`/`available` e o extrato com nomes diferentes. O app nunca
- * inventa saldo: ausência vira estado honesto ("sem dados do servidor").
+ * `GET /me/lobby-keys` (backend #147): saldo + chaves + extrato append-only.
+ * Campos legados são aceitos apenas como leitura defensiva.
  */
 export type LobbyKeys = {
   balance?: number;
-  keys?: number;
+  keys?: LobbyKey[];
+  events?: LobbyKeyEvent[];
   available?: number;
-  expires_at?: string | null;
-  valid_until?: string | null;
-  season?: { ends_at?: string | null } | null;
   ledger?: LobbyKeyLedgerEntry[];
   history?: LobbyKeyLedgerEntry[];
   entries?: LobbyKeyLedgerEntry[];
+  expires_at?: string | null;
   active_lobby?: { id?: string; lobby_id?: string; name?: string } | null;
 };
 
 export type HonorResult = { honors?: number };
+
+export type ClosedLobbyCreatePayload = {
+  format_id: string;
+  court_type: 'PUBLIC' | 'PRIVATE';
+  payment_split?: 'OWNER_100' | 'OWNER_50' | 'ALL';
+  level?: 'beginner' | 'intermediate' | 'advanced';
+  scheduled_start_at: string;
+  duration_minutes?: number;
+  queue_join_mode: 'CLOSED' | 'AUTO' | 'APPROVAL';
+};
+
+export type ClosedLobbySummary = {
+  id: string;
+  queue_join_mode?: string;
+  starts_at?: string;
+};
 
 export type Substitute = {
   id: string;

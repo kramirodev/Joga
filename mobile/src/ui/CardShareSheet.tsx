@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type ComponentRef, type RefObject } from 'react';
+import * as MediaLibrary from 'expo-media-library';
+import * as Sharing from 'expo-sharing';
 import { PixelRatio, Platform, View, useWindowDimensions } from 'react-native';
 import { captureRef } from 'react-native-view-shot';
 
@@ -95,7 +97,7 @@ export function CardShareSheet({
   useEffect(() => {
     visibleRef.current = visible;
   }, [visible]);
-  const previewWidth = Math.min(320, Math.max(180, width - 64));
+  const previewWidth = Math.min(240, Math.max(180, width - 96));
 
   const close = () => {
     setBusy(null);
@@ -156,7 +158,6 @@ export function CardShareSheet({
       return;
     }
     try {
-      const Sharing = await import('expo-sharing');
       if (!(await Sharing.isAvailableAsync())) {
         setStatus({ text: 'Compartilhar não está disponível neste aparelho.', error: true });
         setBusy(null);
@@ -189,7 +190,6 @@ export function CardShareSheet({
       return;
     }
     try {
-      const MediaLibrary = await import('expo-media-library');
       const permission = await MediaLibrary.requestPermissionsAsync(true, ['photo']);
       if (!permission.granted) {
         setStatus({ text: 'Permita salvar fotos para guardar o cartão.', error: true });
@@ -199,7 +199,22 @@ export function CardShareSheet({
       await MediaLibrary.Asset.create(uri);
       setStatus({ text: 'Cartão salvo na galeria.' });
     } catch {
-      setStatus({ text: 'Não foi possível salvar a imagem.', error: true });
+      // Expo Go pode não ter o módulo nativo novo de media library. O arquivo
+      // já foi gerado; cai no compartilhamento do sistema para o usuário salvar
+      // em Fotos/Arquivos sem falhar a ação.
+      try {
+        if (await Sharing.isAvailableAsync()) {
+          await Sharing.shareAsync(uri, {
+            mimeType: 'image/png',
+            dialogTitle: 'Salvar cartão 4:5',
+          });
+          setStatus({ text: 'Escolha onde salvar a imagem.' });
+        } else {
+          setStatus({ text: 'Não foi possível salvar a imagem.', error: true });
+        }
+      } catch {
+        setStatus({ text: 'Não foi possível salvar a imagem.', error: true });
+      }
     }
     setBusy(null);
   };
