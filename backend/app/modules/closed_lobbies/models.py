@@ -66,6 +66,11 @@ COURT_CHOOSERS = ("SYSTEM", "USERS")
 SETTLEMENT_PAYMENT_WINDOW_MINUTES = 30
 SETTLEMENT_STATUSES = ("PENDING", "PAID", "KICKED", "WAIVED")
 
+# ADR 0083: cota solidária. A oferta é percentual do custo total, em passos de
+# 5%, e o extra fica em hold até o settle. Nenhum ticket é transferido.
+SHARE_OFFER_STEP_PERCENT = 5
+SHARE_OFFER_STATUSES = ("ACTIVE", "WITHDRAWN", "VOIDED")
+
 
 class ClosedLobby(Base):
     """Lobby fechado criado e cancelado pelo dono, sem rating e sem fila."""
@@ -230,6 +235,76 @@ class ClosedLobbySettlement(Base):
         onupdate=utcnow,
         server_default=func.now(),
     )
+
+
+class ClosedLobbyShareOffer(Base):
+    """Oferta de cota solidária de um participante (ADR 0083).
+
+    O percentual solicitado é sempre sobre o custo total congelado da quadra e
+    em passos de 5%. O percentual/valor efetivo pode ser menor quando o cap das
+    cotas alheias é atingido. O ``hold_ref_id`` aponta para o lote de holds de
+    tickets da oferta; cada recálculo que muda o valor libera a referência
+    antiga e cria uma nova, mantendo o vínculo auditável.
+    """
+
+    __tablename__ = "closed_lobby_share_offers"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('ACTIVE', 'WITHDRAWN', 'VOIDED')",
+            name="status_valid",
+        ),
+        CheckConstraint(
+            "requested_percent > 0 AND requested_percent <= 100",
+            name="requested_percent_valid",
+        ),
+        CheckConstraint(
+            "requested_percent % 5 = 0",
+            name="requested_step_valid",
+        ),
+        CheckConstraint(
+            "effective_percent >= 0 AND effective_percent <= 100",
+            name="effective_percent_valid",
+        ),
+        CheckConstraint("effective_tickets >= 0", name="effective_non_negative"),
+        CheckConstraint("held_tickets >= 0", name="held_non_negative"),
+        CheckConstraint(
+            "status <> 'WITHDRAWN' OR withdrawn_at IS NOT NULL",
+            name="withdrawn_has_timestamp",
+        ),
+        CheckConstraint(
+            "status <> 'VOIDED' OR voided_at IS NOT NULL",
+            name="voided_has_timestamp",
+        ),
+        Index("ix_closed_lobby_share_offers_lobby_status", "lobby_id", "status"),
+        Index("ix_closed_lobby_share_offers_user", "user_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    lobby_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("closed_lobbies.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    requested_percent: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    effective_percent: Mapped[int] = mapped_column(
+        SmallInteger, nullable=False, default=0, server_default="0"
+    )
+    effective_tickets: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    held_tickets: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    hold_ref_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(10), nullable=False, default="ACTIVE", server_default="ACTIVE"
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, server_default=func.now()
+    )
+    withdrawn_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    voided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class ClosedLobbyParticipant(Base):
