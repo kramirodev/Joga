@@ -136,9 +136,10 @@ cap semanal são **PROPOSED** (§10).
 ### 2.5 Exibição
 
 **[D]** O Trust Factor continua **privado**; nenhuma tela mostra score, eventos
-ou histórico. A **contagem pública de honras recebidas** é **PROPOSED**: pode
-ser exibida de forma opcional no perfil, mas **não é decidida por esta ADR** e
-não entra na beta sem decisão explícita.
+ou histórico. A **contagem de honras recebidas não aparece no perfil**: as
+honras ficam apenas **armazenadas** para o Trust Factor e auditoria, sem
+contador público, sem selo e sem ranking. Não há exibição pública de honras
+nesta decisão.
 
 ---
 
@@ -180,7 +181,8 @@ dinheiro quebraria o significado do gesto.
 - O pós-partida ganha um gesto positivo único, com até duas escolhas.
 - O Trust Factor ganha um evento positivo, mas continua invisível.
 - Não há punição, ranking ou consequência negativa por não honrar.
-- A contagem pública fica fora da beta até decisão.
+- As honras ficam armazenadas para o Trust Factor e auditoria, sem contador
+  público, selo ou ranking.
 
 ### 4.2 Backend
 
@@ -239,8 +241,9 @@ contraste e seleção visíveis.
 
 ### 5.5 Sem exposição indevida
 
-**[D]** A tela não mostra Trust Factor, score ou histórico. A contagem pública
-de honras só aparece se a questão da §10 for aprovada.
+**[D]** A tela não mostra Trust Factor, score ou histórico. Também não mostra
+contagem, selo ou ranking de honras: esse dado fica interno, para o Trust
+Factor e auditoria.
 
 ---
 
@@ -265,7 +268,7 @@ de honras só aparece se a questão da §10 for aprovada.
 - `POST /matches/{id}/honors` — corpo com **0 a 2** `honoree_ids`; cria a
   submissão, valida elegibilidade, janela e limites e aplica o Trust Factor.
 - `GET /matches/{id}/honors` — devolve a **própria submissão** (enviada,
-  pulada, honrados e horário). Contagem pública só existirá se a §10 aprovar.
+  pulada, honrados e horário). Não há contagem pública nem leitura de terceiros.
 - Repetição idempotente devolve o estado; submissão diferente depois da
   primeira responde com erro estável (`honors_already_submitted`).
 - Erros previstos: partida não finalizada, fora da janela, autor ou honrado
@@ -309,12 +312,12 @@ expõe Trust Factor.
 | Risco | Mitigação |
 |---|---|
 | **Farm ou conluio de honras** | Unique por `(partida, quem honra, honrado)`, máximo de 2, janela de 48 h, só `FINALIZED` com presença confirmada e caps de partida/semana. Honra não é comprável nem transferível. |
-| **Vira concurso de popularidade ou retaliação** | Sem ranking global, sem consequência negativa e no máximo 2 escolhas; a contagem pública é **PROPOSED**, não parte da beta. |
+| **Vira concurso de popularidade ou retaliação** | Sem ranking global, sem consequência negativa e no máximo 2 escolhas; não há contador público, selo ou ranking de honras. |
 | **Pressão social para honrar** | “Pular” é uma saída válida, com zero, e não gera punição nem perda. |
 | **Inflação do Trust Factor** | Teto de +2 por partida, +6 em 7 dias e 100 absoluto; valores iniciais propostos e calibráveis com dados. |
 | **Disputa atrasa o `FINALIZED`** | A janela conta do fim da partida; se a finalização demorar, a janela pode fechar. Monitorar e tratar extensão como decisão futura, sem automatismo. |
 | **Envio offline ou duplicado** | Idempotência por requisição e submissão única; a tela não finge sucesso offline. |
-| **Exposição indevida** | Trust Factor sempre privado; contagem pública de honras só se a §10 aprovar. |
+| **Exposição indevida** | Trust Factor e honras sempre internos; nenhuma contagem, selo ou ranking público. |
 
 ---
 
@@ -341,9 +344,8 @@ expõe Trust Factor.
 
 | # | Questão | Estado |
 |---|---|---|
-| 1 | Publicar a contagem de honras recebidas no perfil ou manter apenas privada. | **PROPOSED** |
-| 2 | Confirmar a janela de 48 h como definitiva ou ajustar a duração. | **PROPOSED** |
-| 3 | Confirmar o cap semanal de +6 em 7 dias e a calibração de +1/+2. | **PROPOSED** |
+| 1 | Confirmar a janela de 48 h como definitiva ou ajustar a duração. | **PROPOSED** |
+| 2 | Confirmar o cap semanal de +6 em 7 dias e a calibração de +1/+2. | **PROPOSED** |
 
 ---
 
@@ -355,10 +357,10 @@ expõe Trust Factor.
 - evento `honor_received` no Trust Factor;
 - endpoints `POST`/`GET /matches/{id}/honors`;
 - tela pós-partida, seleção, contador, “Honrar” e “Pular”;
-- estados de enviado, pulado, offline e janela fechada;
-- contagem pública de honras.
+- estados de enviado, pulado, offline e janela fechada.
 
-O Trust Factor continua exatamente como na ADR 0041 até a implementação.
+O Trust Factor continua exatamente como na ADR 0041 até a implementação. Por
+decisão, **não há contador público, selo ou ranking de honras**.
 
 ---
 
@@ -377,5 +379,5 @@ O Trust Factor continua exatamente como na ADR 0041 até a implementação.
 | Muda MMR/ranking? | **Não.** |
 | Tem ranking de honra? | **Não.** |
 | É comprável? | **Não.** |
-| Mostra Trust Factor? | **Não.** Contagem pública de honras é **PROPOSED**. |
+| Mostra Trust Factor? | **Não.** Honras ficam internas, sem contador público, selo ou ranking. |
 | Está implementado? | **Não. PLANNED** para backend e app. |
