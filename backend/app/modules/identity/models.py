@@ -58,9 +58,9 @@ class User(Base):
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
-    # Identificador público curto: '#' + 8/10/12 hex maiúsculos derivados do
-    # UUID. É único e nunca substitui autorização (ADR de identidade do jogador).
-    tag: Mapped[str] = mapped_column(String(13), nullable=False, default=default_user_tag)
+    # Identificador público curto: '#' + 4 hex maiúsculos derivados do UUID.
+    # É único e nunca substitui autorização (ADR de identidade do jogador).
+    tag: Mapped[str] = mapped_column(String(5), nullable=False, default=default_user_tag)
     # Legado do pagador: sem unique, sem normalização e sem autoridade de
     # login. A credencial de e-mail vive em ``user_emails`` (ADR 0050).
     email: Mapped[str | None] = mapped_column(String(254), nullable=True)

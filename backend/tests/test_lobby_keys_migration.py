@@ -22,7 +22,7 @@ TEST_DATABASE_URL = os.environ.get("JOGA_TEST_DATABASE_URL")
 SCHEMA = "lobby_keys_migration_test"
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 PREVIOUS_REVISION = "d5e6f7a8b9c0"
-HEAD_REVISION = "e6f7a8b9c0d1"
+HEAD_REVISION = "a9b8c7d6e5f4"
 
 pytestmark = pytest.mark.skipif(
     not TEST_DATABASE_URL,
@@ -178,7 +178,7 @@ def test_lobby_keys_migration_is_additive_reversible_and_append_only(
     key_id = uuid.uuid4()
     event_id = uuid.uuid4()
     connection.execute(
-        text("INSERT INTO users (id, tag, status) VALUES (:id, '#ABCD1234', 'active')"),
+        text("INSERT INTO users (id, tag, status) VALUES (:id, '#ABCD', 'active')"),
         {"id": user_id},
     )
     connection.execute(

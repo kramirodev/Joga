@@ -116,16 +116,16 @@ def test_search_by_exact_tag_with_or_without_hash(
 ) -> None:
     api = api_client(client, db_session)
     token = make_token(db_session, make_user(db_session))
-    target = add_player(db_session, "TAG EXATA", tag="#9F55A2C1")
+    target = add_player(db_session, "TAG EXATA", tag="#9F55")
 
-    for query in ("9F55A2C1", "#9F55A2C1", "#9f55a2c1", "nome#9f55a2c1"):
+    for query in ("9F55", "#9F55", "#9f55", "nome#9f55"):
         response = search(api, token, query)
         assert response.status_code == 200, response.text
         body = response.json()["results"]
         assert [item["user_id"] for item in body] == [str(target)], query
-        assert body[0]["tag"] == "#9F55A2C1"
+        assert body[0]["tag"] == "#9F55"
 
-    missing = search(api, token, "#FFFFFFFF")
+    missing = search(api, token, "#FFFF")
     assert missing.status_code == 200
     assert missing.json()["results"] == []
 
@@ -252,7 +252,7 @@ def test_profile_update_canonicalizes_name_and_search_is_case_insensitive(
 
     api = api_client(client, db_session)
     actor_token = make_token(db_session, add_player(db_session, "BUSCADOR"))
-    target = add_player(db_session, "NOME ANTIGO", tag="#ABCD1234")
+    target = add_player(db_session, "NOME ANTIGO", tag="#ABCD")
     target_token = make_token(db_session, target)
 
     updated = api.put(
@@ -266,13 +266,13 @@ def test_profile_update_canonicalizes_name_and_search_is_case_insensitive(
     assert profile is not None
     assert profile.display_name == "NOVO JOGADOR"
 
-    for query in ("novo jogador", "NOVO", "abcd1234", "#abcd1234"):
+    for query in ("novo jogador", "NOVO", "abcd", "#abcd"):
         response = search(api, actor_token, query)
         assert response.status_code == 200, response.text
         results = response.json()["results"]
         assert [item["user_id"] for item in results] == [str(target)], query
         assert results[0]["display_name"] == "NOVO JOGADOR"
-        assert results[0]["tag"] == "#ABCD1234"
+        assert results[0]["tag"] == "#ABCD"
 
 
 def test_public_player_shape_tag_relation_and_clan(
@@ -285,7 +285,7 @@ def test_public_player_shape_tag_relation_and_clan(
     target = add_player(
         db_session,
         "PERFIL PUBLICO",
-        tag="#FEED1234",
+        tag="#FEED",
         email="pii@example.com",
     )
     low, high = ordered_pair(actor, target)
@@ -297,7 +297,7 @@ def test_public_player_shape_tag_relation_and_clan(
             status="ACCEPTED",
         )
     )
-    clan = Clan(name="Clã Público", tag="#PUB", created_by=target)
+    clan = Clan(name="Clã Público", tag="#A1B2", created_by=target)
     db_session.add(clan)
     db_session.flush()
     db_session.add(ClanMember(clan_id=clan.id, user_id=target, role="owner", status="active"))
@@ -309,9 +309,9 @@ def test_public_player_shape_tag_relation_and_clan(
     body = response.json()
     assert body["user_id"] == str(target)
     assert body["display_name"] == "PERFIL PUBLICO"
-    assert body["tag"] == "#FEED1234"
+    assert body["tag"] == "#FEED"
     assert body["relation"] == "friend"
-    assert body["clan"] == {"id": str(clan.id), "name": "Clã Público", "tag": "#PUB"}
+    assert body["clan"] == {"id": str(clan.id), "name": "Clã Público", "tag": "#A1B2"}
     assert body["card"]["visual"]["icon_key"] is not None
     assert body["card"]["badges"] == []
     assert set(body) == {

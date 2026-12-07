@@ -125,10 +125,10 @@ def test_tag_and_name_backfill_upgrade_downgrade_and_upgrade(
     connection.commit()
 
     assert _tags(connection) == {
-        first: "#AAAAAAAA",
-        second: "#AAAAAAAA20",
-        third: "#BBBBBBBB",
-        fourth: "#CCCCCCCC",
+        first: "#AAAA",
+        second: "#AAAB",
+        third: "#BBBB",
+        fourth: "#CCCC",
     }
     assert _names(connection) == {
         first: "JOÃO DA SILVA",
@@ -164,10 +164,10 @@ def test_tag_and_name_backfill_upgrade_downgrade_and_upgrade(
     command.upgrade(config, "head")
     connection.commit()
     assert _tags(connection) == {
-        first: "#AAAAAAAA",
-        second: "#AAAAAAAA20",
-        third: "#BBBBBBBB",
-        fourth: "#CCCCCCCC",
+        first: "#AAAA",
+        second: "#AAAB",
+        third: "#BBBB",
+        fourth: "#CCCC",
     }
     assert _names(connection)[second] == "ANA"
     command.check(config)

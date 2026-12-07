@@ -16,7 +16,7 @@ TEST_DATABASE_URL = os.environ.get("JOGA_TEST_DATABASE_URL")
 SCHEMA = "avatar_migration_test"
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 PREVIOUS_REVISION = "c8d9e0f1a2b3"
-HEAD_REVISION = "e6f7a8b9c0d1"
+HEAD_REVISION = "a9b8c7d6e5f4"
 
 pytestmark = pytest.mark.skipif(
     not TEST_DATABASE_URL,

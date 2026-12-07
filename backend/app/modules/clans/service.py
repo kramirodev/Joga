@@ -10,7 +10,6 @@ Decisões aprovadas:
 
 from __future__ import annotations
 
-import re
 import uuid
 from datetime import datetime, timedelta
 
@@ -32,6 +31,7 @@ from app.modules.clans.models import (
 from app.modules.identity.audit import record_audit
 from app.modules.identity.clock import ensure_utc, utcnow
 from app.modules.identity.models import User
+from app.modules.identity.tags import tag_candidates
 from app.modules.notifications.service import NotificationService
 from app.modules.profile.models import UserProfile
 from app.modules.social.service import SocialService
@@ -42,23 +42,18 @@ INVITE_TTL = timedelta(days=7)
 TROPHY_MIN_TENURE = timedelta(days=7)
 TROPHY_MEMBERS_COUNTED = 10
 TROPHY_POINTS = {"WIN": 50, "DRAW": 30, "LOSS": 20}
-CLAN_TAG_CORE_PATTERN = re.compile(r"[A-Z0-9]{2,7}")
 # ``pending`` mostra só o que espera decisão; ``history`` mostra o que já foi
 # aprovado, recusado ou cancelado, do mais recente para o mais antigo.
 REQUEST_FILTERS = ("pending", "history")
 
 
-def normalize_clan_tag(tag: str) -> str:
-    """Canonicaliza a tag como ``#MIOLO`` (miolo A-Z/0-9, 2 a 7 caracteres).
+def next_available_clan_tag(session: Session, clan_id: uuid.UUID) -> str:
+    """Primeira tag de 4 hex livre para o clã, derivada do seu UUID."""
 
-    Aceita ``6666``, ``#6666`` e espaços nas bordas. O cliente pode exibir só o
-    miolo, mas a API e o banco guardam sempre a forma canônica com ``#``.
-    """
-
-    core = tag.strip().lstrip("#").strip().upper()
-    if CLAN_TAG_CORE_PATTERN.fullmatch(core) is None:
-        raise ClanConflict("tag_invalid")
-    return f"#{core}"
+    for candidate in tag_candidates(clan_id):
+        if session.scalar(select(Clan.id).where(Clan.tag == candidate)) is None:
+            return candidate
+    raise ClanConflict("tag_unavailable")
 
 
 class ClanError(Exception):
@@ -232,7 +227,6 @@ def create_clan(
     user_id: uuid.UUID,
     *,
     name: str,
-    tag: str,
     description: str | None = None,
     now: datetime | None = None,
 ) -> Clan:
@@ -242,15 +236,14 @@ def create_clan(
     clean_name = name.strip()
     if not 3 <= len(clean_name) <= 40:
         raise ClanConflict("name_invalid")
-    clean_tag = normalize_clan_tag(tag)
     if session.scalars(select(Clan.id).where(Clan.name == clean_name)).first() is not None:
         raise ClanConflict("name_taken")
-    if session.scalars(select(Clan.id).where(Clan.tag == clean_tag)).first() is not None:
-        raise ClanConflict("tag_taken")
 
+    clan_id = uuid.uuid4()
     clan = Clan(
+        id=clan_id,
         name=clean_name,
-        tag=clean_tag,
+        tag=next_available_clan_tag(session, clan_id),
         description=description.strip() if description else None,
         created_by=user_id,
         join_policy="approval",

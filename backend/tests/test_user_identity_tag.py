@@ -26,16 +26,21 @@ def test_normalize_display_name_collapses_spaces_and_uppercases() -> None:
     assert len(normalize_display_name("ß" * 60) or "") == 60
 
 
-def test_tag_is_derived_from_uuid_and_extends_on_collision(db_session: Session) -> None:
+def test_tag_is_derived_from_uuid_and_scans_collision_at_same_size(
+    db_session: Session,
+) -> None:
     first = uuid.UUID("aaaaaaaa-1000-4000-8000-000000000001")
     second = uuid.UUID("aaaaaaaa-2000-4000-8000-000000000002")
+    third = uuid.UUID("aaaaaaaa-3000-4000-8000-000000000003")
 
-    assert tag_from_uuid(first) == "#AAAAAAAA"
-    assert tag_from_uuid(first, 10) == "#AAAAAAAA10"
+    assert tag_from_uuid(first) == "#AAAA"
     db_session.add(User(id=first, status="active", tag=tag_from_uuid(first)))
     db_session.flush()
 
-    assert next_available_tag(db_session, second) == "#AAAAAAAA20"
+    assert next_available_tag(db_session, second) == "#AAAB"
+    db_session.add(User(id=second, status="active", tag="#AAAB"))
+    db_session.flush()
+    assert next_available_tag(db_session, third) == "#AAAC"
 
 
 def test_registration_normalizes_name_and_profile_returns_tag(
@@ -55,7 +60,7 @@ def test_registration_normalizes_name_and_profile_returns_tag(
     profile = db_session.get(UserProfile, user_id)
     user = db_session.get(User, user_id)
     assert profile is not None and profile.display_name == "JOÃO DA SILVA"
-    assert user is not None and re.fullmatch(r"#[0-9A-F]{8,12}", user.tag)
+    assert user is not None and re.fullmatch(r"#[0-9A-F]{4}", user.tag)
 
     response = email_api.get(
         "/api/v1/me/profile",
@@ -83,4 +88,4 @@ def test_admin_creation_normalizes_name_and_assigns_tag(db_session: Session) -> 
     profile = db_session.get(UserProfile, created.id)
     assert profile is not None and profile.display_name == "ADMIN TESTE"
     user = db_session.get(User, created.id)
-    assert user is not None and re.fullmatch(r"#[0-9A-F]{8,12}", user.tag)
+    assert user is not None and re.fullmatch(r"#[0-9A-F]{4}", user.tag)
