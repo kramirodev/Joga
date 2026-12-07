@@ -21,7 +21,7 @@ from sqlalchemy.exc import DBAPIError
 TEST_DATABASE_URL = os.environ.get("JOGA_TEST_DATABASE_URL")
 SCHEMA = "lobby_keys_migration_test"
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
-PREVIOUS_REVISION = "b3c4d5e6f7a8"
+PREVIOUS_REVISION = "d5e6f7a8b9c0"
 HEAD_REVISION = "e6f7a8b9c0d1"
 
 pytestmark = pytest.mark.skipif(

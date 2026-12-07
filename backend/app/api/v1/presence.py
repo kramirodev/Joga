@@ -23,9 +23,15 @@ from app.modules.bookings.presence import (
 )
 from app.modules.bookings.service import BookingNotFound
 from app.modules.bookings.substitutions import ParticipantNotFound
+from app.modules.identity.clock import utcnow
+from app.modules.identity.models import User
 from app.modules.identity.sessions import AuthenticatedSession
 
 router = APIRouter(tags=["presence"])
+
+
+class OnlineHeartbeatResponse(BaseModel):
+    online: bool
 
 
 class PresenceConfirmRequest(BaseModel):
@@ -68,6 +74,21 @@ def _view(item: BookingParticipant) -> PresenceView:
         distance_m=item.presence_distance_m,
         accuracy_m=item.presence_accuracy_m,
     )
+
+
+@router.post("/me/presence/heartbeat", response_model=OnlineHeartbeatResponse)
+def heartbeat(
+    current: Annotated[AuthenticatedSession, Depends(get_current_session)],
+    session: Annotated[Session, Depends(get_session)],
+) -> OnlineHeartbeatResponse:
+    """Marca o jogador como visto agora; nunca devolve o instante exato."""
+
+    user = session.get(User, current.user_id)
+    if user is None:
+        raise _error("user_not_found", http_status.HTTP_404_NOT_FOUND)
+    user.last_seen_at = utcnow()
+    session.commit()
+    return OnlineHeartbeatResponse(online=True)
 
 
 @router.post(

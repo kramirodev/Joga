@@ -1,7 +1,7 @@
 """Chaves de Lobby: direito, reserva, consumo e trilha de passe
 
 Revision ID: e6f7a8b9c0d1
-Revises: b3c4d5e6f7a8
+Revises: d5e6f7a8b9c0
 Create Date: 2026-12-07 00:00:00.000000
 
 Aditiva e reversível. ``lobby_keys`` guarda o direito pessoal e
@@ -19,7 +19,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision: str = "e6f7a8b9c0d1"
-down_revision: str | Sequence[str] | None = "b3c4d5e6f7a8"
+down_revision: str | Sequence[str] | None = "d5e6f7a8b9c0"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
