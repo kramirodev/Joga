@@ -37,6 +37,9 @@ import type {
   FinancialDispute,
   FinancialDisputeListResponse,
   FinancialStatementListResponse,
+  FinanceEventFilters,
+  FinanceEventListResponse,
+  FinanceExportFile,
   GeocodingPrecision,
   MarkAllReadResponse,
   Member,
@@ -471,6 +474,15 @@ function observabilityQuery(filters: ObservabilityEventFilters): URLSearchParams
   if (filters.requestId) query.set("request_id", filters.requestId);
   if (filters.correlationId) query.set("correlation_id", filters.correlationId);
   if (filters.q) query.set("q", filters.q);
+  return query;
+}
+
+/** Query do extrato financeiro. O endpoint usa `event_type`, `from`, `to` e offset/limit. */
+function financeQuery(filters: FinanceEventFilters): URLSearchParams {
+  const query = new URLSearchParams();
+  if (filters.from) query.set("from", filters.from);
+  if (filters.to) query.set("to", filters.to);
+  if (filters.eventType) query.set("event_type", filters.eventType);
   return query;
 }
 
@@ -1603,6 +1615,34 @@ export const api = {
       filename: filename ?? `observabilidade.${params.format}`,
       rows: Number.isFinite(rawRows) ? rawRows : 0,
       truncated: response.headers.get("x-export-truncated") === "true",
+    };
+  },
+
+  listAdminFinanceEvents(filters: FinanceEventFilters = {}): Promise<FinanceEventListResponse> {
+    const query = financeQuery(filters);
+    query.set("limit", String(filters.limit ?? 50));
+    query.set("offset", String(filters.offset ?? 0));
+    return request<FinanceEventListResponse>(`/admin/finance/events?${query.toString()}`);
+  },
+
+  /**
+   * Baixa o CSV gerado pelo próprio endpoint (`?format=csv`), com os filtros
+   * aplicados. O backend limita a 200 linhas por resposta; usamos esse teto.
+   */
+  async exportAdminFinanceEvents(filters: FinanceEventFilters = {}): Promise<FinanceExportFile> {
+    const query = financeQuery(filters);
+    query.set("format", "csv");
+    query.set("limit", "200");
+    query.set("offset", "0");
+    const response = await requestRaw(`/admin/finance/events?${query.toString()}`);
+    if (!response.ok) {
+      throw await readApiError(response);
+    }
+    const disposition = response.headers.get("content-disposition") ?? "";
+    const filename = /filename="?([^";]+)"?/i.exec(disposition)?.[1];
+    return {
+      blob: await response.blob(),
+      filename: filename ?? "finance-events.csv",
     };
   },
 };

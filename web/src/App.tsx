@@ -38,6 +38,11 @@ const AdminVenueDetailPage = lazy(() =>
     default: module.AdminVenueDetailPage,
   })),
 );
+const AdminFinancePage = lazy(() =>
+  import("./pages/admin/AdminFinancePage").then((module) => ({
+    default: module.AdminFinancePage,
+  })),
+);
 const AdminObservabilityPage = lazy(() =>
   import("./pages/admin/AdminObservabilityPage").then((module) => ({
     default: module.AdminObservabilityPage,
@@ -131,6 +136,8 @@ export default function App() {
                     <Route path="/admin/sports" element={<AdminSportsPage />} />
                     <Route path="/admin/venues" element={<AdminVenuesPage />} />
                     <Route path="/admin/venues/:venueId" element={<AdminVenueDetailPage />} />
+                    {/* Extrato financeiro: leitura sob o guard de platform admin até existir `finance_read`. */}
+                    <Route path="/admin/finance" element={<AdminFinancePage />} />
                     <Route path="/admin/observability" element={<AdminObservabilityPage />} />
                     <Route
                       path="/admin/observability/events"
