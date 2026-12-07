@@ -9,7 +9,15 @@ import {
 } from "../lib/features";
 import { NotificationCenter } from "./NotificationCenter";
 import { PasswordDialog } from "./PasswordDialog";
-import { ClockIcon, LogoutIcon, MapPinIcon, ShieldIcon, SparkIcon, UsersIcon } from "./ui/Icons";
+import {
+  ClockIcon,
+  LogoutIcon,
+  MapPinIcon,
+  ShieldIcon,
+  SparkIcon,
+  UsersIcon,
+  WalletIcon,
+} from "./ui/Icons";
 
 export function AppHeader() {
   const { signOut, capabilities } = useAuth();
@@ -91,6 +99,15 @@ export function AppHeader() {
               >
                 <MapPinIcon size={16} />
                 Quadras
+              </NavLink>
+              <NavLink
+                to="/admin/finance"
+                className={({ isActive }) =>
+                  isActive ? "app-nav__link is-active" : "app-nav__link"
+                }
+              >
+                <WalletIcon size={16} />
+                Financeiro
               </NavLink>
               <NavLink
                 to="/admin/observability"
