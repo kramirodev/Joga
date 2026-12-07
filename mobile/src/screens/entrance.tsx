@@ -133,6 +133,7 @@ function Welcome() {
   const artRatio = 1376 / 768;
   const artWidth = Math.max(width, height / artRatio);
   const artHeight = artWidth * artRatio;
+  const artShiftUp = Math.round(height * 0.04);
   const scrimColor = dark ? palette.bg : authPhoto.scrim;
   const authArt = require('../../assets/editorial/auth.png');
   const startSignup = (method: 'signup-email' | 'signup-phone') => {
@@ -149,50 +150,49 @@ function Welcome() {
         style={{
           position: 'absolute',
           left: (width - artWidth) / 2,
-          top: (height - artHeight) / 2,
+          top: (height - artHeight) / 2 - artShiftUp,
           width: artWidth,
           height: artHeight,
         }}
       />
+      <BottomScrim height={Math.max(320, Math.round(height * 0.4))} color={scrimColor} />
       <View
         pointerEvents="none"
         style={{
           position: 'absolute',
-          top: 0,
-          left: 0,
-          right: 0,
-          height: 130,
-          backgroundColor: dark ? 'rgba(14,14,16,0.7)' : 'rgba(17,17,17,0.55)',
+          top: insets.top + 10,
+          left: 24,
+          right: 24,
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 7,
         }}
-      />
-      <BottomScrim height={Math.round(height * 0.58)} color={scrimColor} />
+      >
+        <Text
+          maxFontSizeMultiplier={1.2}
+          style={{
+            fontFamily: displayFamily,
+            fontSize: 30,
+            lineHeight: 32,
+            letterSpacing: 0.8,
+            textTransform: 'uppercase',
+            color: authPhoto.ink,
+            includeFontPadding: false,
+          }}
+        >
+          JOGA
+        </Text>
+        <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: palette.lime }} />
+      </View>
       <View
         style={{
           flex: 1,
-          justifyContent: 'space-between',
+          justifyContent: 'flex-end',
           paddingHorizontal: 24,
           paddingTop: insets.top + 18,
           paddingBottom: bottomInset + 16,
         }}
       >
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
-          <Text
-            maxFontSizeMultiplier={1.2}
-            style={{
-              fontFamily: displayFamily,
-              fontSize: 30,
-              lineHeight: 32,
-              letterSpacing: 0.8,
-              textTransform: 'uppercase',
-              color: authPhoto.ink,
-              includeFontPadding: false,
-            }}
-          >
-            JOGA
-          </Text>
-          <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: palette.lime }} />
-        </View>
-
         <View style={{ gap: 20 }}>
           <View style={{ gap: 8 }}>
             <Text

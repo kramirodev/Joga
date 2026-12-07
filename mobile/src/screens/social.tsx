@@ -6,6 +6,7 @@ import {
   Image,
   Pressable,
   RefreshControl,
+  useWindowDimensions,
   View,
 } from 'react-native';
 
@@ -75,7 +76,7 @@ import { IdentityBadge } from '../ui/IdentityBadge';
 import { catalogVersionOf, identityFromSeed, isLocalVisualCatalog } from '../ui/identity';
 import { chatEmoteOptions, emoteSpokenText, emoteToken, parseEmoteBody } from '../ui/emote';
 import { Icon } from '../ui/icons';
-import { useEditorialArt, BottomScrim, Kicker, Muted, SectionTitle } from '../ui/editorial';
+import { useEditorialArt, Kicker, Muted, SectionTitle } from '../ui/editorial';
 import { displayFamily } from '../ui/theme';
 import {
   Badge,
@@ -224,6 +225,8 @@ function FormatPicker({
   );
 }
 
+let friendsTabCache = 'Amigos';
+
 function Friends() {
   const nav = useNav();
   const { palette } = useTheme();
@@ -238,8 +241,15 @@ function Friends() {
     unreadNotifications,
   } = useApp();
   const token = session?.accessToken ?? null;
+  const { width: screenWidth } = useWindowDimensions();
+  const heroHeight = 310;
+  const [heroWidth, setHeroWidth] = useState(screenWidth + 40);
   const socialArt = useEditorialArt('socialAlt');
-  const [tab, setTab] = useState('Amigos');
+  const [tab, setTabState] = useState(friendsTabCache);
+  const setTab = useCallback((next: string) => {
+    friendsTabCache = next;
+    setTabState(next);
+  }, []);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<{ id: string; action: string } | null>(null);
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
@@ -384,17 +394,20 @@ function Friends() {
     );
 
   const tabs = ['Amigos', 'Solicitações', 'Bloqueados'];
-  const tabLabel = (item: string) => {
-    if (item === 'Solicitações' && friendRequestsIncoming.length > 0) {
-      return `${item} (${friendRequestsIncoming.length})`;
+  const countFor = (item: string) => {
+    if (item === 'Amigos') {
+      return friends.length;
     }
-    if (item === 'Amigos' && friends.length > 0) {
-      return `${item} (${friends.length})`;
+    if (item === 'Solicitações') {
+      return friendRequestsIncoming.length;
     }
-    return item;
+    return blocks.length;
   };
 
   const isBusy = (id: string, action: string) => busy?.id === id && busy.action === action;
+  const heroScale = Math.max(heroWidth / 512, heroHeight / 382);
+  const artWidth = 512 * heroScale;
+  const artHeight = 382 * heroScale;
 
   const headerActions = (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -450,16 +463,29 @@ function Friends() {
   return (
     <Page brandHeader rightNode={headerActions}>
       <View style={{ marginTop: -4 }}>
-        <View style={{ marginHorizontal: -20, overflow: 'hidden' }}>
+        <View
+          onLayout={(event) => {
+            const next = Math.round(event.nativeEvent.layout.width);
+            if (next > 0 && next !== heroWidth) {
+              setHeroWidth(next);
+            }
+          }}
+          style={{ marginHorizontal: -20, height: heroHeight, overflow: 'hidden' }}
+        >
           <Image
             source={socialArt}
             resizeMode="cover"
             accessibilityIgnoresInvertColors
-            style={{ width: '100%', aspectRatio: 512 / 382 }}
+            style={{
+              position: 'absolute',
+              left: heroWidth / 2 - 0.505 * artWidth,
+              top: (heroHeight - artHeight) / 2,
+              width: artWidth,
+              height: artHeight,
+            }}
           />
-          <BottomScrim height={190} color={palette.bg} />
         </View>
-        <View style={{ marginTop: -64, gap: 6 }}>
+        <View style={{ marginTop: 8, gap: 6 }}>
           <Kicker>
             {`${friends.length} ${friends.length === 1 ? 'amigo' : 'amigos'} · comunidade`}
           </Kicker>
@@ -550,8 +576,13 @@ function Friends() {
           ) : null}
           <Seg>
             {tabs.map((item) => (
-              <SegBtn key={item} on={tab === item} onPress={() => setTab(item)}>
-                {tabLabel(item)}
+              <SegBtn
+                key={item}
+                on={tab === item}
+                count={countFor(item)}
+                onPress={() => setTab(item)}
+              >
+                {item}
               </SegBtn>
             ))}
           </Seg>

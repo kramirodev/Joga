@@ -13,6 +13,7 @@ import type {
 import { useApp } from '../state/app';
 import { useNav, useTheme } from '../state/context';
 import { PaymentPix, paymentState } from '../ui/PaymentPix';
+import { useBetaMoneyGate } from '../ui/betaMoney';
 import { Text } from '../ui/text';
 import {
   cycleStatusLabel,
@@ -230,6 +231,7 @@ function LegacySubscriptionCard({
 
 function CatalogSubscriptionCard({ catalog }: { catalog: BillingCatalog }) {
   const nav = useNav();
+  const gate = useBetaMoneyGate();
   const { palette } = useTheme();
   const current = catalog.current_subscription;
   const active = current?.status.toUpperCase() === 'ACTIVE';
@@ -258,7 +260,12 @@ function CatalogSubscriptionCard({ catalog }: { catalog: BillingCatalog }) {
             ) : null}
             <Btn
               tone="ghost"
-              onPress={() => nav.go('catalog-manage', { kind: 'subscription', id: current.id })}
+              onPress={() => {
+                if (gate('catalog-manage')) {
+                  return;
+                }
+                nav.go('catalog-manage', { kind: 'subscription', id: current.id });
+              }}
             >
               {active ? 'Gerenciar assinatura' : 'Continuar pagamento'}
             </Btn>
@@ -268,7 +275,14 @@ function CatalogSubscriptionCard({ catalog }: { catalog: BillingCatalog }) {
             <Txt variant="tiny" style={{ marginTop: 4 }}>
               Escolha um plano mensal. A franquia cai todo mês e não acumula.
             </Txt>
-            <Btn tone="primary" go="pass">
+            <Btn
+              tone="primary"
+              onPress={() => {
+                if (!gate('catalog-checkout')) {
+                  nav.go('pass');
+                }
+              }}
+            >
               Ver planos
             </Btn>
           </>
@@ -281,6 +295,9 @@ function CatalogSubscriptionCard({ catalog }: { catalog: BillingCatalog }) {
               key={plan.code}
               last={index === plans.length - 1}
               onPress={() => {
+                if (gate('catalog-checkout')) {
+                  return;
+                }
                 if (current && !active) {
                   nav.go('catalog-manage', { kind: 'subscription', id: current.id });
                   return;
@@ -338,6 +355,7 @@ function CatalogSubscriptionCard({ catalog }: { catalog: BillingCatalog }) {
 function Wallet() {
   const { palette } = useTheme();
   const nav = useNav();
+  const gate = useBetaMoneyGate();
   const { wallet, pass, loadWallet, loadPass, billingCatalog, billingLegacy, loadBillingCatalog } =
     useApp();
   const [loading, setLoading] = useState(true);
@@ -473,7 +491,14 @@ function Wallet() {
     <Page
       brandHeader
       footer={
-        <Btn onPress={() => nav.go(pass ? 'pass-manage' : 'pass')}>
+        <Btn
+          onPress={() => {
+            if (gate(pass ? 'pass-manage' : 'pass-subscribe')) {
+              return;
+            }
+            nav.go(pass ? 'pass-manage' : 'pass');
+          }}
+        >
           {pass ? 'Gerenciar Passe da Temporada' : 'Assinar Passe da Temporada'}
         </Btn>
       }
@@ -489,7 +514,16 @@ function Wallet() {
         kicker="Carteira · saldo disponível"
         subtitle="Prontos para as próximas partidas"
         actions={
-          <Btn small block={false} tone="primary" go="pass">
+          <Btn
+            small
+            block={false}
+            tone="primary"
+            onPress={() => {
+              if (!gate('catalog-checkout')) {
+                nav.go('pass');
+              }
+            }}
+          >
             Ver passe
           </Btn>
         }
@@ -499,12 +533,12 @@ function Wallet() {
         <View
           style={{
             flexDirection: 'row',
+            flexWrap: 'wrap',
             alignItems: 'center',
-            justifyContent: 'space-between',
             gap: 12,
           }}
         >
-          <View style={{ flex: 1, minWidth: 0 }}>
+          <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: '60%', minWidth: 0 }}>
             <Text
               style={{
                 fontSize: 11,
@@ -527,9 +561,14 @@ function Wallet() {
             </Text>
           </View>
           <Pressable
-            onPress={() => nav.go('pass')}
+            onPress={() => {
+              if (!gate('catalog-checkout')) {
+                nav.go('pass');
+              }
+            }}
             accessibilityRole="button"
             style={({ pressed }) => ({
+              marginLeft: 'auto',
               paddingHorizontal: 12,
               paddingVertical: 8,
               borderRadius: 999,

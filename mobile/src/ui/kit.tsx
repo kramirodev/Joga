@@ -61,6 +61,7 @@ import {
   type TextVariant,
   visualTones,
 } from './theme';
+import { BottomScrim } from './editorial';
 
 type ColorToken = 'ink' | 'soft' | 'onInk' | 'softOnInk' | 'lime' | 'limeDeep' | 'white' | 'red';
 
@@ -859,7 +860,8 @@ export function Seg({ children, style }: PropsWithChildren<{ style?: StyleProp<V
             shadowOpacity: dark ? 0 : 0.06,
             shadowRadius: 6,
             shadowOffset: { width: 0, height: 2 },
-            elevation: dark ? 0 : 2,
+            elevation: 0,
+            zIndex: 0,
             transform: [{ translateX: travel }],
           }}
         />
@@ -874,12 +876,22 @@ export function SegBtn({
   on,
   go,
   onPress,
-}: PropsWithChildren<{ on?: boolean; go?: string; onPress?: () => void }>) {
-  const { palette, dark, largeTargets } = useTheme();
+  count,
+}: PropsWithChildren<{
+  on?: boolean;
+  go?: string;
+  onPress?: () => void;
+  /** Contagem em slot de largura fixa: não muda a geometria das abas. */
+  count?: number;
+}>) {
+  const { palette, largeTargets } = useTheme();
   const nav = useNav();
   const selectionScale = useSelectionScale(!!on);
+  const color = on ? palette.ink : palette.muted;
   return (
-    <Animated.View style={{ flex: 1, minWidth: 0, transform: [{ scale: selectionScale }] }}>
+    <Animated.View
+      style={{ flex: 1, minWidth: 0, zIndex: 1, transform: [{ scale: selectionScale }] }}
+    >
       <Pressable
         onPress={() => (go ? nav.go(go) : onPress?.())}
         accessibilityRole="button"
@@ -897,21 +909,49 @@ export function SegBtn({
           opacity: pressed ? 0.88 : 1,
         })}
       >
-        <Text
-          numberOfLines={1}
-          adjustsFontSizeToFit
-          minimumFontScale={0.78}
-          maxFontSizeMultiplier={1.2}
+        <View
           style={{
-            fontSize: 13,
-            lineHeight: 17,
-            fontWeight: on ? '800' : '600',
-            color: on ? (dark ? palette.ink : palette.ink) : palette.muted,
-            textAlign: 'center',
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 4,
+            minWidth: 0,
           }}
         >
-          {children}
-        </Text>
+          <Text
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.78}
+            maxFontSizeMultiplier={1.2}
+            style={{
+              flexShrink: 1,
+              fontSize: 13,
+              lineHeight: 17,
+              fontWeight: on ? '800' : '600',
+              color,
+              textAlign: 'center',
+            }}
+          >
+            {children}
+          </Text>
+          {count !== undefined ? (
+            <Text
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.2}
+              style={{
+                minWidth: 16,
+                textAlign: 'right',
+                fontSize: 11,
+                lineHeight: 15,
+                fontWeight: '800',
+                fontVariant: ['tabular-nums'],
+                color,
+              }}
+            >
+              {count > 99 ? '99+' : count}
+            </Text>
+          ) : null}
+        </View>
       </Pressable>
     </Animated.View>
   );
@@ -2276,6 +2316,7 @@ export function Page({
   refreshControl?: ReactElement<RefreshControlProps>;
 }>) {
   const { palette, contentBottomInset } = useTheme();
+  const [footerHeight, setFooterHeight] = useState(0);
   const nav = useNav();
   const scrollRef = useRef<ScrollViewInstance>(null);
   const scrollKey = `${nav.id}:${JSON.stringify(nav.params ?? {})}`;
@@ -2421,25 +2462,37 @@ export function Page({
   );
 
   const footerNode = footer ? (
-    <View
-      style={{
-        paddingHorizontal: flush ? 0 : space.screenX,
-        paddingTop: 10,
-        paddingBottom: 12 + contentBottomInset,
-      }}
-    >
-      {footer}
+    <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom: 0 }}>
+      <BottomScrim height={footerHeight + 28} color={palette.bg} />
+      <View
+        onLayout={(event) => {
+          const next = Math.round(event.nativeEvent.layout.height);
+          if (Math.abs(next - footerHeight) > 1) {
+            setFooterHeight(next);
+          }
+        }}
+        style={{
+          paddingHorizontal: flush ? 0 : space.screenX,
+          paddingTop: 10,
+          paddingBottom: 12 + contentBottomInset,
+        }}
+      >
+        {footer}
+      </View>
     </View>
   ) : null;
 
   if (!scroll) {
     return (
-      <KeyboardAvoidingView style={{ flex: 1, backgroundColor: palette.bg }} behavior="padding">
+      <KeyboardAvoidingView
+        style={{ flex: 1, backgroundColor: palette.bg, position: 'relative' }}
+        behavior="padding"
+      >
         <View
           style={{
             flex: 1,
             paddingHorizontal: flush ? 0 : space.screenX,
-            paddingBottom: contentBottomInset,
+            paddingBottom: footerNode ? footerHeight + 16 : contentBottomInset,
             alignItems: center ? 'center' : 'stretch',
           }}
         >
@@ -2452,7 +2505,10 @@ export function Page({
   }
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: palette.bg }} behavior="padding">
+    <KeyboardAvoidingView
+      style={{ flex: 1, backgroundColor: palette.bg, position: 'relative' }}
+      behavior="padding"
+    >
       <ScrollView
         ref={scrollRef}
         style={{ flex: 1 }}
@@ -2467,7 +2523,7 @@ export function Page({
         onContentSizeChange={restoreOffset}
         contentContainerStyle={{
           paddingHorizontal: flush ? 0 : space.screenX,
-          paddingBottom: (footerNode ? 18 : 26) + contentBottomInset,
+          paddingBottom: footerNode ? footerHeight + 16 : 26 + contentBottomInset,
           gap: space.gap,
           alignItems: center ? 'center' : 'stretch',
         }}
@@ -2493,23 +2549,28 @@ export function Range({
   onChange: (value: number) => void;
 }) {
   const { palette } = useTheme();
-  const [width, setWidth] = useState(0);
-  const ratio = (value - min) / (max - min);
+  const widthRef = useRef(0);
+  const ratio = Math.max(0, Math.min(1, (value - min) / Math.max(1, max - min)));
+  const update = (x: number) => {
+    const width = widthRef.current;
+    if (!width) {
+      return;
+    }
+    const next = Math.max(0, Math.min(1, x / width));
+    onChange(Math.round(min + next * (max - min)));
+  };
   return (
-    <Pressable
-      onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
-      onPress={(event) => {
-        if (!width) {
-          return;
-        }
-        const next = Math.max(0, Math.min(1, event.nativeEvent.locationX / width));
-        onChange(Math.round(min + next * (max - min)));
+    <View
+      onStartShouldSetResponder={() => true}
+      onMoveShouldSetResponder={() => true}
+      onResponderGrant={(event) => update(event.nativeEvent.locationX)}
+      onResponderMove={(event) => update(event.nativeEvent.locationX)}
+      onLayout={(event) => {
+        widthRef.current = event.nativeEvent.layout.width;
       }}
-      style={({ pressed }) => ({
-        height: 40,
-        justifyContent: 'center',
-        opacity: pressed ? 0.85 : 1,
-      })}
+      style={{ height: 44, justifyContent: 'center' }}
+      accessibilityRole="adjustable"
+      accessibilityValue={{ min, max, now: value }}
     >
       <View style={{ height: 4, borderRadius: 2, backgroundColor: palette.progressTrack }}>
         <View
@@ -2534,7 +2595,7 @@ export function Range({
           borderColor: palette.surface,
         }}
       />
-    </Pressable>
+    </View>
   );
 }
 

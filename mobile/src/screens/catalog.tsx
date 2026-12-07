@@ -219,9 +219,11 @@ function CurrentSubscriptionCard({
           Vai até {dateOnly(subscription.ends_at)}.
         </Txt>
       ) : null}
-      <Btn tone="ghost" onPress={onManage}>
-        {active ? 'Gerenciar assinatura' : 'Continuar pagamento'}
-      </Btn>
+      <View style={{ marginTop: 12 }}>
+        <Btn tone="ghost" onPress={onManage}>
+          {active ? 'Gerenciar assinatura' : 'Continuar pagamento'}
+        </Btn>
+      </View>
     </Card>
   );
 }
@@ -534,12 +536,14 @@ export function SeasonPassScreen() {
               Vale até {dateOnly(current.ends_at)}.
             </Txt>
           ) : null}
-          <Btn
-            tone="ghost"
-            onPress={() => nav.go('catalog-manage', { kind: 'season_pass', id: current.id })}
-          >
-            Gerenciar passe
-          </Btn>
+          <View style={{ marginTop: 12 }}>
+            <Btn
+              tone="ghost"
+              onPress={() => nav.go('catalog-manage', { kind: 'season_pass', id: current.id })}
+            >
+              Gerenciar passe
+            </Btn>
+          </View>
         </Card>
       ) : null}
       <Card>

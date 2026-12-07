@@ -1,4 +1,4 @@
-import type { PropsWithChildren, ReactNode } from 'react';
+import { useId, type PropsWithChildren, type ReactNode } from 'react';
 import {
   Image,
   View,
@@ -59,6 +59,7 @@ export function BottomScrim({
   height?: number;
   color?: string;
 }) {
+  const gradientId = `editorial-scrim-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   return (
     <Svg
       pointerEvents="none"
@@ -68,13 +69,14 @@ export function BottomScrim({
       preserveAspectRatio="none"
     >
       <Defs>
-        <LinearGradient id="editorial-scrim" x1="0" y1="0" x2="0" y2="1">
+        <LinearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
           <Stop offset="0" stopColor={color} stopOpacity="0" />
-          <Stop offset="0.42" stopColor={color} stopOpacity="0.86" />
+          <Stop offset="0.2" stopColor={color} stopOpacity="0.65" />
+          <Stop offset="0.5" stopColor={color} stopOpacity="0.92" />
           <Stop offset="1" stopColor={color} stopOpacity="1" />
         </LinearGradient>
       </Defs>
-      <Rect width="100%" height="100%" fill="url(#editorial-scrim)" />
+      <Rect width="100%" height="100%" fill={`url(#${gradientId})`} />
     </Svg>
   );
 }

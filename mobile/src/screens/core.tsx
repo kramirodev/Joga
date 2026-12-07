@@ -1835,33 +1835,22 @@ function ProfileMe() {
             <Text style={{ fontSize: 12, lineHeight: 16, color: palette.muted }}>Ver todas →</Text>
           </Pressable>
 
-          <View
+          <Text
+            accessibilityLabel={seasonA11y}
+            numberOfLines={1}
             style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 12,
+              alignSelf: 'flex-end',
+              flexShrink: 1,
+              fontSize: 12,
+              lineHeight: 16,
+              fontWeight: '600',
+              color: palette.muted,
+              textAlign: 'right',
+              fontVariant: ['tabular-nums'],
             }}
           >
-            <Btn small block={false} tone="primary" go="profile-edit">
-              Editar perfil
-            </Btn>
-            <Text
-              accessibilityLabel={seasonA11y}
-              numberOfLines={1}
-              style={{
-                flexShrink: 1,
-                fontSize: 12,
-                lineHeight: 16,
-                fontWeight: '600',
-                color: palette.muted,
-                textAlign: 'right',
-                fontVariant: ['tabular-nums'],
-              }}
-            >
-              {seasonLine}
-            </Text>
-          </View>
+            {seasonLine}
+          </Text>
         </View>
 
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12 }}>

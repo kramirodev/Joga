@@ -11,6 +11,7 @@ import type {
   Sport,
 } from '../api/types';
 import { useApp } from '../state/app';
+import { BETA_COURT_NOTICE, betaCourtBlocked, betaCourtForSearch } from '../state/betaCourt';
 import { useNav, useTheme } from '../state/context';
 import { shadowColor } from '../ui/theme';
 import {
@@ -32,10 +33,8 @@ import {
   oldestCreatedAt,
   pruneSelectionToFormats,
   queueContinuity,
-  queueCourtPreference,
   queueFailureMessage,
   resolveCasualLevel,
-  resolveCourtPreference,
   selectionCount,
   selectionError,
   selectionFromEntries,
@@ -239,6 +238,7 @@ function SportConfigCard({
         {divergentCourt ? (
           <Txt variant="tiny">Ao confirmar, as buscas deste esporte usam a mesma quadra.</Txt>
         ) : null}
+        <Txt variant="tiny">{BETA_COURT_NOTICE}</Txt>
       </View>
       <View style={{ marginTop: 12, gap: 8 }}>
         <ConfigLine
@@ -313,7 +313,6 @@ export function QueueScreen() {
     }
     return resumed;
   });
-  const legacyCourt = mountDraft?.court ? queueCourtPreference(mountDraft.court) : undefined;
   const [view, setView] = useState<QueueView>(() =>
     mountDraft || nav.params.from === 'queue-search' ? 'edit' : 'overview',
   );
@@ -503,21 +502,10 @@ export function QueueScreen() {
 
   // Default da quadra: escolha local → entrada ativa → perfil do formato →
   // rascunho global antigo → ANY. `ANY` do perfil não é sobrescrito.
-  const courtFor = useCallback(
-    (formatId: string): QueueCourtPreference | undefined => {
-      const entry = queue.find((item) => item.format_id === formatId);
-      const profileCourt = profile?.sports.find(
-        (sport) => sport.format_id === formatId,
-      )?.court_preference;
-      return resolveCourtPreference(
-        selection.byFormat[formatId]?.court,
-        entry?.court_preference,
-        profileCourt,
-        legacyCourt,
-      );
-    },
-    [legacyCourt, profile, queue, selection.byFormat],
-  );
+  const courtFor = useCallback((formatId: string): QueueCourtPreference | undefined => {
+    // Beta: a fila só busca quadra pública, mesmo com perfil privado/ANY.
+    return betaCourtForSearch();
+  }, []);
 
   // Default do nível casual: escolha local → entrada confirmada no GET →
   // perfil esportivo. Ranqueada não tem nível.
@@ -621,10 +609,14 @@ export function QueueScreen() {
 
   const chooseCourt = useCallback(
     (formatId: string, value: QueueCourtPreference) => {
+      if (betaCourtBlocked(value)) {
+        nav.toast(BETA_COURT_NOTICE);
+        return;
+      }
       markTouched();
       setSelection((current) => withCourt(current, formatId, value));
     },
-    [markTouched],
+    [markTouched, nav],
   );
 
   const changeLevel = useCallback(

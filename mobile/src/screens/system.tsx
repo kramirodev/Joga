@@ -217,7 +217,7 @@ function Customization() {
       <Card>
         <Txt variant="h3">Tema</Txt>
         <Txt variant="tiny" style={{ marginTop: 4 }}>
-          Troca as cores do app inteiro e a arte do seu perfil na hora.
+          Muda as cores do seu card e do card compartilhável.
         </Txt>
         <View style={{ marginTop: 12, gap: 8 }}>
           {themes.map((theme) => {
@@ -262,7 +262,7 @@ function Customization() {
                     {theme.name}
                   </Text>
                   <Text style={{ fontSize: 12, color: palette.muted, marginTop: 1 }}>
-                    {isBase ? 'Base do app' : 'Tema com arte'}
+                    {isBase ? 'Base claro/escuro' : 'Arte do card'}
                   </Text>
                   <View style={{ flexDirection: 'row', gap: 4, marginTop: 6 }}>
                     {samples.map((color, index) => (

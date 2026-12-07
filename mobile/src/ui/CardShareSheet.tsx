@@ -1,7 +1,5 @@
 import { useEffect, useRef, useState, type ComponentRef, type RefObject } from 'react';
 import { PixelRatio, Platform, View, useWindowDimensions } from 'react-native';
-import { Asset, requestPermissionsAsync } from 'expo-media-library';
-import * as Sharing from 'expo-sharing';
 import { captureRef } from 'react-native-view-shot';
 
 import { useTheme } from '../state/context';
@@ -249,6 +247,7 @@ export function CardShareSheet({
       return;
     }
     try {
+      const Sharing = await import('expo-sharing');
       if (!(await Sharing.isAvailableAsync())) {
         setStatus({ text: 'Compartilhar não está disponível neste aparelho.', error: true });
         setBusy(null);
@@ -281,13 +280,14 @@ export function CardShareSheet({
       return;
     }
     try {
-      const permission = await requestPermissionsAsync(true, ['photo']);
+      const MediaLibrary = await import('expo-media-library');
+      const permission = await MediaLibrary.requestPermissionsAsync(true, ['photo']);
       if (!permission.granted) {
         setStatus({ text: 'Permita salvar fotos para guardar o cartão.', error: true });
         setBusy(null);
         return;
       }
-      await Asset.create(uri);
+      await MediaLibrary.Asset.create(uri);
       setStatus({ text: 'Cartão salvo na galeria.' });
     } catch {
       setStatus({ text: 'Não foi possível salvar a imagem.', error: true });
