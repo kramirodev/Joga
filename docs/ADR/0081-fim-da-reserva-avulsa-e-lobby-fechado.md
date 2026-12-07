@@ -80,6 +80,12 @@ horário em vitrine e não paga reserva avulsa. Toda quadra privada é contratad
 
 ### 2.2 Lobby fechado: quem cria
 
+> **Nota de 2026-12-07 (ADR 0082):** a criação deixou de ser exclusiva do
+> passe. Criar lobby para grupo fechado (`CLOSED`) passa a ser gratuito, e a
+> **Chave de Lobby** é exigida para abrir o lobby à fila casual
+> (`AUTO`/`APPROVAL`). O texto abaixo registra a decisão original de
+> 29/11/2026; a implementação da ADR 0082 está **PLANNED**.
+
 **[D]**
 
 - Criar lobby fechado exige o **passe de temporada**, como entitlement
