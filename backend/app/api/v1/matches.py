@@ -7,7 +7,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -16,6 +16,16 @@ from app.api.v1.visual_views import PublicVisualResponse, public_visual
 from app.infrastructure.database.dependency import get_session
 from app.modules.avatar.public import avatar_urls_for
 from app.modules.identity.sessions import AuthenticatedSession
+from app.modules.matches.honors import (
+    HonorAlreadySubmitted,
+    HonorError,
+    HonorLimitExceeded,
+    HonorNotParticipant,
+    HonorSelfInvalid,
+    HonorState,
+    HonorWindowClosed,
+    MatchHonorService,
+)
 from app.modules.matches.models import Match, MatchParticipant
 from app.modules.matches.service import (
     ActionNotAllowed,
@@ -61,6 +71,19 @@ class MatchListResponse(BaseModel):
     matches: list[MatchSummary]
 
 
+class HonorSubmitRequest(BaseModel):
+    user_ids: list[UUID] = Field(default_factory=list)
+
+
+class HonorStateResponse(BaseModel):
+    match_id: UUID
+    submitted: bool
+    skipped: bool
+    my_honoree_ids: list[UUID]
+    window_open: bool
+    window_closes_at: datetime
+
+
 def get_match_service(
     session: Annotated[Session, Depends(get_session)],
 ) -> MatchService:
@@ -69,6 +92,31 @@ def get_match_service(
 
 def _error(code: str, status_code: int) -> HTTPException:
     return HTTPException(status_code=status_code, detail={"code": code})
+
+
+def _honor_error(exc: HonorError) -> HTTPException:
+    if isinstance(exc, HonorWindowClosed):
+        return _error("honor_window_closed", status.HTTP_409_CONFLICT)
+    if isinstance(exc, HonorAlreadySubmitted):
+        return _error("honor_already_submitted", status.HTTP_409_CONFLICT)
+    if isinstance(exc, HonorLimitExceeded):
+        return _error("honor_limit_exceeded", status.HTTP_422_UNPROCESSABLE_CONTENT)
+    if isinstance(exc, HonorSelfInvalid):
+        return _error("honor_self_invalid", status.HTTP_422_UNPROCESSABLE_CONTENT)
+    if isinstance(exc, HonorNotParticipant):
+        return _error("honor_not_participant", status.HTTP_403_FORBIDDEN)
+    return _error("honor_error", status.HTTP_409_CONFLICT)
+
+
+def _honor_state(state: HonorState) -> HonorStateResponse:
+    return HonorStateResponse(
+        match_id=state.match_id,
+        submitted=state.submitted,
+        skipped=state.skipped,
+        my_honoree_ids=list(state.honoree_ids),
+        window_open=state.window_open,
+        window_closes_at=state.window_closes_at,
+    )
 
 
 def _status_for(session: Session, match_id: UUID, user_id: UUID) -> str:
@@ -215,3 +263,37 @@ def check_in(
         raise _error("action_not_allowed", status.HTTP_409_CONFLICT) from None
     session.refresh(match)
     return _summary(session, match, current.user_id, with_participants=True)
+
+
+@router.post("/{match_id}/honors", response_model=HonorStateResponse)
+def submit_honors(
+    match_id: UUID,
+    payload: HonorSubmitRequest,
+    current: Annotated[AuthenticatedSession, Depends(get_current_session)],
+    session: Annotated[Session, Depends(get_session)],
+) -> HonorStateResponse:
+    """Envia 0–2 honras do próprio participante; repetir a mesma lista é idempotente."""
+
+    service = MatchHonorService(session)
+    try:
+        state = service.submit(match_id, current.user_id, payload.user_ids)
+        session.commit()
+    except HonorError as exc:
+        session.rollback()
+        raise _honor_error(exc) from None
+    return _honor_state(state)
+
+
+@router.get("/{match_id}/honors", response_model=HonorStateResponse)
+def read_honors(
+    match_id: UUID,
+    current: Annotated[AuthenticatedSession, Depends(get_current_session)],
+    session: Annotated[Session, Depends(get_session)],
+) -> HonorStateResponse:
+    """Estado do votante; não revela honras de terceiros nem contagem pública."""
+
+    try:
+        state = MatchHonorService(session).state(match_id, current.user_id)
+    except HonorError as exc:
+        raise _honor_error(exc) from None
+    return _honor_state(state)

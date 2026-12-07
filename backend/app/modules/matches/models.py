@@ -145,6 +145,56 @@ class MatchParticipant(Base):
     )
 
 
+class MatchHonor(Base):
+    """Honra dada por um participante a outro depois da partida (ADR 0084)."""
+
+    __tablename__ = "match_honors"
+    __table_args__ = (
+        CheckConstraint("voter_id <> honoree_id", name="distinct_users"),
+        UniqueConstraint("match_id", "voter_id", "honoree_id", name="uq_match_honors_vote"),
+        Index("ix_match_honors_match_voter", "match_id", "voter_id"),
+        Index("ix_match_honors_honoree", "honoree_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    match_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("matches.id", ondelete="CASCADE"), nullable=False
+    )
+    voter_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    honoree_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, server_default=func.now()
+    )
+
+
+class MatchHonorSubmission(Base):
+    """Marca que o participante já enviou (ou pulou) as honras da partida."""
+
+    __tablename__ = "match_honor_submissions"
+    __table_args__ = (
+        UniqueConstraint("match_id", "voter_id", name="uq_match_honor_submissions_voter"),
+        Index("ix_match_honor_submissions_match", "match_id", "submitted_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    match_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("matches.id", ondelete="CASCADE"), nullable=False
+    )
+    voter_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    submitted_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, server_default=func.now()
+    )
+    skipped: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+
+
 class MatchStateTransition(Base):
     """Trilha append-only das transições de estado."""
 
