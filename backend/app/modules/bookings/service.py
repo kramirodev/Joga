@@ -2364,7 +2364,10 @@ class BookingService:
             title=title,
             body=body,
             idempotency_key_prefix=f"{kind}:{booking.id}",
-            data={"booking_id": str(booking.id)},
+            data={
+                "booking_id": str(booking.id),
+                "organization_id": str(booking.organization_id),
+            },
             now=now,
         )
 
