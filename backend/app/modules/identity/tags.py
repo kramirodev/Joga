@@ -9,7 +9,7 @@ autoridade final da unicidade.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from typing import Any
 
 from sqlalchemy import select
@@ -48,13 +48,25 @@ def default_user_tag(context: Any) -> str:
     return tag_from_uuid(user_id)
 
 
-def next_available_tag(session: Session, user_id: uuid.UUID) -> str:
-    """Primeira tag livre no espaço de 4 hex, sem mudar o comprimento."""
+def next_available_tag(
+    session: Session,
+    user_id: uuid.UUID,
+    *,
+    reserved: Collection[str] = (),
+) -> str:
+    """Primeira tag livre no espaço de 4 hex, sem mudar o comprimento.
+
+    ``reserved`` cobre tags de usuários ainda pendentes no mesmo flush, que
+    ainda não existem na consulta ao banco.
+    """
 
     # Import local para evitar ciclo: o modelo importa este módulo.
     from app.modules.identity.models import User
 
+    taken = set(reserved)
     for candidate in tag_candidates(user_id):
+        if candidate in taken:
+            continue
         if session.scalar(select(User.id).where(User.tag == candidate)) is None:
             return candidate
     raise RuntimeError("não foi possível alocar uma tag única para o usuário")

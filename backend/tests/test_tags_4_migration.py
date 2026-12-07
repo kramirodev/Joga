@@ -85,8 +85,8 @@ def test_tags_are_cut_to_four_and_collisions_resolved(
     connection.execute(
         text(
             "INSERT INTO clans (id, name, tag, created_at) VALUES "
-            "(:first, 'Cla A', '#ABCD1234', '2026-01-01 00:00:00+00'), "
-            "(:second, 'Cla B', '#ABCD5678', '2026-01-02 00:00:00+00')"
+            "(:first, 'Cla A', '#ABCD123', '2026-01-01 00:00:00+00'), "
+            "(:second, 'Cla B', '#ABCD567', '2026-01-02 00:00:00+00')"
         ),
         {"first": clan_first, "second": clan_second},
     )

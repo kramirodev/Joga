@@ -21,10 +21,13 @@ from sqlalchemy import (
     String,
     Text,
     Uuid,
+    event,
     func,
+    select,
     text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Session as OrmSession
 
 from app.infrastructure.database.base import Base
 from app.modules.identity.clock import utcnow
@@ -81,6 +84,36 @@ class User(Base):
         onupdate=utcnow,
         server_default=func.now(),
     )
+
+
+@event.listens_for(OrmSession, "before_flush")
+def _assign_missing_user_tags(
+    session: OrmSession,
+    flush_context: object,
+    instances: object,
+) -> None:
+    """Resolve a tag no flush para criação direta do modelo.
+
+    O valor ``default_user_tag`` é apenas o ponto de partida de 4 hex; aqui a
+    sessão considera as tags já persistidas e as pendentes do mesmo flush para
+    não deixar o índice único estourar em UUIDs com o mesmo prefixo.
+    """
+
+    # Import local para evitar ciclo com tags → models.
+    from app.modules.identity.tags import next_available_tag
+
+    pending = [item for item in session.new if isinstance(item, User)]
+    if not pending:
+        return
+    reserved = set(session.scalars(select(User.tag)).all())
+    for user in sorted(pending, key=lambda item: str(item.id or "")):
+        if user.tag:
+            reserved.add(user.tag)
+            continue
+        if user.id is None:
+            user.id = uuid.uuid4()
+        user.tag = next_available_tag(session, user.id, reserved=reserved)
+        reserved.add(user.tag)
 
 
 class UserPhone(Base):

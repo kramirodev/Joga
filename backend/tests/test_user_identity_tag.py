@@ -43,6 +43,21 @@ def test_tag_is_derived_from_uuid_and_scans_collision_at_same_size(
     assert next_available_tag(db_session, third) == "#AAAC"
 
 
+def test_direct_model_insert_allocates_tag_without_collision(db_session: Session) -> None:
+    first = uuid.UUID("aaaaaaaa-1000-4000-8000-000000000001")
+    second = uuid.UUID("aaaaaaaa-2000-4000-8000-000000000002")
+    db_session.add_all(
+        [
+            User(id=first, status="active"),
+            User(id=second, status="active"),
+        ]
+    )
+    db_session.flush()
+
+    assert db_session.get(User, first).tag == "#AAAA"
+    assert db_session.get(User, second).tag == "#AAAB"
+
+
 def test_registration_normalizes_name_and_profile_returns_tag(
     email_api: TestClient,
     db_session: Session,
