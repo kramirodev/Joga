@@ -33,6 +33,9 @@ Este arquivo consolida o que ficou aberto após as Fases 11–17, com a 14D como
 | Vaga paga em no-show | 15 | **Implementada**: substituto `WAIVED`/`covered_by_payment_id`, sem nova cobrança |
 | Presença por GPS/geofence | 13B/15 | **Implementada** com `lat/lng` obrigatórios no cadastro e fallback `UNVERIFIED` → estabelecimento; capitão não confirma |
 | Trust Factor interno | 17 | **Implementado** na ADR 0041: −30 no-show, −7 cancelamento pós-confirmação, −2 pré-pagamento, recuperação não linear e restrição ranqueada |
+| Faixas de trust no matchmaking (ADR 0086) | 8/17 | **PLANNED**: soft banding silencioso na fila casual, com faixas 80/50 **PROPOSED**, alargamento por tempo de espera e telemetria interna; ranqueada e lobby fechado ficam fora |
+| Honra pós-partida (ADR 0084) | 17 | **PLANNED**: tabela/evento `honor_received`, endpoints e tela pós-partida; honras armazenadas para Trust Factor e auditoria, sem contador público, selo ou ranking; sem MMR ou consequência negativa |
+| Tema do app e card do perfil (ADR 0085) | App/UI | **PLANNED**: separar tema (claro/escuro) do card do perfil, persistir `app_theme` e `profile_card_id` em campos separados, seletor com prévia do card e migração dos temas decorativos para cards |
 | UI de presença/check-in no mobile | 13B/19 | Backend pronto; tela e revisão LGPD pendentes |
 | Reversão/ajuste da ADR 0038 no código | 15 | **Concluída**: coluna, migração, lógica e testes da ADR 0038 foram removidos |
 | Repasse à quadra em desistência pós-confirmação | 14B/15 | **Decidido em 17/11/2026**: antes do cutoff há devolução integral e sem repasse; depois do cutoff/no-show não há devolução, a quadra recebe integral e o repasse continua |
