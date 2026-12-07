@@ -59,10 +59,16 @@ def page_html(image_url: str | None, extra: str = "") -> bytes:
     return f"<html><head>{meta}</head><body>{extra}</body></html>".encode()
 
 
+CHUNK_BYTES = 64 * 1024
+
+
 class FakeTransport:
+    """Simula o streaming com chunks e o mesmo contrato de teto do transporte."""
+
     def __init__(self, responses: Mapping[str, HttpResponse]) -> None:
         self.responses = dict(responses)
         self.calls: list[str] = []
+        self.wire_bytes: dict[str, int] = {}
 
     def get(
         self,
@@ -71,12 +77,43 @@ class FakeTransport:
         headers: Mapping[str, str],
         timeout_seconds: float,
         max_bytes: int,
+        stop_when=None,  # noqa: ANN001
     ) -> HttpResponse:
         self.calls.append(url)
         response = self.responses.get(url)
         if response is None:
             raise InstagramUnavailable("sem resposta fake")
-        return response
+        if stop_when is None or response.truncated:
+            self.wire_bytes[url] = len(response.content)
+            return response
+
+        buffer = bytearray()
+        for start in range(0, len(response.content), CHUNK_BYTES):
+            buffer.extend(response.content[start : start + CHUNK_BYTES])
+            if stop_when(bytes(buffer)):
+                self.wire_bytes[url] = len(buffer)
+                return HttpResponse(
+                    status_code=response.status_code,
+                    headers=response.headers,
+                    content=bytes(buffer),
+                    stopped_early=True,
+                    wire_bytes=len(buffer),
+                )
+            if len(buffer) > max_bytes:
+                self.wire_bytes[url] = len(buffer)
+                return HttpResponse(
+                    status_code=response.status_code,
+                    headers=response.headers,
+                    truncated=True,
+                    wire_bytes=len(buffer),
+                )
+        self.wire_bytes[url] = len(buffer)
+        return HttpResponse(
+            status_code=response.status_code,
+            headers=response.headers,
+            content=bytes(buffer),
+            wire_bytes=len(buffer),
+        )
 
 
 def resolver(_host: str) -> list[str]:
@@ -98,20 +135,42 @@ class StaticImporter:
 
 
 def test_parse_profile_url_accepts_only_canonical_profile() -> None:
-    parsed = parse_profile_url("https://instagram.com/alice/")
-    assert parsed.username == "alice"
-    assert parsed.page_url == PAGE_URL
+    accepted = (
+        "https://instagram.com/alice",
+        "https://instagram.com/alice/",
+        "https://www.instagram.com/alice",
+        "https://www.instagram.com/alice/",
+        "https://WWW.INSTAGRAM.COM/alice/",
+    )
+    for raw in accepted:
+        parsed = parse_profile_url(raw)
+        assert parsed.username == "alice", raw
+        assert parsed.page_url == PAGE_URL, raw
 
     for invalid in (
         "http://instagram.com/alice/",
         "https://evil.example/alice/",
         "https://www.instagram.com/",
         "https://www.instagram.com/alice/extra",
-        "https://www.instagram.com/alice/?next=x",
         "https://user:pass@www.instagram.com/alice/",
         "https://www.instagram.com/alice:8443/",
         "https://www.instagram.com/a b/",
         "https://www.instagram.com/" + "a" * 31,
+        "https://www.instagram.com/alice/?hvrq=MWc3NnQ1cm1oaThxNg==",
+        "https://www.instagram.com/alice?igsh=abc123",
+        "https://www.instagram.com/alice/?utm_source=share&utm_medium=copy_link",
+        "https://www.instagram.com/alice/?hvrq=MWc3NnQ1cm1oaThxNg==&igsh=abc==",
+        "https://www.instagram.com/alice/#fragment",
+        "https://www.instagram.com/alice/?igsh=abc#fragment",
+        "https://www.instagram.com/p/",
+        "https://www.instagram.com/reel/",
+        "https://www.instagram.com/reels/",
+        "https://www.instagram.com/stories/",
+        "https://www.instagram.com/explore/",
+        "https://www.instagram.com/accounts/",
+        "https://www.instagram.com/p/ABC123/",
+        "https://www.instagram.com/reel/ABC123/",
+        "https://www.instagram.com/accounts/login/",
     ):
         with pytest.raises(InvalidInstagramUrl):
             parse_profile_url(invalid)
@@ -249,6 +308,43 @@ def test_page_above_limit_is_unavailable() -> None:
     transport = FakeTransport({PAGE_URL: HttpResponse(200, {}, b"x" * (PAGE_MAX_BYTES + 1))})
     with pytest.raises(InstagramUnavailable):
         build_importer(transport).fetch(PAGE_URL)
+
+
+def test_large_page_with_early_meta_stops_before_cap() -> None:
+    large_page = page_html(IMAGE_URL) + b"x" * (PAGE_MAX_BYTES + 200_000)
+    transport = FakeTransport(
+        {
+            PAGE_URL: HttpResponse(200, {}, large_page),
+            IMAGE_URL: HttpResponse(200, {"content-type": "image/png"}, image_bytes()),
+        }
+    )
+
+    photo = build_importer(transport).fetch(PAGE_URL)
+
+    assert photo.username == "alice"
+    assert transport.wire_bytes[PAGE_URL] < len(large_page)
+    assert transport.wire_bytes[PAGE_URL] <= CHUNK_BYTES
+    assert transport.wire_bytes[PAGE_URL] < PAGE_MAX_BYTES
+
+
+def test_truncated_page_maps_to_instagram_unavailable() -> None:
+    transport = FakeTransport(
+        {PAGE_URL: HttpResponse(200, {}, b"x" * (PAGE_MAX_BYTES + 1), truncated=True)}
+    )
+
+    with pytest.raises(InstagramUnavailable) as error:
+        build_importer(transport).fetch(PAGE_URL)
+    assert error.value.code == "instagram_unavailable"
+
+
+def test_login_wall_without_photo_is_unavailable() -> None:
+    page = b'<html><script>{"is_logged_out_user":true}</script>' + b"x" * 100_000
+    transport = FakeTransport({PAGE_URL: HttpResponse(200, {}, page)})
+
+    with pytest.raises(InstagramUnavailable) as error:
+        build_importer(transport).fetch(PAGE_URL)
+    assert error.value.code == "instagram_unavailable"
+    assert transport.wire_bytes[PAGE_URL] == CHUNK_BYTES
 
 
 def test_scrape_requires_local_or_demo() -> None:

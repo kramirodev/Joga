@@ -23,9 +23,11 @@ jogador.
    `scrape` só sobe em `local`, `teste` ou `demo`; fora disso o boot falha.
    `api` fica reservado para a integração oficial.
 3. **Segurança:** allowlist de host do Instagram, somente HTTPS, um redirect,
-   bloqueio de IP não público (anti-SSRF), limites de 512 KB (HTML) e 5 MB
-   (imagem), sem cookies/login/proxy de ambiente. A URL assinada da CDN não é
-   persistida nem logada.
+   bloqueio de IP não público (anti-SSRF), leitura em *streaming* do HTML com
+   teto de 512 KB descomprimidos que para assim que encontra a foto ou o sinal
+   de login, e 5 MB para a imagem, sem cookies/login/proxy de ambiente. gzip é
+   negociado; Brotli fica fora porque o cliente atual não tem codec. A URL
+   assinada da CDN não é persistida nem logada.
 4. **Privacidade:** consentimento explícito na tela; guarda-se a URL da página
    pública, nunca a URL da CDN; o jogador pode remover o avatar a qualquer
    momento; a foto é servida autenticada, com `no-store` e `nosniff`.

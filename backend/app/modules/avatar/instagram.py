@@ -11,7 +11,8 @@ Regras de segurança aplicadas aqui:
 - resolução DNS precisa devolver somente IP global (anti-SSRF/rebinding);
 - imagem apenas ``https`` em ``*.cdninstagram.com``/``*.fbcdn.net``;
 - sem proxy de ambiente (``trust_env=False``), cookies ou login;
-- limites rígidos de bytes na página (512 KB) e na imagem (5 MB).
+- leitura em streaming da página até 512 KB descomprimidos, parando assim que
+  encontra a foto ou um sinal de bloqueio; imagem limitada a 5 MB.
 """
 
 from __future__ import annotations
@@ -36,7 +37,37 @@ from app.modules.avatar.photos import (
 
 USERNAME_PATTERN = re.compile(r"^[A-Za-z0-9._]{1,30}$")
 PAGE_HOSTS = frozenset({"instagram.com", "www.instagram.com"})
+# Caminhos de conteúdo/área logada que não são nome de perfil, mesmo com um
+# único segmento. Query e fragment continuam inválidos no parser.
+RESERVED_PROFILE_PATHS = frozenset(
+    {
+        "p",
+        "reel",
+        "reels",
+        "stories",
+        "explore",
+        "accounts",
+        "direct",
+        "about",
+        "legal",
+        "developer",
+        "web",
+        "challenge",
+        "emails",
+        "session",
+        "graphql",
+        "api",
+        "oauth",
+        "privacy",
+        "terms",
+        "tv",
+    }
+)
 IMAGE_HOST_SUFFIXES = (".cdninstagram.com", ".fbcdn.net")
+# Teto de segurança sobre o que é lido/armazenado, não sobre o corpo inteiro:
+# o transporte para no primeiro chunk com foto ou sinal de login. O HTML
+# público atual do Instagram passa de 609 KB, mas a foto/login aparece antes
+# dos primeiros 512 KB quando há dados públicos.
 PAGE_MAX_BYTES = 512 * 1024
 IMAGE_MAX_BYTES = 5_000_000
 MAX_REDIRECTS = 1
@@ -58,9 +89,13 @@ _LOGIN_MARKERS = (
     "/accounts/login/",
     "loginandsignuppage",
     '"login_required":true',
+    '"is_logged_out_user":true',
     "please wait a few minutes before you try again",
 )
 
+# ``br`` não entra: o httpx desta instalação não tem codec Brotli e não pode
+# descomprimir a resposta. gzip/deflate são negociados e descomprimidos pelo
+# próprio httpx; o teto de bytes vale para o conteúdo já descomprimido.
 PAGE_HEADERS: Mapping[str, str] = {
     "User-Agent": (
         "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 "
@@ -68,11 +103,13 @@ PAGE_HEADERS: Mapping[str, str] = {
     ),
     "Accept": "text/html,application/xhtml+xml",
     "Accept-Language": "pt-BR,pt;q=0.9",
+    "Accept-Encoding": "gzip, deflate",
 }
 IMAGE_HEADERS: Mapping[str, str] = {
     "User-Agent": PAGE_HEADERS["User-Agent"],
     "Accept": "image/jpeg,image/png,image/webp",
     "Accept-Language": "pt-BR,pt;q=0.9",
+    "Accept-Encoding": "gzip, deflate",
 }
 
 
@@ -130,6 +167,10 @@ class HttpResponse:
     headers: Mapping[str, str] = field(default_factory=dict)
     content: bytes = b""
     truncated: bool = False
+    stopped_early: bool = False
+    # Bytes efetivamente baixados na rede (comprimidos quando o servidor
+    # negocia gzip/deflate), para diagnóstico do streaming.
+    wire_bytes: int = 0
 
 
 @dataclass(frozen=True)
@@ -154,6 +195,7 @@ class HttpTransport(Protocol):
         headers: Mapping[str, str],
         timeout_seconds: float,
         max_bytes: int,
+        stop_when: Callable[[bytes], bool] | None = None,
     ) -> HttpResponse: ...
 
 
@@ -170,6 +212,7 @@ class HttpxTransport:
         headers: Mapping[str, str],
         timeout_seconds: float,
         max_bytes: int,
+        stop_when: Callable[[bytes], bool] | None = None,
     ) -> HttpResponse:
         try:
             with httpx.Client(
@@ -181,21 +224,29 @@ class HttpxTransport:
                     normalized_headers = {
                         key.lower(): value for key, value in response.headers.items()
                     }
-                    chunks: list[bytes] = []
-                    total = 0
+                    buffer = bytearray()
                     for chunk in response.iter_bytes():
-                        total += len(chunk)
-                        if total > max_bytes:
+                        buffer.extend(chunk)
+                        if stop_when is not None and stop_when(bytes(buffer)):
+                            return HttpResponse(
+                                status_code=response.status_code,
+                                headers=normalized_headers,
+                                content=bytes(buffer),
+                                stopped_early=True,
+                                wire_bytes=response.num_bytes_downloaded,
+                            )
+                        if len(buffer) > max_bytes:
                             return HttpResponse(
                                 status_code=response.status_code,
                                 headers=normalized_headers,
                                 truncated=True,
+                                wire_bytes=response.num_bytes_downloaded,
                             )
-                        chunks.append(chunk)
                     return HttpResponse(
                         status_code=response.status_code,
                         headers=normalized_headers,
-                        content=b"".join(chunks),
+                        content=bytes(buffer),
+                        wire_bytes=response.num_bytes_downloaded,
                     )
         except httpx.HTTPError as exc:
             raise InstagramUnavailable("falha ao consultar o Instagram") from exc
@@ -245,6 +296,8 @@ def parse_profile_url(raw: str) -> ParsedProfile:
     if len(segments) != 1:
         raise InvalidInstagramUrl("a url deve apontar para um único perfil")
     username = segments[0]
+    if username.casefold() in RESERVED_PROFILE_PATHS:
+        raise InvalidInstagramUrl("a url não aponta para um perfil")
     if not USERNAME_PATTERN.fullmatch(username):
         raise InvalidInstagramUrl("nome de usuário inválido")
     return ParsedProfile(
@@ -289,12 +342,16 @@ class InstagramImporter:
 
     def fetch(self, raw_url: str) -> InstagramPhoto:
         parsed = parse_profile_url(raw_url)
-        page = self._request(
-            parsed.page_url,
-            headers=PAGE_HEADERS,
-            max_bytes=PAGE_MAX_BYTES,
-            allowed_host=_is_page_host,
-        )
+        try:
+            page = self._request(
+                parsed.page_url,
+                headers=PAGE_HEADERS,
+                max_bytes=PAGE_MAX_BYTES,
+                allowed_host=_is_page_host,
+                stop_when=_page_signal,
+            )
+        except _ResponseTooLarge as exc:
+            raise InstagramUnavailable("página acima do limite") from exc
         _raise_for_page_status(page)
         if len(page.content) > PAGE_MAX_BYTES:
             raise InstagramUnavailable("página acima do limite")
@@ -346,6 +403,7 @@ class InstagramImporter:
         headers: Mapping[str, str],
         max_bytes: int,
         allowed_host: Callable[[str], bool],
+        stop_when: Callable[[bytes], bool] | None = None,
     ) -> HttpResponse:
         current = url
         redirects = 0
@@ -361,6 +419,7 @@ class InstagramImporter:
                 headers=headers,
                 timeout_seconds=self._timeout_seconds,
                 max_bytes=max_bytes,
+                stop_when=stop_when,
             )
             if response.status_code in _REDIRECT_STATUSES:
                 if redirects >= MAX_REDIRECTS:
@@ -415,6 +474,22 @@ def _is_missing_profile(text: str) -> bool:
 def _is_login_wall(text: str) -> bool:
     lowered = text.lower()
     return any(marker in lowered for marker in _LOGIN_MARKERS)
+
+
+def _page_signal(content: bytes) -> bool:
+    """Sinal suficiente para parar o download da página.
+
+    A foto é prioridade; sinais de bloqueio/ausência também encerram cedo.
+    O buffer é descomprimido pelo httpx; o teto de 512 KB vale para estes bytes.
+    """
+
+    text = content.decode("utf-8", errors="replace")
+    return (
+        _extract_image_url(text) is not None
+        or _is_login_wall(text)
+        or _is_missing_profile(text)
+        or _PRIVATE_PATTERN.search(text) is not None
+    )
 
 
 def _decode_js_string(value: str) -> str:
