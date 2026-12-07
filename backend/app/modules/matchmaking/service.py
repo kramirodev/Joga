@@ -43,8 +43,8 @@ from app.modules.profile.models import (
     UserSportProfile,
 )
 from app.modules.ratings.casual import casual_initial_rating
-from app.modules.ratings.models import CasualRatingAccount, RatingAccount
-from app.modules.ratings.trust import TrustService
+from app.modules.ratings.models import CasualRatingAccount, RatingAccount, TrustAccount
+from app.modules.ratings.trust import TrustService, trust_band
 
 MMR_ALGORITHM_VERSION = "mmr_v1"
 MAX_RANKED_TEAM_SPAN = 800.0
@@ -119,6 +119,10 @@ class MatchmakingService:
         min_lead_minutes: int = 120,
         queue_ttl_hours: int = 24,
         default_timezone: str = "America/Sao_Paulo",
+        trust_band_high_min: int = 80,
+        trust_band_medium_min: int = 50,
+        trust_band_expand_minutes: int = 3,
+        trust_band_any_minutes: int = 8,
         randomizer: random.Random | None = None,
     ) -> None:
         self._session = session
@@ -129,6 +133,10 @@ class MatchmakingService:
         self._min_lead = min_lead_minutes
         self._ttl = timedelta(hours=queue_ttl_hours)
         self._timezone = default_timezone
+        self._trust_high = trust_band_high_min
+        self._trust_medium = trust_band_medium_min
+        self._trust_expand = timedelta(minutes=trust_band_expand_minutes)
+        self._trust_any = timedelta(minutes=trust_band_any_minutes)
         # Sorteio uniforme e não determinístico (ADR 0057). Testes podem injetar
         # outro ``random.Random`` sem alterar o comportamento de produção.
         self._random = randomizer or secrets.SystemRandom()
@@ -793,6 +801,26 @@ class MatchmakingService:
             return rating
         return casual_initial_rating(entry.level)
 
+    def _trust_scores(self, user_ids: set[uuid.UUID]) -> dict[uuid.UUID, int]:
+        """Score interno dos jogadores; conta ausente equivale a 100."""
+
+        if not user_ids:
+            return {}
+        rows = self._session.execute(
+            select(TrustAccount.user_id, TrustAccount.score).where(
+                TrustAccount.user_id.in_(user_ids)
+            )
+        )
+        return {user_id: int(score) for user_id, score in rows}
+
+    def _trust_rank(self, user_id: uuid.UUID, scores: dict[uuid.UUID, int]) -> int:
+        band = trust_band(
+            scores.get(user_id, 100),
+            high_min=self._trust_high,
+            medium_min=self._trust_medium,
+        )
+        return {"high": 0, "medium": 1, "low": 2}[band]
+
     def _lock_waiting(self, now: datetime) -> list[QueueEntry]:
         statement = (
             select(QueueEntry)
@@ -822,6 +850,9 @@ class MatchmakingService:
             for entry in entries
             if exclude_users is None or entry.user_id not in exclude_users
         ]
+        trust_scores = (
+            self._trust_scores({entry.user_id for entry in pending}) if mode == "casual" else {}
+        )
         formed = 0
         while len(pending) >= needed:
             base = pending[0]
@@ -849,14 +880,41 @@ class MatchmakingService:
                     if span is None
                     or abs(self._casual_rating(entry, ratings) - anchor_rating) <= span
                 ]
-                candidates = sorted(
-                    near,
-                    key=lambda entry: (
+                waited = now - ensure_utc(base.created_at)
+                base_band = self._trust_rank(base.user_id, trust_scores)
+
+                def casual_key(
+                    entry: QueueEntry,
+                    *,
+                    base_band: int = base_band,
+                    waited: timedelta = waited,
+                    anchor_rating: float = anchor_rating,
+                ) -> tuple[int, int, float, datetime, str]:
+                    band = self._trust_rank(entry.user_id, trust_scores)
+                    distance = abs(band - base_band)
+                    # Preferência suave: a banda própria vem primeiro; a
+                    # adjacente entra após N minutos e qualquer banda após M.
+                    # Nada é excluído — o fallback é a própria lista completa.
+                    if waited < self._trust_expand:
+                        tier = 0 if distance == 0 else 1
+                        # Antes de N só a própria faixa é preferida; as demais
+                        # continuam no fallback por rating, sem bloquear.
+                        band_order = distance if tier == 0 else 0
+                    elif waited < self._trust_any:
+                        tier = 0 if distance <= 1 else 1
+                        band_order = distance
+                    else:
+                        tier = 0
+                        band_order = distance
+                    return (
+                        tier,
+                        band_order,
                         abs(self._casual_rating(entry, ratings) - anchor_rating),
                         entry.created_at,
                         str(entry.id),
-                    ),
-                )
+                    )
+
+                candidates = sorted(near, key=casual_key)
             for candidate in candidates:
                 if len(selected) == needed:
                     break

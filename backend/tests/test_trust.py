@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.modules.ratings.models import TrustAccount, TrustEvent
-from app.modules.ratings.trust import TrustService
+from app.modules.ratings.trust import TrustService, trust_band
 from tests.helpers_results import make_token, make_user
 from tests.test_bookings_api import api_client
 from tests.test_matchmaking_api import (
@@ -17,6 +17,16 @@ from tests.test_matchmaking_api import (
     give_sport_profile,
     seed_format,
 )
+
+
+def test_trust_band_cutoffs() -> None:
+    assert trust_band(100) == "high"
+    assert trust_band(80) == "high"
+    assert trust_band(79) == "medium"
+    assert trust_band(50) == "medium"
+    assert trust_band(49) == "low"
+    assert trust_band(0) == "low"
+    assert trust_band(70, high_min=90, medium_min=60) == "medium"
 
 
 def test_no_show_penalty_recurrence_and_restriction(db_session: Session) -> None:

@@ -202,6 +202,12 @@ class Settings(BaseSettings):
     matchmaking_slot_minutes: int = Field(default=30, ge=5, le=60)
     matchmaking_min_lead_minutes: int = Field(default=120, ge=0, le=1440)
     matchmaking_max_radius_km: int = Field(default=30, ge=1, le=200)
+    # Faixas de Trust Factor no casual (ADR 0086, PROPOSED). São preferência
+    # suave: nunca bloqueiam a formação quando falta gente.
+    matchmaking_trust_band_high_min: int = Field(default=80, ge=0, le=100)
+    matchmaking_trust_band_medium_min: int = Field(default=50, ge=0, le=100)
+    matchmaking_trust_band_expand_minutes: int = Field(default=3, ge=0, le=1440)
+    matchmaking_trust_band_any_minutes: int = Field(default=8, ge=0, le=1440)
 
     # Fotos de quadra (Fase 12A). O storage local é privado e não é servido
     # estaticamente; produção exige decisão de storage de objetos.
@@ -457,6 +463,22 @@ class Settings(BaseSettings):
     @property
     def webauthn_origins(self) -> list[str]:
         return [self.webauthn_origin_android, self.webauthn_origin_web]
+
+    @model_validator(mode="after")
+    def validate_matchmaking_trust_bands(self) -> Self:
+        """Faixas precisam ser ordenadas e a janela de alargamento coerente."""
+
+        if self.matchmaking_trust_band_high_min <= self.matchmaking_trust_band_medium_min:
+            raise ValueError(
+                "JOGA_MATCHMAKING_TRUST_BAND_HIGH_MIN deve ser maior que "
+                "JOGA_MATCHMAKING_TRUST_BAND_MEDIUM_MIN"
+            )
+        if self.matchmaking_trust_band_any_minutes < self.matchmaking_trust_band_expand_minutes:
+            raise ValueError(
+                "JOGA_MATCHMAKING_TRUST_BAND_ANY_MINUTES deve ser maior ou igual a "
+                "JOGA_MATCHMAKING_TRUST_BAND_EXPAND_MINUTES"
+            )
+        return self
 
     @model_validator(mode="after")
     def validate_app_version_policy(self) -> Self:
