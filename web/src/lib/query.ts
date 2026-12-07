@@ -99,4 +99,6 @@ export const queryKeys = {
   adminObservabilityUser: (userId: string, key: string) =>
     ["admin", "observability", "users", userId, key] as const,
   adminObservabilityIp: (ip: string) => ["admin", "observability", "ips", ip] as const,
+  adminFinanceEvents: (key: string, offset: number) =>
+    ["admin", "finance", "events", "list", key, offset] as const,
 };

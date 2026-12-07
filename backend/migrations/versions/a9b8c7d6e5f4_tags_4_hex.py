@@ -1,7 +1,7 @@
 """tags de usuário e clã com 4 hexadecimais
 
 Revision ID: a9b8c7d6e5f4
-Revises: e6f7a8b9c0d1
+Revises: f7a8b9c0d1e2
 Create Date: 2026-12-07 00:00:00.000000
 
 Reduz ``users.tag`` e ``clans.tag`` para ``#`` + 4 hex. O backfill corta as
@@ -20,7 +20,7 @@ from alembic import op
 from sqlalchemy.engine import Connection
 
 revision: str = "a9b8c7d6e5f4"
-down_revision: str | Sequence[str] | None = "e6f7a8b9c0d1"
+down_revision: str | Sequence[str] | None = "f7a8b9c0d1e2"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

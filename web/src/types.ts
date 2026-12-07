@@ -1054,3 +1054,40 @@ export interface ObservabilityExportFile {
   rows: number;
   truncated: boolean;
 }
+
+/** Evento do extrato financeiro (`finance_events`), somente leitura. */
+export interface FinanceEvent {
+  id: string;
+  event_type: string;
+  occurred_at: string;
+  recorded_at: string;
+  user_id: string | null;
+  ref_type: string | null;
+  ref_id: string | null;
+  amount_cents: number | null;
+  currency: string;
+  metadata: Record<string, unknown>;
+  source: string;
+  dedupe_key: string | null;
+  created_at: string;
+}
+
+export interface FinanceEventListResponse {
+  items: FinanceEvent[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface FinanceEventFilters {
+  from?: string;
+  to?: string;
+  eventType?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export interface FinanceExportFile {
+  blob: Blob;
+  filename: string;
+}

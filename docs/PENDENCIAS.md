@@ -208,6 +208,31 @@ A implementação usa `eligible_at = starts_at + release_delay_hours` (padrão 2
   painel consumir receita diferida/reembolso.
 - **Rollout:** `catalog_v2_enabled` segue falsa por padrão; definir ambiente e critério para ligar.
 
+## Backlog de dados financeiros (2026-12-07)
+
+Especificação canônica: `docs/ESPECIFICACAO_DADOS_FINANCEIROS.md`. O extrato
+`finance_events` e `GET /api/v1/admin/finance/events` já estão implementados; o
+restante segue a ordem abaixo, em que **1 é a prioridade de execução**.
+
+| # | Item | Pendência |
+|---:|---|---|
+| **1** | `payment_fees` | **Pendente.** Campos `payment_id`, `method`, `installments`, `psp_fee_cents`, `psp_fee_rate_bps`, `net_amount_cents`, `settlement_date` e `fee_source`; extrair do Mercado Pago `fee_details`, `net_received_amount` e `money_release_date`; simulador determinístico; `payment.approved` passa a levar `method`, `installments`, `psp_fee_cents`, `net_amount_cents`, `settlement_date` e `fee_source`. |
+| 2 | `chargebacks` | **Pendente.** Campos `payment_id`, `opened_at`, `reason_code`, `amount_cents`, `outcome`, `evidence_ref` e `decided_at`; eventos `chargeback.opened` e `chargeback.decided`. |
+| 3 | Metadata v1 | **Pendente.** Schema versionado por `event_type` (`schema_version`), com chaves obrigatórias por evento. |
+| 4 | Eventos faltantes | **Pendente.** Emitir `pass.renewed`, `chargeback.*`, `xp.capped` e `season.closed`. |
+| 5 | Papel `finance_read`/serviço | **Pendente.** Leitura financeira separada do platform admin e credencial de serviço para exportação, sem escrita. |
+| 6 | Cursor | **Pendente.** Paginação por `after_id`/`before_id`, sem depender de `offset`. |
+| 7 | CSV mensal imutável | **Pendente.** Fechamento mensal imutável; **não há CSV diário**. |
+| 8 | Critério de aceite | **Pendente.** `receita − psp_fee − custo de quadra − reembolsos − chargebacks = ledger`, conferido no fechamento. |
+| 9 | Privacidade e retenção | **Pendente.** Nos eventos financeiros, só `user_id`; 5 anos para pagamento/fiscal; 2 temporadas para ticket/XP; nunca e-mail, CPF, telefone, nome ou chat. |
+
+**Lacunas de modelo ainda abertas:** reembolso parcial; `kind = 'plan'`; origem
+do lote (`season_id`, `track`, `track_level`, `claim_id`, `unit_cost_cents`);
+`season_rules` (`daily_xp_cap`, `free_tickets_enabled`,
+`pass_track_window_days`, `free_track_window_days`, `ticket_cost_cents`,
+`tax_rate_bps`); `xp_daily`; `finance_monthly`; e `season.closed` com os
+agregados do fechamento.
+
 ## Dívidas técnicas conhecidas
 
 - `MercadoPagoAdapter` usa credenciais do ambiente; testes continuam em simulador. Validação com credenciais reais pendente (MP-03).
@@ -307,6 +332,15 @@ Decisão de produto de 29/11/2026: a reserva avulsa de quadra é removida e a qu
 | Fórmula da evolução do rateio de 50% (“prevalece o valor individual”) | P1 | Produto |
 | Comunicação da criação gratuita para grupo fechado e da chave de lobby para abrir à fila (ADR 0082), substituindo a mensagem de passe obrigatório | P1 | Produto |
 
+
+## Tags de quatro caracteres (ADR 0087)
+
+- **PLANNED:** usuários e clãs com `#` + 4 hexadecimais maiúsculos, gerados pelo
+  servidor; clã deixa de digitar a tag e a edição não a altera.
+- **PLANNED:** busca por `nome#tag` e `#tag` no novo formato.
+- **PLANNED:** migração/backfill — usuários cortados para os 4 primeiros hex com
+  colisão determinística; clãs existentes convertidos para 4 hex; atualização
+  do app, painel e testes.
 
 ## Regra de avanço
 
