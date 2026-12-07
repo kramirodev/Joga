@@ -203,10 +203,11 @@ def test_clan_rejects_nul_and_filters_literal_wildcards(
     token = make_token(db_session, user_id)
     headers = bearer(token)
 
+    # ``tag`` enviada pelo cliente é ignorada; NUL em nome/descrição continua
+    # rejeitado pelo validador de texto.
     for payload in (
         {"name": f"Cla{NUL}", "tag": "CLN"},
-        {"name": "Clã Teste", "tag": f"C{NUL}"},
-        {"name": "Clã Teste", "tag": "CLT", "description": f"desc{NUL}"},
+        {"name": "Clã Teste", "tag": f"C{NUL}", "description": f"desc{NUL}"},
     ):
         rejected = api.post("/api/v1/clans", headers=headers, json=payload)
         assert rejected.status_code == 422, rejected.text

@@ -39,14 +39,14 @@ class Clan(Base):
         CheckConstraint("status IN ('active', 'archived')", name="status_valid"),
         CheckConstraint("length(name) BETWEEN 3 AND 40", name="name_length_valid"),
         CheckConstraint(
-            "length(tag) BETWEEN 3 AND 8 AND substr(tag, 1, 1) = '#'",
+            "length(tag) = 5 AND substr(tag, 1, 1) = '#'",
             name="tag_length_valid",
         ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     name: Mapped[str] = mapped_column(String(40), nullable=False, unique=True)
-    tag: Mapped[str] = mapped_column(String(8), nullable=False, unique=True)
+    tag: Mapped[str] = mapped_column(String(5), nullable=False, unique=True)
     description: Mapped[str | None] = mapped_column(String(280), nullable=True)
     emblem_ref: Mapped[str | None] = mapped_column(String(120), nullable=True)
     join_policy: Mapped[str] = mapped_column(

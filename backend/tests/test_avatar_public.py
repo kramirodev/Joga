@@ -141,7 +141,7 @@ def test_clan_members_list_mixes_avatar_and_null(public_api: PublicApi) -> None:
     member_with = make_user(api.session)
     member_without = make_user(api.session)
     expected = give_avatar(api, member_with)
-    clan = Clan(name="Time do Avatar", tag="#AVT", join_policy="open", created_by=owner)
+    clan = Clan(name="Time do Avatar", tag="#A1B2", join_policy="open", created_by=owner)
     api.session.add(clan)
     api.session.flush()
     for user_id, role in ((owner, "owner"), (member_with, "member"), (member_without, "member")):
