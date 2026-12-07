@@ -12,7 +12,9 @@ from sqlalchemy.orm import Session
 
 from app.api.v1.auth import get_current_session
 from app.infrastructure.database.dependency import get_session
+from app.modules.identity.clock import utcnow
 from app.modules.identity.sessions import AuthenticatedSession
+from app.modules.presence.online import online_user_ids
 from app.modules.push.service import PushError, PushService
 from app.modules.ratelimit.service import RateLimitExceeded
 from app.modules.realtime.manager import manager
@@ -43,6 +45,7 @@ class FriendView(BaseModel):
     user_id: UUID
     display_name: str | None
     tag: str
+    online: bool
 
 
 class FriendsResponse(BaseModel):
@@ -201,12 +204,25 @@ def list_friends(
     session: Annotated[Session, Depends(get_session)],
 ) -> FriendsResponse:
     rows = SocialService(session).list_friends(current.user_id)
-    return FriendsResponse(
-        friends=[
-            FriendView(user_id=row.user_id, display_name=row.display_name, tag=row.tag)
-            for row in rows
-        ]
+    online = online_user_ids(session, [row.user_id for row in rows], utcnow())
+    friends = [
+        FriendView(
+            user_id=row.user_id,
+            display_name=row.display_name,
+            tag=row.tag,
+            online=row.user_id in online,
+        )
+        for row in rows
+    ]
+    friends.sort(
+        key=lambda item: (
+            not item.online,
+            (item.display_name or "").casefold(),
+            item.tag,
+            str(item.user_id),
+        )
     )
+    return FriendsResponse(friends=friends)
 
 
 @router.get("/friends/requests", response_model=FriendRequestsResponse)
@@ -313,7 +329,12 @@ def list_blocks(
     rows = SocialService(session).list_blocks(current.user_id)
     return BlocksResponse(
         blocks=[
-            FriendView(user_id=row.user_id, display_name=row.display_name, tag=row.tag)
+            FriendView(
+                user_id=row.user_id,
+                display_name=row.display_name,
+                tag=row.tag,
+                online=False,
+            )
             for row in rows
         ]
     )
