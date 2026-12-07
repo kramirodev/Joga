@@ -4,6 +4,7 @@ import { View } from 'react-native';
 import { api } from '../api/client';
 import type { CourtHistory, Passport } from '../api/types';
 import { useApp } from '../state/app';
+import { eloFromProgress } from '../state/elo';
 import { useTheme, useNav } from '../state/context';
 import {
   Badge,
@@ -27,7 +28,7 @@ import {
   TextBtn,
   Txt,
 } from '../ui/kit';
-import { divisionLabel, formatDateShort, formatTime } from '../ui/datetime';
+import { formatDateShort, formatTime } from '../ui/datetime';
 import { Text } from '../ui/text';
 import type { ScreenDef } from './types';
 
@@ -177,7 +178,12 @@ function StatsEvolution() {
       <Card>
         <Kv
           label="Divisão atual"
-          value={`${divisionLabel(rating.division)} · ${Math.round((rating.progress ?? 0) * 100)}%`}
+          value={(() => {
+            const elo = eloFromProgress(rating.division, rating.progress, rating.provisional);
+            return elo.pointsInSubdivision != null
+              ? `${elo.label} · ${elo.pointsInSubdivision}/100`
+              : elo.label;
+          })()}
         />
         <Kv label="Partidas" value={String(rating.matches_played)} />
         <Kv label="Posição" value={rating.position ? `#${rating.position}` : '—'} />

@@ -29,6 +29,7 @@ import { catalogStatusLabel } from '../ui/catalog';
 import { Kicker, Muted, ScreenHero, SectionTitle } from '../ui/editorial';
 import { displayFamily } from '../ui/theme';
 import { Icon } from '../ui/icons';
+import { InsigniaMark } from '../ui/InsigniaMark';
 import { Text } from '../ui/text';
 import type { ScreenDef } from './types';
 
@@ -1066,6 +1067,7 @@ function Badges() {
   }, [loadSeason]);
   const badgeNames = badges.map((item) => ({
     name: item.name,
+    code: item.code,
     sub: item.kind,
     equipped: item.equipped_slot !== null,
   }));
@@ -1080,9 +1082,10 @@ function Badges() {
         <View style={{ flexDirection: 'row', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
           {equipped.length ? (
             equipped.map((item) => (
-              <Badge key={item.name} tone="lime">
-                {item.name.toUpperCase()}
-              </Badge>
+              <View key={item.name} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <InsigniaMark code={item.code} name={item.name} size={22} />
+                <Badge tone="lime">{item.name.toUpperCase()}</Badge>
+              </View>
             ))
           ) : (
             <Txt variant="tiny">Nenhuma insígnia equipada.</Txt>
@@ -1111,7 +1114,12 @@ function Badges() {
                   borderBottomColor: palette.line,
                 }}
               >
-                <Badge tone="lime">{item.name.slice(0, 12).toUpperCase()}</Badge>
+                <InsigniaMark
+                  code={item.code}
+                  name={item.name}
+                  size={30}
+                  fallback={<Badge tone="lime">{item.name.slice(0, 12).toUpperCase()}</Badge>}
+                />
                 <View style={{ flex: 1 }}>
                   <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
                     {item.name}

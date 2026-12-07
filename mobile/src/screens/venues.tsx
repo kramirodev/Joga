@@ -15,6 +15,8 @@ import type {
 } from '../api/types';
 import { useApp } from '../state/app';
 import { lobbyIdFromQueue } from '../state/queueState';
+import { eloFromProgress } from '../state/elo';
+import { honorRecordFor, honorWindowStatus } from '../state/honor';
 import { useNav, useTheme, type Params } from '../state/context';
 import { useActiveInterval } from '../state/useActiveInterval';
 import { IdentityBadge } from '../ui/IdentityBadge';
@@ -49,7 +51,6 @@ import {
 import {
   cents,
   dateOnly,
-  divisionLabel,
   shortDateTime,
   timeOnly,
   zonedShortDateTime,
@@ -74,6 +75,7 @@ import {
   venueFilterParams,
   type VenueFilters,
 } from '../ui/venueFilters';
+import { HonorScreen } from './honor';
 import { Text } from '../ui/text';
 import { Muted, Kicker, ScreenHero } from '../ui/editorial';
 import { displayFamily } from '../ui/theme';
@@ -2912,6 +2914,11 @@ function MatchDetail() {
     }
   }, [matchId, session]);
   const rating = primaryFormatId ? ratings[primaryFormatId] : undefined;
+  const matchElo = eloFromProgress(
+    rating?.division ?? null,
+    rating?.progress ?? null,
+    !!rating?.provisional,
+  );
   const participants = match?.participants ?? [];
   const teamA = participants.filter((item) => item.team === 1);
   const teamB = participants.filter((item) => item.team === 2);
@@ -2930,6 +2937,8 @@ function MatchDetail() {
           ? 'ENCERRADA'
           : 'EM ANDAMENTO';
   const checkedIn = participants.filter((item) => item.status === 'checked_in').length;
+  const honorStatus = honorWindowStatus(match);
+  const honorDone = !!honorRecordFor(match?.id);
   return (
     <Page
       brandHeader
@@ -2998,12 +3007,30 @@ function MatchDetail() {
               fontVariant: ['tabular-nums'],
             }}
           >
-            {rating
-              ? `${rating.provisional ? 'Provisório' : divisionLabel(rating.division)} · `
-              : ''}
+            {rating ? `${matchElo.label} · ` : ''}
             {`${participants.length} jogadores`}
           </Text>
         </View>
+
+        {matchElo.barPercent != null ? (
+          <View
+            style={{
+              height: 4,
+              borderRadius: 2,
+              backgroundColor: palette.line,
+              overflow: 'hidden',
+              marginTop: -2,
+            }}
+          >
+            <View
+              style={{
+                width: `${matchElo.barPercent}%`,
+                height: 4,
+                backgroundColor: palette.lime,
+              }}
+            />
+          </View>
+        ) : null}
 
         <View
           style={{
@@ -3058,6 +3085,30 @@ function MatchDetail() {
               : 'O resultado é registrado após o check-in dos jogadores.'}
         </Text>
       </View>
+
+      {honorStatus === 'open' && !honorDone ? (
+        <Card tone="flat" padding={16}>
+          <Row between gap={8}>
+            <Badge tone="lime">ATÉ 2</Badge>
+            <Txt variant="tiny">Janela de 48 h após a partida</Txt>
+          </Row>
+          <Txt variant="h3" style={{ marginTop: 8 }}>
+            Honre quem jogou bem
+          </Txt>
+          <Txt variant="tiny" style={{ marginTop: 4 }}>
+            Escolha até 2 jogadores, colegas ou adversários. Um único tipo de honra, sem contagem
+            pública.
+          </Txt>
+          <Btn
+            small
+            block={false}
+            tone="primary"
+            onPress={() => nav.go('honor', { matchId: match?.id })}
+          >
+            Honrar jogadores · até 2
+          </Btn>
+        </Card>
+      ) : null}
 
       <View
         style={{
@@ -3534,5 +3585,6 @@ export const venueScreens: ScreenDef[] = [
   { id: 'matches', tab: 'partidas', render: () => <Matches /> },
   { id: 'match-history', tab: 'partidas', render: () => <MatchHistory /> },
   { id: 'match-detail', tab: 'partidas', immersive: true, render: () => <MatchDetail /> },
+  { id: 'honor', tab: 'partidas', immersive: true, render: () => <HonorScreen /> },
   { id: 'booking-history', tab: 'perfil', render: () => <BookingHistory /> },
 ];

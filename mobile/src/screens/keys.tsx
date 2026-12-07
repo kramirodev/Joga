@@ -1,0 +1,369 @@
+import { useCallback, useEffect, useState } from 'react';
+import { View } from 'react-native';
+
+import { api, ApiError } from '../api/client';
+import type { LobbyKeyLedgerEntry, LobbyKeys } from '../api/types';
+import { useApp } from '../state/app';
+import { useNav, useTheme } from '../state/context';
+import { shortDateTime, dateOnly } from '../ui/datetime';
+import { ScreenHero, SectionTitle } from '../ui/editorial';
+import { Icon } from '../ui/icons';
+import {
+  Badge,
+  Btn,
+  Card,
+  Chip,
+  ChipRow,
+  EmptyState,
+  LoadingState,
+  Notice,
+  Page,
+  Row,
+  TextBtn,
+  Txt,
+} from '../ui/kit';
+import { Text } from '../ui/text';
+import { displayFamily } from '../ui/theme';
+
+type LedgerFilter = 'all' | 'gained' | 'used';
+
+function balanceOf(data: LobbyKeys | null): number | null {
+  if (!data) {
+    return null;
+  }
+  const value = data.balance ?? data.keys ?? data.available;
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function ledgerOf(data: LobbyKeys | null): LobbyKeyLedgerEntry[] {
+  return data?.ledger ?? data?.history ?? data?.entries ?? [];
+}
+
+function expiryOf(data: LobbyKeys | null): string | null {
+  return data?.expires_at ?? data?.valid_until ?? data?.season?.ends_at ?? null;
+}
+
+function entryDate(entry: LobbyKeyLedgerEntry): string | null {
+  const value = entry.occurred_at ?? entry.created_at;
+  return value ? shortDateTime(value) : null;
+}
+
+function entryDelta(entry: LobbyKeyLedgerEntry): number {
+  if (typeof entry.delta === 'number') {
+    return entry.delta;
+  }
+  if (typeof entry.amount === 'number') {
+    return entry.amount;
+  }
+  const kind = `${entry.kind ?? ''} ${entry.reason ?? ''}`.toLowerCase();
+  return kind.includes('us') || kind.includes('spent') || kind.includes('consume') ? -1 : 1;
+}
+
+function entryKind(entry: LobbyKeyLedgerEntry): LedgerFilter {
+  return entryDelta(entry) < 0 ? 'used' : 'gained';
+}
+
+function entryLabel(entry: LobbyKeyLedgerEntry): string {
+  if (entry.label) {
+    return entry.label;
+  }
+  if (entry.description) {
+    return entry.description;
+  }
+  const reason = (entry.reason ?? entry.kind ?? '').toLowerCase();
+  if (reason.includes('pass') || reason.includes('passe')) {
+    return 'Ganhou · Passe';
+  }
+  if (reason.includes('referral') || reason.includes('indic')) {
+    return 'Ganhou · Indicação';
+  }
+  if (reason.includes('refund') || reason.includes('devol')) {
+    return 'Devolveu · Lobby cancelado';
+  }
+  if (reason.includes('spent') || reason.includes('us')) {
+    return 'Usou · Lobby aberto';
+  }
+  return 'Movimento de chave';
+}
+
+/**
+ * Carteira de chaves de lobby. O backend devolve o contrato em
+ * `GET /me/lobby-keys`; quando a rota ainda não existe (404) a tela assume o
+ * estado honesto e não inventa saldo nem extrato.
+ */
+export function LobbyKeysScreen() {
+  const nav = useNav();
+  const { palette } = useTheme();
+  const { session, profile, loadProfile } = useApp();
+  const [data, setData] = useState<LobbyKeys | null>(null);
+  const [status, setStatus] = useState<'loading' | 'ready' | 'unavailable' | 'error'>(
+    session ? 'loading' : 'unavailable',
+  );
+  const [retry, setRetry] = useState(0);
+  const [filter, setFilter] = useState<LedgerFilter>('all');
+
+  useEffect(() => {
+    if (!session) {
+      return;
+    }
+    let active = true;
+    api.lobbyKeys
+      .get(session.accessToken)
+      .then((value) => {
+        if (active) {
+          setData(value);
+          setStatus('ready');
+        }
+      })
+      .catch((error) => {
+        if (!active) {
+          return;
+        }
+        const code = error instanceof ApiError ? error.code : '';
+        const notFound =
+          (error instanceof ApiError && error.status === 404) ||
+          code === 'not_found' ||
+          code === 'lobby_keys_unavailable';
+        setStatus(notFound ? 'unavailable' : 'error');
+      });
+    return () => {
+      active = false;
+    };
+  }, [retry, session]);
+
+  useEffect(() => {
+    if (session && !profile) {
+      loadProfile().catch(() => undefined);
+    }
+  }, [loadProfile, profile, session]);
+
+  const balance = balanceOf(data);
+  const expiresAt = expiryOf(data);
+  const ledger = ledgerOf(data);
+  const filtered = ledger.filter((entry) => filter === 'all' || entryKind(entry) === filter);
+  const seasonLabel = profile ? `Temporada ${new Date().getFullYear()}` : 'Temporada';
+  const used = ledger.filter((entry) => entryKind(entry) === 'used').length;
+  const gained = ledger.filter((entry) => entryKind(entry) === 'gained').length;
+
+  const retryLoad = useCallback(() => {
+    setStatus('loading');
+    setRetry((value) => value + 1);
+  }, []);
+
+  if (status === 'loading') {
+    return (
+      <Page brandHeader title="Chaves de lobby">
+        <LoadingState label="Consultando suas chaves." />
+      </Page>
+    );
+  }
+
+  return (
+    <Page brandHeader>
+      <ScreenHero
+        title={'CHAVES\nDE LOBBY'}
+        titleSize={54}
+        titleLines={2}
+        titleWidth="68%"
+        kicker={`${seasonLabel} · passe`}
+        subtitle="Cada chave abre um lobby na fila casual. Quem entra só por convite não gasta."
+      />
+      <Row between wrap gap={8}>
+        <Badge tone="lime">{balance == null ? 'SALDO INDISPONÍVEL' : `${balance} CHAVES`}</Badge>
+        <Txt variant="tiny" style={{ fontVariant: ['tabular-nums'] }}>
+          {expiresAt ? `Expira em ${dateOnly(expiresAt)}` : 'Expira no fim da temporada'}
+        </Txt>
+      </Row>
+
+      {status === 'unavailable' ? (
+        <Notice tone="orange" icon="info">
+          O servidor ainda não expõe suas chaves nesta versão. Assim que a rota entrar no ar, saldo,
+          validade e extrato aparecem aqui — nada é inventado no app.
+        </Notice>
+      ) : status === 'error' ? (
+        <View style={{ gap: 8 }}>
+          <Notice tone="orange" icon="alert">
+            Não foi possível consultar suas chaves agora.
+          </Notice>
+          <TextBtn onPress={retryLoad}>Tentar de novo</TextBtn>
+        </View>
+      ) : null}
+
+      <Card tone="flat" padding={16}>
+        <Row between gap={12}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Txt variant="label">Saldo de chaves</Txt>
+            <Text
+              style={{
+                marginTop: 2,
+                fontFamily: displayFamily,
+                fontSize: 58,
+                lineHeight: 60,
+                color: palette.ink,
+                fontVariant: ['tabular-nums'],
+              }}
+            >
+              {balance == null ? '—' : balance}
+            </Text>
+            <Txt variant="tiny">
+              {balance == null
+                ? 'Aguardando o servidor'
+                : balance === 1
+                  ? '1 chave disponível'
+                  : `${balance} chaves disponíveis`}
+            </Txt>
+          </View>
+          <Icon name="lock" size={38} color={palette.limeDeep} />
+        </Row>
+        <Txt variant="tiny" style={{ marginTop: 10 }}>
+          1 chave = 1 lobby aberto na fila casual. Lobby só de convidados é grátis.
+        </Txt>
+      </Card>
+
+      {balance === 0 || (status === 'ready' && balance == null) ? (
+        <Card tone="flat" padding={14}>
+          <Txt variant="label">Você está sem chaves no momento</Txt>
+          <Txt variant="tiny" style={{ marginTop: 4 }}>
+            Ganhe no passe ou indique um amigo para abrir lobbies à fila.
+          </Txt>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
+            <Btn small block={false} tone="primary" onPress={() => nav.go('season-track')}>
+              Ganhar no passe
+            </Btn>
+            <Btn small block={false} tone="ghost" onPress={() => nav.go('add-friend')}>
+              Indicar amigo
+            </Btn>
+          </View>
+        </Card>
+      ) : null}
+
+      <View style={{ gap: 10 }}>
+        <SectionTitle right={<Badge>{`${gained} ganhas · ${used} usadas`}</Badge>}>
+          Como ganhar
+        </SectionTitle>
+        <Card tone="flat" padding={14}>
+          <Row between gap={12} style={{ alignItems: 'flex-start' }}>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Txt variant="label">Passe: níveis 12, 20 e 28</Txt>
+              <Txt variant="tiny" style={{ marginTop: 3 }}>
+                Cada marco da trilha libera 1 chave de lobby para esta temporada.
+              </Txt>
+            </View>
+            <TextBtn onPress={() => nav.go('season-track')}>Ver trilha</TextBtn>
+          </Row>
+          <View
+            style={{
+              marginTop: 12,
+              paddingTop: 12,
+              borderTopWidth: 1,
+              borderTopColor: palette.line,
+            }}
+          >
+            <Row between gap={12} style={{ alignItems: 'flex-start' }}>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Txt variant="label">Indicação: +1 chave por indicação válida</Txt>
+                <Txt variant="tiny" style={{ marginTop: 3 }}>
+                  Liberada quando o amigo convidado concluir a primeira partida real.
+                </Txt>
+              </View>
+              <TextBtn onPress={() => nav.go('add-friend')}>Indicar</TextBtn>
+            </Row>
+          </View>
+        </Card>
+      </View>
+
+      <View style={{ gap: 10 }}>
+        <Row between>
+          <SectionTitle>Extrato de chaves</SectionTitle>
+          <Txt variant="tiny">{ledger.length}</Txt>
+        </Row>
+        <ChipRow>
+          <Chip on={filter === 'all'} onPress={() => setFilter('all')}>
+            Todas
+          </Chip>
+          <Chip on={filter === 'gained'} onPress={() => setFilter('gained')}>
+            Ganhas
+          </Chip>
+          <Chip on={filter === 'used'} onPress={() => setFilter('used')}>
+            Usadas
+          </Chip>
+        </ChipRow>
+        {filtered.length === 0 ? (
+          <EmptyState
+            title={ledger.length === 0 ? 'Nenhum movimento ainda' : 'Nada neste filtro'}
+            text={
+              ledger.length === 0
+                ? 'Ganhos e usos de chave aparecem aqui assim que acontecem.'
+                : 'Seus outros movimentos continuam no extrato completo.'
+            }
+            actions={
+              filter !== 'all' ? (
+                <Btn tone="ghost" onPress={() => setFilter('all')}>
+                  Ver todas
+                </Btn>
+              ) : undefined
+            }
+          />
+        ) : (
+          <Card tone="flat" padding={0}>
+            {filtered.map((entry, index) => {
+              const delta = entryDelta(entry);
+              return (
+                <View
+                  key={entry.id ?? `${entryLabel(entry)}-${index}`}
+                  style={{
+                    paddingHorizontal: 14,
+                    paddingVertical: 12,
+                    borderBottomWidth: index === filtered.length - 1 ? 0 : 1,
+                    borderBottomColor: palette.line,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 10,
+                  }}
+                >
+                  <Icon
+                    name={delta < 0 ? 'lock' : 'check'}
+                    size={18}
+                    color={delta < 0 ? palette.muted : palette.limeDeep}
+                  />
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text
+                      numberOfLines={1}
+                      style={{
+                        fontSize: 13.5,
+                        lineHeight: 18,
+                        fontWeight: '800',
+                        color: palette.ink,
+                      }}
+                    >
+                      {entryLabel(entry)}
+                    </Text>
+                    {entryDate(entry) ? <Txt variant="tiny">{entryDate(entry)}</Txt> : null}
+                  </View>
+                  <Text
+                    style={{
+                      fontFamily: displayFamily,
+                      fontSize: 20,
+                      lineHeight: 22,
+                      color: delta < 0 ? palette.muted : palette.ink,
+                      fontVariant: ['tabular-nums'],
+                    }}
+                  >
+                    {delta > 0 ? `+${delta}` : String(delta)}
+                  </Text>
+                </View>
+              );
+            })}
+          </Card>
+        )}
+      </View>
+
+      <Btn tone="primary" icon="plus" onPress={() => nav.go('lobby-create')}>
+        Usar chave em um lobby
+      </Btn>
+      <Txt variant="tiny">
+        A chave volta para você se o lobby for cancelado. O saldo é confirmado pelo servidor.
+      </Txt>
+    </Page>
+  );
+}

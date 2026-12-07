@@ -4,6 +4,7 @@ import {
   BackHandler,
   FlatList,
   Image,
+  Keyboard,
   Pressable,
   RefreshControl,
   useWindowDimensions,
@@ -53,13 +54,11 @@ import {
   memberDisplayName,
   mergeChatRows,
   myRoleLabel,
-  normalizeTagInput,
   sortMembers,
-  tagIsValid,
-  tagPayload,
   type ChatRow,
 } from '../state/clanSocial';
 import { lobbyIdFromQueue } from '../state/queueState';
+import { eloFromProgress } from '../state/elo';
 import { notificationRouteFor } from '../state/notificationRoutes';
 import { friendSearchPrefill } from '../state/profileState';
 import {
@@ -2228,14 +2227,13 @@ function ClanDiscovery() {
 
 function ClanCreate() {
   const nav = useNav();
+  const { palette } = useTheme();
   const { session, loadClan } = useApp();
   const [name, setName] = useState('');
-  const [tagCore, setTagCore] = useState('');
   const [description, setDescription] = useState('');
   const [busy, setBusy] = useState(false);
   const [attempted, setAttempted] = useState(false);
   const [nameError, setNameError] = useState<string | null>(null);
-  const [tagError, setTagError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const submitLock = useRef(false);
   const mounted = useRef(true);
@@ -2249,20 +2247,14 @@ function ClanCreate() {
 
   const trimmedName = name.trim();
   const nameOk = trimmedName.length >= 3 && trimmedName.length <= 40;
-  const tagOk = tagIsValid(tagCore);
   const showNameError = nameError ?? (attempted && !nameOk ? 'Use de 3 a 40 caracteres.' : null);
-  const showTagError =
-    tagError ??
-    (tagCore.length > 0 && !tagOk ? 'Use de 2 a 7 letras ou números.' : null) ??
-    (attempted && !tagOk ? 'A tag é obrigatória: 2 a 7 letras ou números.' : null);
-  const canSubmit = nameOk && tagOk && !busy;
+  const canSubmit = nameOk && !busy;
 
   const submit = async () => {
     setAttempted(true);
     setNameError(null);
-    setTagError(null);
     setFormError(null);
-    if (!nameOk || !tagOk || submitLock.current) {
+    if (!nameOk || submitLock.current) {
       return;
     }
     if (!session) {
@@ -2272,10 +2264,10 @@ function ClanCreate() {
     submitLock.current = true;
     setBusy(true);
     try {
+      // A tag é gerada pelo backend; o app não envia `tag` no payload.
       await api.clans.create(
         session.accessToken,
         trimmedName,
-        tagPayload(tagCore),
         description.trim().length > 0 ? description.trim() : null,
       );
       try {
@@ -2293,17 +2285,12 @@ function ClanCreate() {
         return;
       }
       const code = apiErrorCode(error);
-      if (code === 'tag_invalid') {
-        setTagError('Tag inválida: use 2 a 7 letras ou números.');
-      } else if (code === 'tag_taken') {
-        setTagError('Esta tag já está em uso. Escolha outra.');
-      } else if (code === 'name_invalid') {
+      if (code === 'name_invalid') {
         setNameError('Nome inválido: use de 3 a 40 caracteres.');
       } else if (code === 'name_taken') {
         setNameError('Já existe um clã com este nome.');
       } else if (code === 'name_or_tag_taken') {
-        setNameError('Nome ou tag já em uso.');
-        setTagError('Nome ou tag já em uso.');
+        setNameError('Nome ou tag gerada já está em uso. Tente novamente.');
       } else if (code === 'already_in_clan') {
         setFormError('Você já está em um clã. Saia do atual antes de criar outro.');
       } else if (code === 'network_unavailable' || code === 'request_timeout') {
@@ -2340,34 +2327,27 @@ function ClanCreate() {
           </Txt>
         ) : null}
       </Row>
-      <Field label="Tag">
-        <InputPrefix
-          input={
-            <Input
-              value={tagCore}
-              onChangeText={(value) => {
-                setTagCore(normalizeTagInput(value));
-                setTagError(null);
-              }}
-              maxLength={7}
-              autoCapitalize="characters"
-              autoCorrect={false}
-              placeholder="TAG"
-              style={{ borderWidth: 0, borderRadius: 0, minHeight: 50 }}
-            />
-          }
+      <Card tone="flat" padding={14}>
+        <Row between gap={10}>
+          <Txt variant="label">Tag do clã</Txt>
+          <Badge>GERADA PELO SERVIDOR</Badge>
+        </Row>
+        <Text
+          style={{
+            marginTop: 6,
+            fontFamily: displayFamily,
+            fontSize: 28,
+            lineHeight: 30,
+            letterSpacing: 0.4,
+            color: palette.ink,
+          }}
         >
-          #
-        </InputPrefix>
-      </Field>
-      <Row between>
-        <Txt variant="tiny">{`#${tagCore || '—'} · ${tagCore.length}/7`}</Txt>
-        {showTagError ? (
-          <Txt variant="tiny" align="right" style={{ flexShrink: 1 }}>
-            {showTagError}
-          </Txt>
-        ) : null}
-      </Row>
+          #····
+        </Text>
+        <Txt variant="tiny" style={{ marginTop: 4 }}>
+          A tag tem 4 caracteres e é criada automaticamente. Você não escolhe nem edita.
+        </Txt>
+      </Card>
       <Field label="Descrição">
         <Textarea
           value={description}
@@ -3100,7 +3080,7 @@ type MemberAction = { kind: 'remove' | 'transfer'; member: ClanMember };
 function ClanMembers() {
   const nav = useNav();
   const { palette } = useTheme();
-  const { clan, clanMembers, session, profile, loadClan } = useApp();
+  const { clan, clanMembers, session, profile, loadClan, visualCatalog } = useApp();
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [openFor, setOpenFor] = useState<string | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
@@ -3300,10 +3280,11 @@ function ClanMembers() {
           return (
             <View key={member.user_id}>
               <ListRow last={!expanded && last}>
-                <IdentityBadge
+                <PlayerAvatar
                   size={34}
+                  avatarUrl={member.avatar_url}
                   identity={identityFromSeed(member.user_id)}
-                  palette={palette}
+                  catalog={visualCatalog}
                 />
                 <View style={{ flex: 1 }}>
                   <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
@@ -4088,6 +4069,13 @@ function ClanChat() {
     requestAnimationFrame(() => listRef.current?.scrollToEnd({ animated }));
   };
 
+  // O teclado reduz a área da lista; manter a última mensagem visível evita
+  // que o campo pareça ter "sumido" atrás do teclado.
+  useEffect(() => {
+    const subscription = Keyboard.addListener('keyboardDidShow', () => scrollToEnd(false));
+    return () => subscription.remove();
+  }, []);
+
   const deliver = async (localKey: string, body: string) => {
     if (!session || !clanId || delivering.current.has(localKey)) {
       return;
@@ -4112,6 +4100,7 @@ function ClanChat() {
                 body: saved.body,
                 createdAt: saved.created_at,
                 displayName: saved.display_name,
+                avatarUrl: saved.sender_avatar_url ?? row.avatarUrl,
               }
             : row,
         ),
@@ -4442,7 +4431,12 @@ function ClanChat() {
               ) : null}
             </View>
           ) : null}
-          <IdentityBadge size={24} identity={identityFromSeed(item.senderId)} palette={palette} />
+          <PlayerAvatar
+            size={24}
+            avatarUrl={item.avatarUrl}
+            identity={identityFromSeed(item.senderId)}
+            catalog={visualCatalog}
+          />
           <Txt variant="tiny">
             <Text style={{ fontWeight: '800', color: palette.ink }}>{author}</Text>
             {sentAt ? ` · ${sentAt}` : ''}
@@ -4862,7 +4856,7 @@ function ClanRanking() {
 
 function Ranking() {
   const { palette } = useTheme();
-  const { session, primaryFormatId, loadRating, clan } = useApp();
+  const { session, primaryFormatId, loadRating, clan, visualCatalog } = useApp();
   const token = session?.accessToken ?? null;
   const { formats, busy: catalogBusy, failed: catalogFailed, retry } = useFormatOptions();
   const [selected, setSelected] = useState<string | null>(null);
@@ -4870,7 +4864,16 @@ function Ranking() {
   const [result, setResult] = useState<{
     key: string;
     status: 'ready' | 'error';
-    entries?: { position: number; name: string; division: string; matches: number }[];
+    entries?: {
+      position: number;
+      name: string;
+      division: string;
+      divisionCode?: string;
+      divisionProgress?: number | null;
+      matches: number;
+      avatarUrl?: string | null;
+      userId?: string;
+    }[];
     myRating?: MyRating | null;
     ratingError?: boolean;
   } | null>(null);
@@ -4901,6 +4904,11 @@ function Ranking() {
   const entries = result?.key === requestKey ? (result.entries ?? []) : [];
   const myRating = result?.key === requestKey ? (result.myRating ?? null) : null;
   const ratingError = result?.key === requestKey ? !!result.ratingError : false;
+  const myElo = eloFromProgress(
+    myRating?.division ?? null,
+    myRating?.progress ?? null,
+    !!myRating?.provisional,
+  );
 
   useEffect(() => {
     if (!token || !formatId) {
@@ -4924,7 +4932,11 @@ function Ranking() {
             position: item.position,
             name: item.display_name ?? 'Jogador',
             division: divisionLabel(item.division),
+            divisionCode: item.division,
+            divisionProgress: item.progress ?? null,
             matches: item.matches_played,
+            avatarUrl: item.avatar_url ?? null,
+            userId: item.user_id,
           })),
           myRating: mine.value,
           ratingError: !mine.ok,
@@ -5054,7 +5066,7 @@ function Ranking() {
               {ratingError
                 ? 'Posição indisponível'
                 : hasMatches
-                  ? `${myRating?.provisional ? 'Provisório' : divisionLabel(myRating?.division ?? '')}`
+                  ? `${myElo.label}`
                   : 'Sem partidas neste formato'}
             </Text>
           </View>
@@ -5193,6 +5205,10 @@ function Ranking() {
           <View style={{ borderBottomWidth: 1, borderBottomColor: palette.line }}>
             {entries.map((item) => {
               const mine = myRating?.position === item.position;
+              const elo = eloFromProgress(
+                item.divisionCode ?? item.division,
+                item.divisionProgress ?? null,
+              );
               return (
                 <View
                   key={item.position}
@@ -5232,18 +5248,12 @@ function Ranking() {
                     >
                       {`#${String(item.position).padStart(2, '0')}`}
                     </Text>
-                    <View
-                      style={{
-                        width: 34,
-                        height: 34,
-                        borderRadius: 17,
-                        backgroundColor: mine ? palette.ink : palette.surface2,
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                      }}
-                    >
-                      <Icon name="user" size={16} color={mine ? palette.onInk : palette.ink} />
-                    </View>
+                    <PlayerAvatar
+                      size={34}
+                      avatarUrl={item.avatarUrl}
+                      identity={identityFromSeed(item.userId ?? item.name)}
+                      catalog={visualCatalog}
+                    />
                     <View style={{ flex: 1, minWidth: 0 }}>
                       <Text
                         numberOfLines={1}
@@ -5264,8 +5274,27 @@ function Ranking() {
                           fontVariant: ['tabular-nums'],
                         }}
                       >
-                        {`${item.division} · ${item.matches} partidas`}
+                        {`${elo.label} · ${item.matches} partidas`}
                       </Text>
+                      {elo.barPercent != null ? (
+                        <View
+                          style={{
+                            marginTop: 4,
+                            height: 3,
+                            borderRadius: 2,
+                            backgroundColor: palette.line,
+                            overflow: 'hidden',
+                          }}
+                        >
+                          <View
+                            style={{
+                              width: `${elo.barPercent}%`,
+                              height: 3,
+                              backgroundColor: palette.lime,
+                            }}
+                          />
+                        </View>
+                      ) : null}
                     </View>
                   </View>
                   <Text
@@ -7118,7 +7147,7 @@ export const socialScreens: ScreenDef[] = [
   { id: 'clan-requests', tab: 'social', render: () => <ClanRequests /> },
   { id: 'clan-members', tab: 'social', render: () => <ClanMembers /> },
   { id: 'clan-settings', tab: 'social', render: () => <ClanSettings /> },
-  { id: 'clan-chat', tab: 'social', render: () => <ClanChat /> },
+  { id: 'clan-chat', tab: 'social', immersive: true, render: () => <ClanChat /> },
   { id: 'clan-ranking', tab: 'social', render: () => <ClanRanking /> },
   { id: 'ranking', tab: 'social', immersive: true, render: () => <Ranking /> },
   { id: 'notifications', tab: 'social', render: () => <Notifications /> },

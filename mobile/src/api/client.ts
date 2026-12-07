@@ -36,6 +36,8 @@ import type {
   ModerationAction,
   ModerationAppeal,
   ModerationReport,
+  LobbyKeys,
+  HonorResult,
   MyClanRequest,
   MyRating,
   Network,
@@ -721,6 +723,13 @@ export const api = {
         token,
       });
     },
+    honor(token: string, matchId: string, playerIds: readonly string[]) {
+      return call<HonorResult>(`/matches/${encodeURIComponent(matchId)}/honors`, {
+        method: 'POST',
+        body: { player_ids: playerIds },
+        token,
+      });
+    },
   },
 
   ratings: {
@@ -760,6 +769,12 @@ export const api = {
   tickets: {
     wallet(token: string, limit = 20) {
       return call<Wallet>(`/me/tickets${qs({ limit })}`, { token });
+    },
+  },
+
+  lobbyKeys: {
+    get(token: string) {
+      return call<LobbyKeys>('/me/lobby-keys', { token });
     },
   },
 
@@ -1342,10 +1357,11 @@ export const api = {
   },
 
   clans: {
-    create(token: string, name: string, tag: string, description: string | null) {
+    /** A tag é gerada pelo servidor (4 caracteres) e não vai no payload. */
+    create(token: string, name: string, description: string | null) {
       return call<Clan>('/clans', {
         method: 'POST',
-        body: { name, tag, description },
+        body: { name, description },
         token,
       });
     },

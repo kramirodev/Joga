@@ -108,6 +108,7 @@ export type PublicCardFields = {
   level: number | null;
   qualifier: string | null;
   seasonLabel: string | null;
+  divisionProgress: number | null;
   record: number | null;
   winstreak: number | null;
   badges: string[];
@@ -120,6 +121,7 @@ const EMPTY_PUBLIC_CARD: PublicCardFields = {
   level: null,
   qualifier: null,
   seasonLabel: null,
+  divisionProgress: null,
   record: null,
   winstreak: null,
   badges: [],
@@ -141,6 +143,7 @@ export function publicCardFields(player: PublicPlayer | null | undefined): Publi
     level: card.level ?? null,
     qualifier: card.qualifier ?? null,
     seasonLabel: card.season_label ?? null,
+    divisionProgress: card.progress ?? null,
     record: card.record ?? null,
     winstreak: card.win_streak ?? null,
     badges: (card.badges ?? []).slice(0, 3).map((badge) => badge.name),

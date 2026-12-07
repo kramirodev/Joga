@@ -22,16 +22,16 @@ import {
 
 test('tag é maiúscula, sem # e só aceita A-Z0-9', () => {
   assert.equal(normalizeTagInput(' q9 '), 'Q9');
-  assert.equal(normalizeTagInput('#volei-6'), 'VOLEI6');
-  assert.equal(normalizeTagInput('abcdefghij'), 'ABCDEFG');
+  assert.equal(normalizeTagInput('#volei-6'), 'VOLE');
+  assert.equal(normalizeTagInput('abcdefghij'), 'ABCD');
   assert.equal(tagPayload('q9'), '#Q9');
 });
 
-test('tag válida tem 2 a 7 caracteres', () => {
+test('tag válida tem 4 caracteres', () => {
   assert.equal(tagIsValid('A'), false);
-  assert.equal(tagIsValid('Q9'), true);
-  assert.equal(tagIsValid('ABCDEFG'), true);
-  assert.equal(tagIsValid('ABCDEFGH'), false);
+  assert.equal(tagIsValid('Q9'), false);
+  assert.equal(tagIsValid('A1B2'), true);
+  assert.equal(tagIsValid('ABCDE'), false);
 });
 
 test('exibição prefixa # apenas quando falta', () => {

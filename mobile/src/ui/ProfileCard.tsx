@@ -1,13 +1,16 @@
-import { Pressable, View, useWindowDimensions } from 'react-native';
+import { Image, Pressable, View, useWindowDimensions } from 'react-native';
 
 import type { VisualIdentity } from '../api/types';
 import { useTheme } from '../state/context';
+import { eloFromProgress } from '../state/elo';
 import { Card } from './kit';
 import { Icon } from './icons';
 import { IdentityBadge } from './IdentityBadge';
+import { InsigniaMark } from './InsigniaMark';
 import { Text } from './text';
 import { ThemeArt } from './themeArtView';
 import { themeById } from './themes';
+import { ELO_ART } from './tierArt';
 import { TierEmblem } from './TierEmblem';
 
 export type ProfileCardData = {
@@ -19,20 +22,40 @@ export type ProfileCardData = {
   level: number | null;
   qualifier: string | null;
   seasonLabel: string | null;
+  /** `progress` 0..1 da divisão; ausente = não inventar subdivisão. */
+  divisionProgress?: number | null;
   /** Número do bloco de recorde (hoje, total de partidas). */
   record: number | null;
   /** Sequência atual de vitórias; ausente no perfil público enquanto sem contrato. */
   winstreak?: number | null;
+  /** Posição no clã, quando o backend expõe; ausente = omitir. */
+  clanPosition?: number | null;
   /** Insígnias equipadas nos quadros do cartão, na ordem dos slots. */
   badges?: string[];
   visual: Partial<VisualIdentity> | null | undefined;
   avatarUrl?: string | null;
 };
 
+/** Saudação editorial pelo horário local; não é dado inventado do backend. */
+function greetingFor(date: Date): string {
+  const hour = date.getHours();
+  if (hour < 12) {
+    return 'BOM DIA';
+  }
+  if (hour < 17) {
+    return 'BOA TARDE';
+  }
+  if (hour < 19) {
+    return 'FIM DE TARDE';
+  }
+  return 'BOA NOITE';
+}
+
 /**
- * Cartão do perfil montado uma única vez e reutilizado na tela, na prévia e na
- * captura. `imageMode` só troca a moldura para 3:4 (1080×1440), sem mudar a arte,
- * o emblema, as pílulas ou os quadros de insígnia.
+ * Card compartilhável 4:5 (1080×1350) e story 9:16, montado uma única vez para
+ * a tela, a prévia e a captura. A hierarquia segue a referência editorial:
+ * arte full-bleed, totem central (avatar no elo, nome, insígnias), base com
+ * elo/subdivisão e win streak, rodapé com saudação e link.
  */
 export function ProfileCard({
   data,
@@ -57,56 +80,70 @@ export function ProfileCard({
   const theme = themeById(themeId ?? cardThemeId);
   const palette = theme.palette;
   const window = useWindowDimensions();
-  const compact = window.width < 360;
   const cardWidth = width ?? window.width - 32;
-  const cardHeight = height ?? (imageMode ? Math.round(cardWidth * (4 / 3)) : compact ? 420 : 440);
-  const emblemSize = compact ? 84 : 92;
-  const nameSize = compact ? 28 : 30;
+  const cardHeight = height ?? Math.round(cardWidth * (5 / 4));
+  const pad = Math.max(12, Math.round(cardWidth * 0.045));
+  const frameSize = Math.round(cardWidth * 0.34);
+  const nameSize = Math.round(cardWidth * 0.076);
+  const metaSize = Math.max(7.5, cardWidth * 0.024);
+  const badgeIcon = Math.round(cardWidth * 0.15);
+  const badgeLabel = Math.max(6.4, cardWidth * 0.0185);
+  const eloIcon = Math.round(cardWidth * 0.145);
+  const eloTitle = Math.round(cardWidth * 0.045);
+  const eloSub = Math.max(6.5, cardWidth * 0.019);
+  const streakSize = Math.round(cardWidth * 0.092);
+  const streakLabel = Math.max(6.5, cardWidth * 0.019);
+  const footerSize = Math.max(6.5, cardWidth * 0.019);
   const artText = palette.brandInk;
+  const artMuted = theme.dark ? 'rgba(255, 255, 255, 0.72)' : 'rgba(0, 0, 0, 0.6)';
+  const artDivider = theme.dark ? 'rgba(255, 255, 255, 0.22)' : 'rgba(0, 0, 0, 0.16)';
   const artShadow = {
     textShadowColor: theme.dark ? 'rgba(0, 0, 0, 0.82)' : 'rgba(255, 255, 255, 0.92)',
     textShadowOffset: { width: 0, height: 1 },
     textShadowRadius: 6,
   };
-  const pillBackground = theme.dark ? 'rgba(255, 255, 255, 0.26)' : 'rgba(255, 255, 255, 0.6)';
-  const pillBorder = theme.dark ? 'rgba(255, 255, 255, 0.36)' : 'rgba(0, 0, 0, 0.18)';
-  const pillIconColor = palette.brandInk;
-  const honorIcons = ['trophy', 'crown', 'shield'] as const;
-  // Os três quadros mostram as insígnias equipadas; vazio continua "A CONQUISTAR"
-  // (o convite visual que já existia), nunca o nome de uma insígnia alheia.
-  const honorFrames = [0, 1, 2].map((index) => ({
-    key: `badge-${index}`,
-    icon: honorIcons[index],
-    label: data.badges?.[index] ?? 'A CONQUISTAR',
-  }));
-  // A tag chega sem `#`; ausência nunca vira uma tag fake.
-  const tagText = data.tag && data.tag !== '—' ? `#${data.tag}` : '—';
-  const tierText = data.tier
-    ? `${data.tier.toUpperCase()}${data.level != null ? ` ${data.level}` : ''}`
-    : '—';
-  const qualifierText = [data.qualifier, data.seasonLabel].filter(Boolean).join(' · ') || '—';
-  const recordText = data.record != null ? String(data.record) : '—';
-  const streakText =
-    data.winstreak != null && data.winstreak > 0 ? `SEQUÊNCIA ${data.winstreak}` : null;
-  const emblem = data.tier ? (
-    <TierEmblem
-      tier={data.tier}
-      size={emblemSize}
-      identity={data.visual}
-      palette={palette}
-      avatarUrl={data.avatarUrl}
-    />
-  ) : (
-    // Sem elo exposto, mostrar a identidade sem alegar metal nenhum.
-    <IdentityBadge size={emblemSize} identity={data.visual} palette={palette} />
+  const tagText = data.tag && data.tag !== '—' ? `#${data.tag}` : '';
+  const metaParts = [
+    tagText,
+    data.clanName && data.clanName !== 'Sem clã' && data.clanName !== '—' ? data.clanName : '',
+  ].filter(Boolean);
+  const eloSource = data.qualifier ?? data.tier;
+  const eloDisplay = eloFromProgress(
+    eloSource,
+    data.divisionProgress,
+    (data.qualifier ?? '').toUpperCase() === 'PROVISÓRIO',
   );
+  const showElo = !!eloDisplay.eloLabel && eloDisplay.eloLabel !== '—';
+  const divisionLine = eloDisplay.subdivision ? `DIVISÃO ${eloDisplay.subdivision}` : '';
+  const badges = (data.badges ?? []).filter(Boolean).slice(0, 3);
+  const streak = data.winstreak != null ? String(data.winstreak) : null;
+  const levelLine = data.level != null ? `NÍVEL ${data.level}` : '';
+  const clanPositionLine = data.clanPosition != null ? `#${data.clanPosition} NO CLÃ` : '';
+  const detailLine = [levelLine, clanPositionLine].filter(Boolean).join(' · ');
+  const emblem =
+    data.tier || data.qualifier ? (
+      <TierEmblem
+        tier={data.qualifier ?? data.tier}
+        size={frameSize}
+        identity={data.visual}
+        palette={palette}
+        avatarUrl={data.avatarUrl}
+      />
+    ) : (
+      <IdentityBadge
+        size={frameSize}
+        identity={data.visual}
+        palette={palette}
+        emblemTier={data.qualifier}
+      />
+    );
 
   return (
     <Card
       padding={0}
       style={{
         width: imageMode ? cardWidth : undefined,
-        ...(imageMode ? { height: cardHeight } : null),
+        ...(imageMode ? { height: cardHeight } : { minHeight: cardHeight }),
         overflow: 'hidden',
       }}
     >
@@ -118,8 +155,8 @@ export function ProfileCard({
       >
         <ThemeArt art={theme.art} />
       </View>
-      {/* Scrim único em faixas: a arte fica inteira visível no topo e ganha
-          contraste crescente só na metade inferior, onde ficam as pílulas. */}
+      {/* Gradiente preto atual: arte visível no topo, contraste crescente no
+          totem inferior onde ficam nome, insígnias e números. */}
       <View
         pointerEvents="none"
         style={{
@@ -127,9 +164,9 @@ export function ProfileCard({
           left: 0,
           right: 0,
           bottom: 0,
-          height: '58%',
+          height: '62%',
           backgroundColor: palette.bg,
-          opacity: theme.dark ? 0.1 : 0.08,
+          opacity: theme.dark ? 0.12 : 0.08,
         }}
       />
       <View
@@ -139,9 +176,9 @@ export function ProfileCard({
           left: 0,
           right: 0,
           bottom: 0,
-          height: '40%',
+          height: '48%',
           backgroundColor: palette.bg,
-          opacity: theme.dark ? 0.2 : 0.18,
+          opacity: theme.dark ? 0.24 : 0.2,
         }}
       />
       <View
@@ -151,9 +188,9 @@ export function ProfileCard({
           left: 0,
           right: 0,
           bottom: 0,
-          height: '26%',
+          height: '34%',
           backgroundColor: palette.bg,
-          opacity: theme.dark ? 0.34 : 0.3,
+          opacity: theme.dark ? 0.42 : 0.36,
         }}
       />
       <View
@@ -163,20 +200,13 @@ export function ProfileCard({
           left: 0,
           right: 0,
           bottom: 0,
-          height: '12%',
+          height: '18%',
           backgroundColor: palette.bg,
-          opacity: theme.dark ? 0.52 : 0.46,
+          opacity: theme.dark ? 0.66 : 0.56,
         }}
       />
 
-      <View
-        style={{
-          minHeight: imageMode ? undefined : cardHeight,
-          height: imageMode ? '100%' : undefined,
-          padding: 14,
-          justifyContent: 'space-between',
-        }}
-      >
+      <View style={{ height: cardHeight, padding: pad, justifyContent: 'space-between' }}>
         <View
           style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
         >
@@ -184,10 +214,10 @@ export function ProfileCard({
             style={[
               artShadow,
               {
-                fontSize: 17,
-                lineHeight: 19,
+                fontSize: Math.round(cardWidth * 0.06),
+                lineHeight: Math.round(cardWidth * 0.062),
                 fontWeight: '900',
-                letterSpacing: 0.6,
+                letterSpacing: 0.4,
                 color: artText,
               },
             ]}
@@ -195,277 +225,294 @@ export function ProfileCard({
             JOGA<Text style={{ color: palette.brand }}>.</Text>
           </Text>
           <Text
+            numberOfLines={1}
             style={[
               artShadow,
               {
-                fontSize: 11,
-                lineHeight: 14,
+                fontSize: metaSize,
+                lineHeight: metaSize + 3,
                 fontWeight: '800',
-                letterSpacing: 0.8,
-                color: artText,
+                letterSpacing: 1,
                 textTransform: 'uppercase',
+                color: artMuted,
               },
             ]}
           >
-            {data.seasonLabel ?? '—'}
+            {data.seasonLabel ?? ''}
           </Text>
         </View>
 
-        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingTop: 6 }}>
-          <View style={{ zIndex: 2 }}>
-            {onPressAvatar && !imageMode ? (
-              <Pressable
-                onPress={onPressAvatar}
-                accessibilityRole="button"
-                accessibilityLabel={avatarLabel}
-                hitSlop={8}
-                style={({ pressed }) => ({ opacity: pressed ? 0.82 : 1 })}
-              >
-                {emblem}
-              </Pressable>
-            ) : (
-              emblem
-            )}
-          </View>
-          <View style={{ alignItems: 'center', marginTop: -12, zIndex: 1 }}>
-            <Text
-              style={[
-                artShadow,
-                {
-                  paddingTop: 12,
-                  fontSize: nameSize,
-                  lineHeight: Math.round(nameSize * 1.05),
-                  fontWeight: '900',
-                  letterSpacing: -0.6,
-                  textAlign: 'center',
-                  textTransform: 'uppercase',
-                  color: artText,
-                },
-              ]}
+        <View style={{ alignItems: 'center', marginTop: -pad * 0.5 }}>
+          {onPressAvatar && !imageMode ? (
+            <Pressable
+              onPress={onPressAvatar}
+              accessibilityRole="button"
+              accessibilityLabel={avatarLabel}
+              hitSlop={8}
+              style={({ pressed }) => ({ opacity: pressed ? 0.82 : 1 })}
             >
-              {data.name}
-            </Text>
+              {emblem}
+            </Pressable>
+          ) : (
+            emblem
+          )}
+          <Text
+            numberOfLines={2}
+            adjustsFontSizeToFit
+            minimumFontScale={0.55}
+            maxFontSizeMultiplier={1.05}
+            style={[
+              artShadow,
+              {
+                marginTop: -Math.round(frameSize * 0.08),
+                fontSize: nameSize,
+                lineHeight: Math.round(nameSize * 0.92),
+                fontWeight: '900',
+                letterSpacing: -0.4,
+                textAlign: 'center',
+                textTransform: 'uppercase',
+                color: artText,
+              },
+            ]}
+          >
+            {data.name}
+          </Text>
+          {metaParts.length ? (
             <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.7}
               style={[
                 artShadow,
                 {
-                  marginTop: 4,
-                  fontSize: 11,
-                  lineHeight: 15,
+                  marginTop: 2,
+                  fontSize: metaSize,
+                  lineHeight: metaSize + 3,
                   fontWeight: '800',
-                  letterSpacing: 1.1,
+                  letterSpacing: 0.8,
                   textAlign: 'center',
                   textTransform: 'uppercase',
-                  color: artText,
+                  color: artMuted,
                 },
               ]}
             >
-              {tagText} · {data.clanName}
+              {metaParts.join(' · ')}
             </Text>
-          </View>
+          ) : null}
         </View>
 
-        <View style={{ gap: 8 }}>
-          <View style={{ flexDirection: 'row', gap: 8 }}>
-            <View
-              style={{
-                flex: 1,
-                minWidth: 0,
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 8,
-                padding: 10,
-                borderRadius: 14,
-                borderWidth: 1,
-                borderColor: pillBorder,
-                backgroundColor: pillBackground,
-              }}
-            >
-              <Icon name="shield" size={20} color={pillIconColor} />
-              <View style={{ flex: 1, minWidth: 0 }}>
+        {badges.length ? (
+          <View
+            style={{
+              flexDirection: 'row',
+              justifyContent: 'space-around',
+              alignItems: 'center',
+              paddingVertical: pad * 0.45,
+              borderTopWidth: 1,
+              borderBottomWidth: 1,
+              borderColor: artDivider,
+            }}
+          >
+            {badges.map((badge) => (
+              <View key={badge} style={{ flex: 1, alignItems: 'center', minWidth: 0 }}>
+                <InsigniaMark
+                  name={badge}
+                  size={badgeIcon}
+                  fallback={<Icon name="medal" size={badgeIcon * 0.7} color={artMuted} />}
+                />
                 <Text
-                  style={[
-                    artShadow,
-                    {
-                      fontSize: 12,
-                      lineHeight: 15,
-                      fontWeight: '900',
-                      color: artText,
-                      textTransform: 'uppercase',
-                    },
-                  ]}
-                >
-                  {tierText}
-                </Text>
-                <Text
-                  style={[
-                    artShadow,
-                    {
-                      marginTop: 1,
-                      fontSize: 10.5,
-                      lineHeight: 14,
-                      fontWeight: '700',
-                      color: artText,
-                      textTransform: 'uppercase',
-                    },
-                  ]}
-                >
-                  {qualifierText}
-                </Text>
-              </View>
-            </View>
-            <View
-              style={{
-                flex: 1,
-                minWidth: 0,
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 8,
-                padding: 10,
-                borderRadius: 14,
-                borderWidth: 1,
-                borderColor: pillBorder,
-                backgroundColor: pillBackground,
-              }}
-            >
-              <Icon name="flame" size={20} color={pillIconColor} />
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <Text
-                  style={[
-                    artShadow,
-                    {
-                      fontSize: 16,
-                      lineHeight: 18,
-                      fontWeight: '900',
-                      color: artText,
-                    },
-                  ]}
-                >
-                  {recordText}
-                </Text>
-                <Text
-                  style={[
-                    artShadow,
-                    {
-                      marginTop: 1,
-                      fontSize: 10,
-                      lineHeight: 13,
-                      fontWeight: '800',
-                      letterSpacing: 0.5,
-                      color: artText,
-                      textTransform: 'uppercase',
-                    },
-                  ]}
-                >
-                  VITÓRIAS E DERROTAS
-                </Text>
-                {streakText ? (
-                  <Text
-                    style={[
-                      artShadow,
-                      {
-                        marginTop: 1,
-                        fontSize: 9.5,
-                        lineHeight: 12,
-                        fontWeight: '800',
-                        letterSpacing: 0.4,
-                        color: artText,
-                        textTransform: 'uppercase',
-                      },
-                    ]}
-                  >
-                    {streakText}
-                  </Text>
-                ) : null}
-              </View>
-            </View>
-          </View>
-
-          <View style={{ flexDirection: 'row', gap: 6 }}>
-            {honorFrames.map((item) => (
-              <View
-                key={item.key}
-                style={{
-                  flex: 1,
-                  minWidth: 0,
-                  aspectRatio: 1,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 4,
-                  paddingHorizontal: 4,
-                  paddingVertical: 6,
-                  borderRadius: 12,
-                  borderWidth: 1,
-                  borderColor: pillBorder,
-                  backgroundColor: pillBackground,
-                }}
-              >
-                <Icon name={item.icon} size={22} color={pillIconColor} />
-                <Text
-                  numberOfLines={2}
+                  numberOfLines={1}
                   adjustsFontSizeToFit
-                  minimumFontScale={0.7}
-                  maxFontSizeMultiplier={1.4}
+                  minimumFontScale={0.65}
                   style={[
                     artShadow,
                     {
-                      fontSize: 9.5,
-                      lineHeight: 12,
+                      marginTop: -badgeIcon * 0.12,
+                      fontSize: badgeLabel,
+                      lineHeight: badgeLabel + 2,
                       fontWeight: '900',
-                      letterSpacing: 0.2,
-                      textAlign: 'center',
+                      letterSpacing: 0.4,
                       textTransform: 'uppercase',
                       color: artText,
                     },
                   ]}
                 >
-                  {item.label}
+                  {badge}
                 </Text>
               </View>
             ))}
           </View>
+        ) : null}
 
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              paddingTop: 2,
-            }}
-          >
-            <Text
-              style={[
-                artShadow,
-                {
-                  fontSize: 11,
-                  lineHeight: 14,
-                  fontWeight: '800',
-                  color: artText,
-                },
-              ]}
-            >
-              {theme.name}
-            </Text>
+        <View
+          style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
+        >
+          {showElo ? (
             <View
-              accessible
-              accessibilityLabel={`Cores do tema ${theme.name}`}
-              style={{ flexDirection: 'row', gap: 6 }}
+              style={{ flexDirection: 'row', alignItems: 'center', gap: pad * 0.4, flexShrink: 1 }}
             >
-              {[palette.bg, palette.brand, palette.ink].map((color) => (
-                <View
-                  key={color}
-                  style={{
-                    width: 14,
-                    height: 14,
-                    borderRadius: 7,
-                    backgroundColor: color,
-                    borderWidth: 1,
-                    borderColor: theme.dark ? 'rgba(255, 255, 255, 0.8)' : 'rgba(0, 0, 0, 0.4)',
-                  }}
+              {eloDisplay.elo ? (
+                <Image
+                  source={ELO_ART[eloDisplay.elo]}
+                  style={{ width: eloIcon, height: eloIcon }}
+                  resizeMode="contain"
+                  accessibilityIgnoresInvertColors
                 />
-              ))}
+              ) : (
+                <Icon name="shield" size={eloIcon * 0.8} color={artMuted} />
+              )}
+              <View style={{ flexShrink: 1 }}>
+                <Text
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  style={[
+                    artShadow,
+                    {
+                      fontSize: eloTitle,
+                      lineHeight: eloTitle + 2,
+                      fontWeight: '900',
+                      letterSpacing: -0.2,
+                      textTransform: 'uppercase',
+                      color: artText,
+                    },
+                  ]}
+                >
+                  {eloDisplay.eloLabel}
+                </Text>
+                {divisionLine ? (
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      artShadow,
+                      {
+                        fontSize: eloSub,
+                        lineHeight: eloSub + 3,
+                        fontWeight: '800',
+                        letterSpacing: 0.8,
+                        textTransform: 'uppercase',
+                        color: artMuted,
+                      },
+                    ]}
+                  >
+                    {divisionLine}
+                  </Text>
+                ) : null}
+              </View>
             </View>
-          </View>
+          ) : (
+            <View />
+          )}
+
+          {streak != null || detailLine ? (
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: pad * 0.35,
+                flexShrink: 1,
+                borderLeftWidth: showElo ? 1 : 0,
+                borderLeftColor: artDivider,
+                paddingLeft: showElo ? pad * 0.45 : 0,
+              }}
+            >
+              {streak != null ? (
+                <Text
+                  style={[
+                    artShadow,
+                    {
+                      fontSize: streakSize,
+                      lineHeight: streakSize,
+                      fontWeight: '900',
+                      color: palette.lime,
+                      fontVariant: ['tabular-nums'],
+                    },
+                  ]}
+                >
+                  {streak}
+                </Text>
+              ) : null}
+              <View style={{ flexShrink: 1 }}>
+                {streak != null ? (
+                  <Text
+                    style={[
+                      artShadow,
+                      {
+                        fontSize: streakLabel,
+                        lineHeight: streakLabel + 3,
+                        fontWeight: '900',
+                        letterSpacing: 0.7,
+                        textTransform: 'uppercase',
+                        color: artText,
+                      },
+                    ]}
+                  >
+                    VITÓRIAS SEGUIDAS
+                  </Text>
+                ) : null}
+                {detailLine ? (
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      artShadow,
+                      {
+                        fontSize: eloSub,
+                        lineHeight: eloSub + 3,
+                        fontWeight: '800',
+                        letterSpacing: 0.5,
+                        textTransform: 'uppercase',
+                        color: artMuted,
+                      },
+                    ]}
+                  >
+                    {detailLine}
+                  </Text>
+                ) : null}
+              </View>
+            </View>
+          ) : null}
+        </View>
+
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            borderTopWidth: 1,
+            borderTopColor: artDivider,
+            paddingTop: pad * 0.45,
+          }}
+        >
+          <Text
+            style={[
+              artShadow,
+              {
+                fontSize: footerSize,
+                lineHeight: footerSize + 2,
+                fontWeight: '800',
+                letterSpacing: 1,
+                textTransform: 'uppercase',
+                color: artMuted,
+              },
+            ]}
+          >
+            {greetingFor(new Date())}
+          </Text>
+          <Text
+            numberOfLines={1}
+            style={[
+              artShadow,
+              {
+                fontSize: footerSize,
+                lineHeight: footerSize + 2,
+                fontWeight: '800',
+                letterSpacing: 0.8,
+                textTransform: 'uppercase',
+                color: artMuted,
+              },
+            ]}
+          >
+            {tagText ? `joga.app/${tagText}` : 'joga.app'}
+          </Text>
         </View>
       </View>
     </Card>

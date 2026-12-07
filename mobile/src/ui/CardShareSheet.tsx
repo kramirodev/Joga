@@ -10,9 +10,9 @@ import { Text } from './text';
 import { ThemeArt } from './themeArtView';
 import { themeById } from './themes';
 
-/** Saída fixa do feed: 1080×1440 (3:4). */
+/** Saída fixa do feed: 1080×1350 (4:5). */
 export const SHARE_IMAGE_WIDTH = 1080;
-export const SHARE_IMAGE_HEIGHT = 1440;
+export const SHARE_IMAGE_HEIGHT = 1350;
 
 /** Story vertical: 1080×1920 (9:16), com as áreas seguras do Instagram. */
 export const STORY_IMAGE_WIDTH = 1080;
@@ -32,13 +32,6 @@ export function StoryShareCard({ data }: { data: ProfileCardData }) {
   const { cardThemeId } = useTheme();
   const theme = themeById(cardThemeId);
   const palette = theme.palette;
-  const artText = palette.brandInk;
-  const artShadow = {
-    textShadowColor: theme.dark ? 'rgba(0, 0, 0, 0.82)' : 'rgba(255, 255, 255, 0.92)',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 6,
-  };
-  const tagText = data.tag && data.tag !== '—' ? `@${data.tag}` : 'JOGA';
   return (
     <View
       style={{
@@ -66,94 +59,10 @@ export function StoryShareCard({ data }: { data: ProfileCardData }) {
           opacity: theme.dark ? 0.42 : 0.3,
         }}
       />
-      <View
-        style={{
-          position: 'absolute',
-          top: 84,
-          left: 24,
-          right: 24,
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: 10,
-        }}
-      >
-        <View style={{ width: 5, height: 34, borderRadius: 3, backgroundColor: palette.brand }} />
-        <View style={{ flex: 1 }}>
-          <Text
-            style={[
-              artShadow,
-              {
-                fontSize: 28,
-                lineHeight: 30,
-                fontWeight: '900',
-                letterSpacing: 0.6,
-                color: artText,
-              },
-            ]}
-          >
-            JOGA<Text style={{ color: palette.brand }}>.</Text>
-          </Text>
-          <Text
-            numberOfLines={1}
-            style={[
-              artShadow,
-              {
-                fontSize: 11,
-                lineHeight: 15,
-                fontWeight: '800',
-                letterSpacing: 1.1,
-                textTransform: 'uppercase',
-                color: artText,
-              },
-            ]}
-          >
-            {tagText} · {data.seasonLabel ?? 'Temporada'}
-          </Text>
-        </View>
-      </View>
-      <View style={{ position: 'absolute', top: 152, left: 60, right: 60 }}>
-        <ProfileCard data={data} imageMode width={240} height={320} />
-      </View>
-      <View
-        style={{
-          position: 'absolute',
-          top: 478,
-          left: 24,
-          right: 24,
-          alignItems: 'center',
-          gap: 2,
-        }}
-      >
-        <Text
-          style={[
-            artShadow,
-            {
-              fontSize: 11,
-              lineHeight: 14,
-              fontWeight: '900',
-              letterSpacing: 1.4,
-              textTransform: 'uppercase',
-              color: artText,
-            },
-          ]}
-        >
-          {tagText}
-        </Text>
-        <Text
-          style={[
-            artShadow,
-            {
-              fontSize: 9,
-              lineHeight: 12,
-              fontWeight: '700',
-              letterSpacing: 1.1,
-              textTransform: 'uppercase',
-              color: artText,
-            },
-          ]}
-        >
-          jogue mais · joga
-        </Text>
+      {/* Área segura do story: topo ~83px e rodapé ~500px no desenho 640.
+          O card 4:5 fica em 36..324 × 96..456, longe das duas zonas. */}
+      <View style={{ position: 'absolute', top: 96, left: 36 }}>
+        <ProfileCard data={data} imageMode width={288} height={360} />
       </View>
     </View>
   );
@@ -161,7 +70,7 @@ export function StoryShareCard({ data }: { data: ProfileCardData }) {
 
 /**
  * Prévia do cartão e ações de compartilhar/salvar. A captura usa uma instância
- * fora da tela do MESMO `ProfileCard`, para a imagem sair em 1080×1440 sem
+ * fora da tela do MESMO `ProfileCard`, para a imagem sair em 1080×1350 sem
  * depender do espaço disponível no sheet. O story usa outro alvo 360×640,
  * ampliado para 1080×1920.
  */
@@ -186,7 +95,7 @@ export function CardShareSheet({
   useEffect(() => {
     visibleRef.current = visible;
   }, [visible]);
-  const previewWidth = Math.max(180, width - 32);
+  const previewWidth = Math.min(320, Math.max(180, width - 64));
 
   const close = () => {
     setBusy(null);
@@ -255,7 +164,7 @@ export function CardShareSheet({
       }
       await Sharing.shareAsync(uri, {
         mimeType: 'image/png',
-        dialogTitle: mode === 'story' ? 'Compartilhar story 9:16' : 'Compartilhar cartão 3:4',
+        dialogTitle: mode === 'story' ? 'Compartilhar story 9:16' : 'Compartilhar cartão 4:5',
       });
       setStatus(null);
     } catch {
@@ -300,7 +209,7 @@ export function CardShareSheet({
       visible={visible}
       onClose={close}
       title="Compartilhar cartão"
-      subtitle="Story vertical para o Instagram ou cartão 3:4 para o feed."
+      subtitle="Story vertical para o Instagram ou cartão 4:5 para o feed."
       accessibilityLabel="Compartilhar cartão"
       footer={
         <View style={{ gap: 6 }}>
@@ -320,7 +229,7 @@ export function CardShareSheet({
           ) : null}
           <BtnRow>
             <Btn tone="ghost" icon="download" disabled={busy !== null} onPress={() => void save()}>
-              Salvar 3:4
+              Salvar 4:5
             </Btn>
             <Btn
               tone="ghost"
@@ -328,7 +237,7 @@ export function CardShareSheet({
               disabled={busy !== null}
               onPress={() => void shareImage('feed')}
             >
-              Feed 3:4
+              Feed 4:5
             </Btn>
           </BtnRow>
           <Btn

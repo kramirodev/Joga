@@ -1,10 +1,11 @@
-import { View } from 'react-native';
+import { Image, View } from 'react-native';
 
 import type { VisualIdentity } from '../api/types';
 import { PlayerAvatar } from './PlayerAvatar';
 import { IdentityBadge } from './IdentityBadge';
 import type { Palette } from './theme';
 import { tierMetalColors } from './theme';
+import { ELO_ART, eloKeyForTier } from './tierArt';
 
 export type TierKey = 'bronze' | 'prata' | 'ouro' | 'platina' | 'diamante';
 
@@ -85,6 +86,41 @@ export function TierEmblem({
 }) {
   const metal = TIER_EMBLEMS[tierKeyOf(tier)];
   const badgeSize = Math.max(48, size - 24);
+  const eloKey = eloKeyForTier(tier);
+  if (eloKey) {
+    const inner = Math.max(40, Math.round(size * 0.54));
+    return (
+      <View
+        accessible
+        accessibilityRole="image"
+        accessibilityLabel={`Emblema ${metal.label}`}
+        style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}
+      >
+        <Image
+          source={ELO_ART[eloKey]}
+          style={{ position: 'absolute', width: size, height: size }}
+          resizeMode="contain"
+          accessibilityIgnoresInvertColors
+        />
+        <View
+          style={{
+            width: inner,
+            height: inner,
+            borderRadius: inner / 2,
+            alignItems: 'center',
+            justifyContent: 'center',
+            overflow: 'hidden',
+          }}
+        >
+          {avatarUrl ? (
+            <PlayerAvatar size={inner} avatarUrl={avatarUrl} identity={identity} />
+          ) : (
+            <IdentityBadge size={inner} identity={identity} palette={palette} />
+          )}
+        </View>
+      </View>
+    );
+  }
   return (
     <View
       accessible

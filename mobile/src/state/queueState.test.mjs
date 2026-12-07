@@ -23,6 +23,7 @@ import {
   pruneSelectionToFormats,
   queueFailureMessage,
   queueContinuity,
+  queuePrerequisites,
   reconcileEntries,
   resolveCasualLevel,
   resolveCourtPreference,
@@ -177,11 +178,48 @@ test('payload único: selections com quadra por item e sem global', () => {
   assert.deepEqual(itemsToPairs(payload.selections), selectionPairs(selection));
 });
 
-test('nível casual: escolha local → servidor → perfil → intermediário', () => {
+test('nível casual: escolha local → servidor → perfil → sem nível inventado', () => {
   assert.equal(resolveCasualLevel('advanced', 'beginner', 'intermediate'), 'advanced');
   assert.equal(resolveCasualLevel(undefined, 'beginner', 'intermediate'), 'beginner');
   assert.equal(resolveCasualLevel('pro', undefined, 'intermediate'), 'intermediate');
-  assert.equal(resolveCasualLevel(undefined, undefined, undefined), 'intermediate');
+  assert.equal(resolveCasualLevel(undefined, undefined, undefined), null);
+});
+
+test('pré-requisitos da fila barram seleção, perfil, nível, quadra, região e agenda', () => {
+  const full = {
+    selection: buildSelection(['f1'], {
+      f1: { modes: ['casual'], level: 'beginner', court: 'PUBLIC_ONLY' },
+    }),
+    profileFormats: ['f1'],
+    levelFor: () => 'beginner',
+    courtFor: () => 'PUBLIC_ONLY',
+    regionRadiusKm: 30,
+    availabilityCount: 1,
+  };
+  assert.deepEqual(queuePrerequisites(full), []);
+
+  const missing = queuePrerequisites({
+    selection: buildSelection(['f1'], { f1: { modes: ['casual'], court: 'ANY' } }),
+    profileFormats: [],
+    levelFor: () => null,
+    courtFor: () => 'ANY',
+    regionRadiusKm: 0,
+    availabilityCount: 0,
+  });
+  assert.deepEqual(
+    missing.map((item) => item.code),
+    [
+      'profile_sport_required',
+      'level_required',
+      'court_required',
+      'region_required',
+      'availability_required',
+    ],
+  );
+  assert.equal(
+    queueFailureMessage('profile_sport_required'),
+    'Escolha nível e preferência para todos os esportes selecionados. A busca anterior foi mantida.',
+  );
 });
 
 test('quadra: local → entrada → perfil → rascunho antigo → indefinida', () => {

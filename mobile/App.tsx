@@ -102,6 +102,11 @@ const REGISTRY: Record<string, ScreenDef> = Object.fromEntries(
   ALL_SCREENS.map((screen) => [screen.id, screen]),
 );
 
+/** Telas que nunca mostram a tab bar inferior, inclusive em navegação por id. */
+const IMMERSIVE_ROUTE_IDS = new Set(
+  ALL_SCREENS.filter((screen) => screen.immersive).map((screen) => screen.id),
+);
+
 const TABS: { key: TabKey; label: string; icon: 'home' | 'cal' | 'trophy' | 'users' | 'user' }[] = [
   { key: 'jogar', label: 'Jogar', icon: 'home' },
   { key: 'partidas', label: 'Partidas', icon: 'cal' },
@@ -744,7 +749,12 @@ function Shell() {
     [stack, signedIn],
   );
   const screen = REGISTRY[current.id] ?? REGISTRY.welcome;
-  const showTabBar = !app.suspended && signedIn && !!screen.tab && !screen.immersive;
+  const showTabBar =
+    !app.suspended &&
+    signedIn &&
+    !!screen.tab &&
+    !screen.immersive &&
+    !IMMERSIVE_ROUTE_IDS.has(current.id);
   const canGoBack = stack.length > 1 && !app.suspended;
   // Regra única do indicador: aparece sempre que há sessão ativa, nenhuma
   // suspensão e alguma busca/aviso — inclusive em `queue` e `queue-search`,

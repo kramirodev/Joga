@@ -12,6 +12,7 @@ import {
 import {
   Animated,
   KeyboardAvoidingView,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -37,7 +38,7 @@ import type { VisualIdentity } from '../api/types';
 import { useNav, useTheme } from '../state/context';
 import { Appear } from './Appear';
 import { BottomSheetFrame as SheetFrame, useSheetClose } from './BottomSheetFrame';
-import { IdentityBadge } from './IdentityBadge';
+import { PlayerAvatar } from './PlayerAvatar';
 import { Icon, type IconName } from './icons';
 import {
   duration,
@@ -2191,19 +2192,21 @@ export function PlayerRow({
   name,
   role,
   identity,
+  avatarUrl,
   cap,
   badge,
 }: {
   name: string;
   role: string;
   identity?: Partial<VisualIdentity> | null;
+  avatarUrl?: string | null;
   cap?: boolean;
   badge?: ReactNode;
 }) {
   const { palette } = useTheme();
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 6 }}>
-      <IdentityBadge identity={identity} size={30} palette={palette} />
+      <PlayerAvatar size={30} avatarUrl={avatarUrl} identity={identity} />
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text style={{ fontSize: 12.5, lineHeight: 14, fontWeight: '700', color: palette.ink }}>
           {name}
@@ -2222,7 +2225,12 @@ export function TeamCard({
   badge,
 }: {
   name: string;
-  players: { name: string; role: string; identity?: Partial<VisualIdentity> | null }[];
+  players: {
+    name: string;
+    role: string;
+    identity?: Partial<VisualIdentity> | null;
+    avatarUrl?: string | null;
+  }[];
   badge?: ReactNode;
 }) {
   const { palette } = useTheme();
@@ -2263,6 +2271,7 @@ export function TeamCard({
           name={player.name}
           role={player.role}
           identity={player.identity}
+          avatarUrl={player.avatarUrl}
         />
       ))}
     </View>
@@ -2486,7 +2495,8 @@ export function Page({
     return (
       <KeyboardAvoidingView
         style={{ flex: 1, backgroundColor: palette.bg, position: 'relative' }}
-        behavior="padding"
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        keyboardVerticalOffset={0}
       >
         <View
           style={{
@@ -2507,7 +2517,8 @@ export function Page({
   return (
     <KeyboardAvoidingView
       style={{ flex: 1, backgroundColor: palette.bg, position: 'relative' }}
-      behavior="padding"
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={0}
     >
       <ScrollView
         ref={scrollRef}

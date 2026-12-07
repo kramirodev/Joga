@@ -1,4 +1,4 @@
-import { View } from 'react-native';
+import { Image, View } from 'react-native';
 
 import type { VisualCatalog, VisualIdentity } from '../api/types';
 
@@ -12,6 +12,7 @@ import {
 } from './identity';
 import type { Palette } from './theme';
 import { identityContrast } from './theme';
+import { EMBLEM_ART, emblemKeyForTier } from './tierArt';
 
 export type IdentityBadgeProps = {
   size?: number;
@@ -21,6 +22,8 @@ export type IdentityBadgeProps = {
   /** Sobrescreve o selo do contrato (ex.: conquista temporária na tela). */
   badgeKey?: string | null;
   showBadge?: boolean;
+  /** Emblema de perfil novo (iniciado…em-colocacao); ausente = moldura atual. */
+  emblemTier?: string | null;
 };
 
 function readableInk(background: string, palette: Palette): string {
@@ -42,7 +45,34 @@ export function IdentityBadge({
   palette,
   badgeKey,
   showBadge = true,
+  emblemTier,
 }: IdentityBadgeProps) {
+  const emblemKey = emblemKeyForTier(emblemTier);
+  if (emblemKey) {
+    const inner = Math.max(20, Math.round(size * 0.62));
+    return (
+      <View
+        accessibilityRole="image"
+        accessibilityLabel={`Identidade com emblema ${emblemKey.replace(/-/g, ' ')}`}
+        style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}
+      >
+        <IdentityBadge
+          size={inner}
+          identity={identity}
+          catalog={catalog}
+          palette={palette}
+          badgeKey={badgeKey}
+          showBadge={showBadge}
+        />
+        <Image
+          source={EMBLEM_ART[emblemKey]}
+          style={{ position: 'absolute', width: size, height: size }}
+          resizeMode="contain"
+          accessibilityIgnoresInvertColors
+        />
+      </View>
+    );
+  }
   const current = { ...DEFAULT_IDENTITY, ...(identity ?? {}) };
   const icon = iconNameFor(catalog, current.icon_key, 'user');
   const frame = visualItem(catalog, current.frame_key);

@@ -264,6 +264,7 @@ export type QueueSelectionPayload = {
 export type MatchParticipant = {
   user_id: string;
   display_name: string | null;
+  tag?: string | null;
   team: number;
   level: string;
   status: string;
@@ -307,6 +308,9 @@ export type RankingEntry = {
   display_name: string | null;
   division: string;
   matches_played: number;
+  avatar_url?: string | null;
+  /** `progress` 0..1 dentro da divisão, quando o backend expõe. */
+  progress?: number | null;
 };
 
 export type Ranking = {
@@ -911,6 +915,8 @@ export type PublicPlayerCard = {
   level: number | null;
   qualifier: string | null;
   season_label: string | null;
+  /** `progress` 0..1 dentro da divisão, quando o backend expõe. */
+  progress?: number | null;
   /** Número exibido no bloco de recorde do cartão (hoje, total de partidas). */
   record: number | null;
   /** Sequência atual de vitórias (`/me/progress.streak.current`). */
@@ -1100,6 +1106,8 @@ export type ClanMessage = {
   body: string;
   hidden: boolean;
   created_at: string;
+  sender_avatar_url?: string | null;
+  avatar_url?: string | null;
 };
 
 export type ClanRanking = {
@@ -1107,6 +1115,38 @@ export type ClanRanking = {
   format_id: string | null;
   entries: { clan_id: string; name: string; tag: string; trophies: number; position: number }[];
 };
+
+export type LobbyKeyLedgerEntry = {
+  id?: string;
+  kind?: string;
+  reason?: string;
+  label?: string;
+  description?: string;
+  occurred_at?: string;
+  created_at?: string;
+  amount?: number;
+  delta?: number;
+};
+
+/**
+ * `GET /me/lobby-keys`: contrato defensivo porque o backend pode devolver
+ * `balance`/`keys`/`available` e o extrato com nomes diferentes. O app nunca
+ * inventa saldo: ausência vira estado honesto ("sem dados do servidor").
+ */
+export type LobbyKeys = {
+  balance?: number;
+  keys?: number;
+  available?: number;
+  expires_at?: string | null;
+  valid_until?: string | null;
+  season?: { ends_at?: string | null } | null;
+  ledger?: LobbyKeyLedgerEntry[];
+  history?: LobbyKeyLedgerEntry[];
+  entries?: LobbyKeyLedgerEntry[];
+  active_lobby?: { id?: string; lobby_id?: string; name?: string } | null;
+};
+
+export type HonorResult = { honors?: number };
 
 export type Substitute = {
   id: string;

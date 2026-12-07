@@ -12,6 +12,7 @@ import type {
 } from '../api/types';
 import { useApp } from '../state/app';
 import { BETA_COURT_NOTICE, betaCourtBlocked, betaCourtForSearch } from '../state/betaCourt';
+import { eloFromProgress } from '../state/elo';
 import { useNav, useTheme } from '../state/context';
 import { shadowColor } from '../ui/theme';
 import {
@@ -34,6 +35,7 @@ import {
   pruneSelectionToFormats,
   queueContinuity,
   queueFailureMessage,
+  queuePrerequisites,
   resolveCasualLevel,
   selectionCount,
   selectionError,
@@ -45,10 +47,11 @@ import {
   withLevel,
   withModeToggled,
   withoutRanked,
+  type QueuePrerequisite,
   type QueueSelection,
 } from '../state/queueState';
 import { useActiveInterval } from '../state/useActiveInterval';
-import { courtLabel, divisionLabel, elapsed, timeOnly, WEEKDAY_NAMES } from '../ui/datetime';
+import { courtLabel, elapsed, timeOnly, WEEKDAY_NAMES } from '../ui/datetime';
 import { Appear } from '../ui/Appear';
 import {
   Badge,
@@ -59,6 +62,7 @@ import {
   Chip,
   ChipRow,
   EmptyState,
+  Input,
   LoadingState,
   Notice,
   Page,
@@ -125,7 +129,9 @@ function rankedDetail(rating: MyRating | undefined): string {
   if (!rating) {
     return 'Definida pelo seu histórico';
   }
-  return rating.provisional ? 'Provisória' : divisionLabel(rating.division);
+  return rating.provisional
+    ? 'EM COLOCAÇÃO'
+    : eloFromProgress(rating.division, rating.progress, false).label;
 }
 
 function ConfigLine({ label, value }: { label: string; value: string }) {
@@ -161,7 +167,7 @@ function SportConfigCard({
   formatId: string;
   catalog: readonly Sport[];
   modes: readonly QueueMode[];
-  level: QueueLevel;
+  level: QueueLevel | null;
   court: QueueCourtPreference | undefined;
   courtDisabled: boolean;
   divergentCourt: boolean;
@@ -273,6 +279,63 @@ function SportConfigCard({
   );
 }
 
+/** Checklist do que falta para liberar o CTA da fila; ação leva direto à correção. */
+function QueuePrerequisiteList({
+  items,
+  onAction,
+}: {
+  items: QueuePrerequisite[];
+  onAction: (action: NonNullable<QueuePrerequisite['action']>) => void;
+}) {
+  const { palette } = useTheme();
+  if (items.length === 0) {
+    return null;
+  }
+  return (
+    <Card tone="flat">
+      <CardHeader
+        variant="label"
+        title="Falta para entrar na fila"
+        badge={<Badge>{items.length}</Badge>}
+      />
+      <View style={{ marginTop: 8, gap: 8 }}>
+        {items.map((item) => (
+          <View key={item.code} style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
+            <Icon name="alert" size={15} color={palette.limeDeep} />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={{ fontSize: 13, lineHeight: 18, color: palette.ink }}>
+                {item.message}
+              </Text>
+              {item.action ? (
+                <Pressable
+                  onPress={() => onAction(item.action as NonNullable<QueuePrerequisite['action']>)}
+                  accessibilityRole="button"
+                  style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1, marginTop: 3 })}
+                >
+                  <Text
+                    style={{
+                      fontSize: 12.5,
+                      lineHeight: 17,
+                      fontWeight: '800',
+                      color: palette.limeDeep,
+                    }}
+                  >
+                    {item.action === 'region'
+                      ? 'Definir região →'
+                      : item.action === 'availability'
+                        ? 'Editar disponibilidade →'
+                        : 'Completar modalidades →'}
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
+          </View>
+        ))}
+      </View>
+    </Card>
+  );
+}
+
 export function QueueScreen() {
   const nav = useNav();
   const { palette, dark } = useTheme();
@@ -301,6 +364,17 @@ export function QueueScreen() {
   // tela sem virar fonte de verdade do servidor. Rascunho de outra intenção
   // (ou vazio no passo 2) é descartado para não repetir a seleção anterior.
   const [mountDraft] = useState<LegacyQueueDraft | null>(() => {
+    // A busca de esportes abre a fila já no passo 2 com o formato escolhido.
+    const requestedFormatId =
+      typeof nav.params.formatId === 'string' && nav.params.formatId ? nav.params.formatId : null;
+    if (requestedFormatId) {
+      return {
+        step: 2,
+        selection: buildSelection([requestedFormatId], {
+          [requestedFormatId]: { modes: initialModes },
+        }),
+      };
+    }
     const stored = queueDraft as LegacyQueueDraft | null;
     // Quem chega pela busca ativa edita a fila confirmada, não um rascunho
     // antigo: a fila vence a seleção anterior (mesma regra do 2A).
@@ -510,9 +584,9 @@ export function QueueScreen() {
   // Default do nível casual: escolha local → entrada confirmada no GET →
   // perfil esportivo. Ranqueada não tem nível.
   const defaultLevelFor = useCallback(
-    (formatId: string, mode: QueueMode): QueueLevel | undefined => {
+    (formatId: string, mode: QueueMode): QueueLevel | null => {
       if (mode !== 'casual') {
-        return undefined;
+        return null;
       }
       return resolveCasualLevel(
         selection.byFormat[formatId]?.level,
@@ -529,7 +603,7 @@ export function QueueScreen() {
       selectionPairs(selection).map(({ formatId, mode }) => ({
         formatId,
         mode,
-        level: mode === 'casual' ? (defaultLevelFor(formatId, mode) ?? 'intermediate') : null,
+        level: mode === 'casual' ? defaultLevelFor(formatId, mode) : null,
         ranked: mode === 'ranked' ? rankedDetail(ratings[formatId]) : null,
         court: courtFor(formatId),
       })),
@@ -538,6 +612,20 @@ export function QueueScreen() {
   const divergentCourts = useMemo(() => new Set(divergentCourtFormats(queue)), [queue]);
   const profileBlocked =
     profile === null || selection.formats.some((formatId) => !profileFormatIds.includes(formatId));
+  // Checklist explícito: o CTA só libera com todos os pré-requisitos locais.
+  const prerequisites = useMemo(
+    () =>
+      queuePrerequisites({
+        selection,
+        profileFormats: profileFormatIds,
+        levelFor: defaultLevelFor,
+        courtFor,
+        regionRadiusKm: profile?.region?.radius_km ?? null,
+        availabilityCount: profile?.availability.length ?? 0,
+      }),
+    [courtFor, defaultLevelFor, profile, profileFormatIds, selection],
+  );
+  const prerequisitesReady = prerequisites.length === 0 && !profileBlocked;
   // Custo por seleção (Prompt 8 A16–A19 superado): privado mantém o card,
   // público vira "Grátis" sem número, mistura/ANY não mostra número.
   const allPrivate =
@@ -576,7 +664,7 @@ export function QueueScreen() {
     }
   }, [loadRating, rankedFormatIds]);
 
-  const windows = profile?.availability ?? [];
+  const windows = useMemo(() => profile?.availability ?? [], [profile?.availability]);
   const firstWindow = windows[0];
   const availabilityTitle = firstWindow
     ? `${WEEKDAY_NAMES[firstWindow.weekday - 1]} · ${firstWindow.start_time.slice(0, 5)}–${firstWindow.end_time.slice(0, 5)}`
@@ -656,9 +744,13 @@ export function QueueScreen() {
       setFailure({ code: 'invalid_selection', message: problem });
       return;
     }
+    if (prerequisites.length > 0) {
+      setFailure({ code: prerequisites[0].code, message: prerequisites[0].message });
+      return;
+    }
     setFailure(null);
     setStep(2);
-  }, [selection]);
+  }, [prerequisites, selection]);
 
   const reduceMotion = useReducedMotion();
   const [listOpacity] = useState(() => new Animated.Value(1));
@@ -697,6 +789,10 @@ export function QueueScreen() {
     const problem = selectionError(selection);
     if (problem) {
       setFailure({ code: 'invalid_selection', message: problem });
+      return;
+    }
+    if (prerequisites.length > 0) {
+      setFailure({ code: prerequisites[0].code, message: prerequisites[0].message });
       return;
     }
     // Um único payload explícito: casual leva nível; ranqueada omite a chave.
@@ -741,6 +837,7 @@ export function QueueScreen() {
     defaultLevelFor,
     hasConfirmed,
     nav,
+    prerequisites,
     replaceQueue,
     selection,
     session,
@@ -845,6 +942,10 @@ export function QueueScreen() {
         ? 'PRIVATE_ONLY'
         : 'ANY';
   const setGlobalCourt = (value: QueueCourtPreference) => {
+    if (betaCourtBlocked(value)) {
+      nav.toast(BETA_COURT_NOTICE);
+      return;
+    }
     markTouched();
     setSelection((current) =>
       current.formats.reduce((acc, formatId) => withCourt(acc, formatId, value), current),
@@ -862,7 +963,7 @@ export function QueueScreen() {
           <Btn
             tone="primary"
             onPress={goToStep2}
-            disabled={catalogBusy || formats.length === 0 || selectionError(selection) !== null}
+            disabled={catalogBusy || formats.length === 0 || prerequisites.length > 0}
           >
             Continuar
           </Btn>
@@ -1009,6 +1110,8 @@ export function QueueScreen() {
               )}
             </View>
 
+            <TextBtn onPress={() => nav.go('sports-search')}>Buscar esportes com filtros →</TextBtn>
+
             <View style={{ gap: 8 }}>
               <Text style={{ fontSize: 13, lineHeight: 18, fontWeight: '800', color: palette.ink }}>
                 Preferência de quadra
@@ -1144,6 +1247,8 @@ export function QueueScreen() {
               </View>
             </View>
 
+            <QueuePrerequisiteList items={prerequisites} onAction={(action) => nav.go(action)} />
+
             <Card padding={14}>
               <View
                 style={{
@@ -1257,7 +1362,7 @@ export function QueueScreen() {
                 formatId={formatId}
                 catalog={catalog}
                 modes={modesFor(formatId)}
-                level={defaultLevelFor(formatId, 'casual') ?? 'intermediate'}
+                level={defaultLevelFor(formatId, 'casual')}
                 court={courtFor(formatId)}
                 courtDisabled={profile === null || !profileFormatIds.includes(formatId)}
                 divergentCourt={divergentCourts.has(formatId)}
@@ -1402,9 +1507,15 @@ export function QueueScreen() {
                 </Notice>
                 {failure.code === 'region_required' ? (
                   <TextBtn onPress={() => nav.go('region')}>Definir região</TextBtn>
-                ) : failure.code === 'sport_profile_required' ? (
+                ) : failure.code === 'sport_profile_required' ||
+                  failure.code === 'profile_sport_required' ||
+                  failure.code === 'level_required' ? (
                   <TextBtn onPress={() => nav.go('sports')}>Completar modalidades</TextBtn>
-                ) : failure.code === 'ranked_restricted' ? (
+                ) : failure.code === 'availability_required' ? (
+                  <TextBtn onPress={() => nav.go('availability')}>Editar disponibilidade</TextBtn>
+                ) : failure.code === 'ranked_restricted' ||
+                  failure.code === 'trust_required' ||
+                  failure.code === 'ranked_not_eligible' ? (
                   <TextBtn
                     onPress={() => {
                       setSelection((current) => withoutRanked(current));
@@ -1419,11 +1530,13 @@ export function QueueScreen() {
               </View>
             ) : null}
 
+            <QueuePrerequisiteList items={prerequisites} onAction={(action) => nav.go(action)} />
+
             <Btn
               tone="primary"
               icon="search"
               onPress={submit}
-              disabled={busy || count === 0 || selection.formats.length === 0 || profileBlocked}
+              disabled={busy || !prerequisitesReady || count === 0}
             >
               {busy
                 ? hasConfirmed
@@ -1437,6 +1550,340 @@ export function QueueScreen() {
           </>
         )}
       </Appear>
+    </Page>
+  );
+}
+
+type SportsPeriod = 'morning' | 'afternoon' | 'night';
+type SportsCourtFilter = 'ALL' | QueueCourtPreference;
+type SportsLevelFilter = 'ALL' | QueueLevel;
+
+const SPORTS_PERIODS: { id: SportsPeriod; label: string }[] = [
+  { id: 'morning', label: 'Manhã' },
+  { id: 'afternoon', label: 'Tarde' },
+  { id: 'night', label: 'Noite' },
+];
+
+function normalizeSearch(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+function periodMatches(
+  period: SportsPeriod,
+  windows: readonly { start_time: string; end_time: string }[],
+) {
+  return windows.some((window) => {
+    const start = Number(window.start_time.slice(0, 2));
+    const end = Number(window.end_time.slice(0, 2)) || 24;
+    if (period === 'morning') {
+      return start < 12;
+    }
+    if (period === 'afternoon') {
+      return end > 12 && start < 18;
+    }
+    return end > 18;
+  });
+}
+
+/**
+ * Busca de esportes: filtra o catálogo pelo nome e cruza com o perfil do
+ * jogador (nível, quadra e janelas de disponibilidade). Enfileirar leva ao
+ * passo 2 da fila com o formato escolhido, sem esconder a validação.
+ */
+export function SportsSearch() {
+  const nav = useNav();
+  const { palette } = useTheme();
+  const { catalog, profile, session, loadCatalog, loadProfile } = useApp();
+  const [query, setQuery] = useState('');
+  const [sportFilter, setSportFilter] = useState('ALL');
+  const [formatFilter, setFormatFilter] = useState('ALL');
+  const [courtFilter, setCourtFilter] = useState<SportsCourtFilter>('ALL');
+  const [levelFilter, setLevelFilter] = useState<SportsLevelFilter>('ALL');
+  const [periodFilter, setPeriodFilter] = useState<'ALL' | SportsPeriod>('ALL');
+  const [loading, setLoading] = useState(catalog.length === 0);
+
+  useEffect(() => {
+    if (!session) {
+      return;
+    }
+    let active = true;
+    Promise.all([
+      catalog.length === 0 ? loadCatalog() : Promise.resolve(),
+      profile ? Promise.resolve() : loadProfile(),
+    ])
+      .catch(() => undefined)
+      .finally(() => {
+        if (active) {
+          setLoading(false);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [catalog.length, loadCatalog, loadProfile, profile, session]);
+
+  const sports = catalog;
+  const profileByFormat = useMemo(
+    () => new Map((profile?.sports ?? []).map((sport) => [sport.format_id, sport])),
+    [profile],
+  );
+  const normalizedQuery = normalizeSearch(query);
+  const windows = useMemo(() => profile?.availability ?? [], [profile?.availability]);
+
+  const items = useMemo(
+    () =>
+      sports.flatMap((sport) =>
+        sport.formats.map((format) => {
+          const mine = profileByFormat.get(format.id);
+          return {
+            sport,
+            format,
+            mine,
+            court: mine?.court_preference ?? null,
+            level: mine?.level ?? null,
+          };
+        }),
+      ),
+    [profileByFormat, sports],
+  );
+
+  const formatOptions = useMemo(
+    () =>
+      items
+        .filter((item) => sportFilter === 'ALL' || item.sport.slug === sportFilter)
+        .map((item) => item.format),
+    [items, sportFilter],
+  );
+
+  const filtered = useMemo(() => {
+    return items.filter((item) => {
+      const haystack = normalizeSearch(`${item.sport.name} ${item.format.name}`);
+      if (normalizedQuery && !haystack.includes(normalizedQuery)) {
+        return false;
+      }
+      if (sportFilter !== 'ALL' && item.sport.slug !== sportFilter) {
+        return false;
+      }
+      if (formatFilter !== 'ALL' && item.format.id !== formatFilter) {
+        return false;
+      }
+      if (courtFilter !== 'ALL' && item.court !== courtFilter) {
+        return false;
+      }
+      if (levelFilter !== 'ALL' && item.level !== levelFilter) {
+        return false;
+      }
+      if (periodFilter !== 'ALL' && !periodMatches(periodFilter, windows)) {
+        return false;
+      }
+      return true;
+    });
+  }, [
+    courtFilter,
+    formatFilter,
+    items,
+    levelFilter,
+    normalizedQuery,
+    periodFilter,
+    sportFilter,
+    windows,
+  ]);
+
+  const reset = () => {
+    setQuery('');
+    setSportFilter('ALL');
+    setFormatFilter('ALL');
+    setCourtFilter('ALL');
+    setLevelFilter('ALL');
+    setPeriodFilter('ALL');
+  };
+
+  const regionLabel = profile?.region
+    ? `${[profile.region.city, profile.region.state].filter(Boolean).join(' · ') || 'Região definida'} · ${profile.region.radius_km} km`
+    : 'Sem região definida';
+
+  return (
+    <Page brandHeader title="Esportes">
+      <Input
+        value={query}
+        onChangeText={setQuery}
+        placeholder="Buscar esporte ou formato"
+        autoCapitalize="none"
+        autoCorrect={false}
+        accessibilityLabel="Buscar esporte ou formato"
+      />
+      <Card tone="flat" padding={12}>
+        <Row between gap={8}>
+          <Txt variant="tiny">Região e raio</Txt>
+          <TextBtn muted onPress={() => nav.go('region')}>
+            Alterar
+          </TextBtn>
+        </Row>
+        <Text style={{ fontSize: 14, lineHeight: 19, fontWeight: '800', color: palette.ink }}>
+          {regionLabel}
+        </Text>
+        <Row between gap={8} style={{ marginTop: 6 }}>
+          <Txt variant="tiny">
+            {windows.length
+              ? `${windows.length} ${windows.length === 1 ? 'janela' : 'janelas'} de disponibilidade`
+              : 'Sem disponibilidade cadastrada'}
+          </Txt>
+          <TextBtn muted onPress={() => nav.go('availability')}>
+            Editar
+          </TextBtn>
+        </Row>
+      </Card>
+      <View style={{ gap: 6 }}>
+        <Txt variant="label">Esporte</Txt>
+        <ChipRow>
+          <Chip on={sportFilter === 'ALL'} onPress={() => setSportFilter('ALL')}>
+            Todos
+          </Chip>
+          {sports.map((sport) => (
+            <Chip
+              key={sport.id}
+              on={sportFilter === sport.slug}
+              onPress={() => {
+                setSportFilter(sportFilter === sport.slug ? 'ALL' : sport.slug);
+                setFormatFilter('ALL');
+              }}
+            >
+              {sport.name}
+            </Chip>
+          ))}
+        </ChipRow>
+      </View>
+      {formatOptions.length > 1 ? (
+        <View style={{ gap: 6 }}>
+          <Txt variant="label">Formato</Txt>
+          <ChipRow>
+            <Chip on={formatFilter === 'ALL'} onPress={() => setFormatFilter('ALL')}>
+              Todos
+            </Chip>
+            {formatOptions.map((format) => (
+              <Chip
+                key={format.id}
+                on={formatFilter === format.id}
+                onPress={() => setFormatFilter(formatFilter === format.id ? 'ALL' : format.id)}
+              >
+                {format.name}
+              </Chip>
+            ))}
+          </ChipRow>
+        </View>
+      ) : null}
+      <View style={{ gap: 6 }}>
+        <Txt variant="label">Quadra</Txt>
+        <ChipRow>
+          {[
+            { id: 'ALL' as const, label: 'Todas' },
+            { id: 'PUBLIC_ONLY' as const, label: 'Pública' },
+            { id: 'PRIVATE_ONLY' as const, label: 'Particular' },
+            { id: 'ANY' as const, label: 'Tanto faz' },
+          ].map((option) => (
+            <Chip
+              key={option.id}
+              on={courtFilter === option.id}
+              onPress={() => setCourtFilter(option.id)}
+            >
+              {option.label}
+            </Chip>
+          ))}
+        </ChipRow>
+      </View>
+      <View style={{ gap: 6 }}>
+        <Txt variant="label">Nível no perfil</Txt>
+        <ChipRow>
+          <Chip on={levelFilter === 'ALL'} onPress={() => setLevelFilter('ALL')}>
+            Todos
+          </Chip>
+          {QUEUE_LEVELS.map((level) => (
+            <Chip key={level} on={levelFilter === level} onPress={() => setLevelFilter(level)}>
+              {levelLabel(level)}
+            </Chip>
+          ))}
+        </ChipRow>
+      </View>
+      <View style={{ gap: 6 }}>
+        <Txt variant="label">Período</Txt>
+        <ChipRow>
+          <Chip on={periodFilter === 'ALL'} onPress={() => setPeriodFilter('ALL')}>
+            Todos
+          </Chip>
+          {SPORTS_PERIODS.map((period) => (
+            <Chip
+              key={period.id}
+              on={periodFilter === period.id}
+              onPress={() => setPeriodFilter(periodFilter === period.id ? 'ALL' : period.id)}
+            >
+              {period.label}
+            </Chip>
+          ))}
+        </ChipRow>
+      </View>
+      <Row between>
+        <Txt variant="h3">
+          {filtered.length} {filtered.length === 1 ? 'formato' : 'formatos'}
+        </Txt>
+        <TextBtn muted onPress={reset}>
+          Limpar filtros
+        </TextBtn>
+      </Row>
+      {loading ? (
+        <LoadingState label="Carregando esportes." />
+      ) : filtered.length === 0 ? (
+        <EmptyState
+          title="Nenhum esporte neste filtro"
+          text="Ajuste a busca ou limpe os filtros. A disponibilidade e a região vêm do seu perfil."
+          actions={
+            <Btn tone="ghost" onPress={reset}>
+              Limpar filtros
+            </Btn>
+          }
+        />
+      ) : (
+        <View style={{ gap: 8 }}>
+          {filtered.map((item) => (
+            <Card key={item.format.id} padding={14}>
+              <Row between gap={10}>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Txt variant="tiny">{item.sport.name}</Txt>
+                  <Text
+                    style={{ fontSize: 16, lineHeight: 21, fontWeight: '800', color: palette.ink }}
+                  >
+                    {item.format.name}
+                  </Text>
+                  <Text
+                    style={{ marginTop: 4, fontSize: 12, lineHeight: 17, color: palette.muted }}
+                  >
+                    {item.mine
+                      ? `${isQueueLevel(item.level) ? levelLabel(item.level) : 'Nível não definido'} · ${courtLabel(item.court ?? 'ANY')}`
+                      : 'Sem nível e quadra no perfil'}
+                  </Text>
+                </View>
+                <Btn
+                  small
+                  block={false}
+                  tone="primary"
+                  onPress={() =>
+                    nav.go('queue', {
+                      mode: 'casual',
+                      formatId: item.format.id,
+                      from: 'sports-search',
+                    })
+                  }
+                >
+                  Buscar
+                </Btn>
+              </Row>
+            </Card>
+          ))}
+        </View>
+      )}
     </Page>
   );
 }
