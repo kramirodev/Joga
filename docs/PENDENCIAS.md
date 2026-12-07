@@ -286,7 +286,7 @@ Decisão do dono em 30/11/2026. **Não é agora.**
 
 ## Lobby fechado e fim da reserva avulsa (ADR 0081)
 
-Decisão de produto de 29/11/2026: a reserva avulsa de quadra é removida e a quadra só existe em lobby fechado, que pula o matchmaking. **Fase 1 do backend implementada e mergeada** (PR #126): criar/entrar/buscar/sair/cancelar, gate do passe, saldo mínimo sem consumir e quadra privada exigindo saldo na criação (ADR 0081 §10). **Fases 2A (enquete, PR #129), 2B1 (quadra/reserva, PR #132) e 2B2 (rateio/kick, PR #133) mergeadas no `main`**; a **2B3** (lobby aberto à fila casual) está **nesta branch/PR**. O **app mobile consome lista, criação, detalhe, entrada `AUTO`, pedidos/aprovação/recusa `APPROVAL`, card na fila casual e PATCH do modo pelo dono no PR #140**; faltam enquete, pagamento/rateio, kick e compra de pacote, e o **painel web não consome** nada de lobby. A correção do consumo de tickets da 2B2 continua **pendente** (tabela abaixo).
+Decisão de produto de 29/11/2026: a reserva avulsa de quadra é removida e a quadra só existe em lobby fechado, que pula o matchmaking. **Fase 1 do backend implementada e mergeada** (PR #126): criar/entrar/buscar/sair/cancelar, gate do passe, saldo mínimo sem consumir e quadra privada exigindo saldo na criação (ADR 0081 §10). **Fases 2A (enquete, PR #129), 2B1 (quadra/reserva, PR #132) e 2B2 (rateio/kick, PR #133) mergeadas no `main`**; a **2B3** (lobby aberto à fila casual) está **nesta branch/PR**. O **app mobile consome lista, criação, detalhe, entrada `AUTO`, pedidos/aprovação/recusa `APPROVAL`, card na fila casual e PATCH do modo pelo dono no PR #140**; faltam enquete, pagamento/rateio, kick e compra de pacote, e o **painel web não consome** nada de lobby. A correção do consumo de tickets da 2B2 continua **pendente** (tabela abaixo). A criação gratuita de lobby fechado e as chaves de lobby da **ADR 0082** estão **PLANNED**; até a implementação, o gate do passe continua valendo.
 
 | Pendência | Gravidade | Próximo passo |
 |---|---|---|
@@ -295,12 +295,13 @@ Decisão de produto de 29/11/2026: a reserva avulsa de quadra é removida e a qu
 | Consumo de tickets na fase 2B2: hoje o `settle` debita a parte de cada participante assim que ela é paga, antes de a quadra estar 100% confirmada e paga. A regra do dono é consumir somente com todos confirmados e pagos, com o substituto cobrindo a vaga descoberta | P0 | Produto + backend (ADR 0039/0049) |
 | Definição de “menor quadra possível” por formato (piso de faixa e versionamento com a tabela 2D) | P0 | Produto + tabela 2D |
 | Implementação do lobby fechado no app e no painel (consumo das fases 1, 2A–2B2 e 2B3): o app entrega lista, criação, detalhe, entrada `AUTO`, pedidos/aprovação/recusa `APPROVAL`, card na fila casual e PATCH do modo pelo dono no PR #140; faltam enquete de quadra, pagamento/rateio, kick, compra de pacote e todo o painel | P0 | App + painel + backend |
+| Chaves de lobby (ADR 0082): modelo/backend/UI **PLANNED** — `lobby_keys`, eventos, `GET /me/lobby-keys`, reserva/consumo/devolução/expiração e telas de criação, carteira, passe e indicação | P0 | Produto + backend + app |
 | Filtro de distância e busca textual na descoberta de lobbies (a §2.8 pede distância; a fase 1 só filtra por esporte/formato, tipo de quadra, nível e horário) | P1 | App + backend |
 | Corrigir a fase 1 para não exigir piso de tickets ao entrar em lobby de quadra pública, como dizem a §2.4/§2.9, ou emendar a ADR | P1 | Backend |
 | Remoção efetiva da reserva avulsa: desativar endpoints no servidor, remover telas e a aba “Explorar”, preservando reservas históricas e recibos | P0 | Backend + app + painel |
 | Feriados, fechamentos e a janela de 10 minutos da enquete na confirmação e no cutoff | P1 | Produto + operação |
 | Fórmula da evolução do rateio de 50% (“prevalece o valor individual”) | P1 | Produto |
-| Comunicação do passe como requisito para organizar lobby e do free tier que só entra | P1 | Produto |
+| Comunicação da criação gratuita para grupo fechado e da chave de lobby para abrir à fila (ADR 0082), substituindo a mensagem de passe obrigatório | P1 | Produto |
 
 
 ## Regra de avanço
