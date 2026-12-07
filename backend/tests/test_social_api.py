@@ -70,7 +70,8 @@ def test_friend_request_flow(client: TestClient, db_session: Session) -> None:
     assert [item["user_id"] for item in friends.json()["friends"]] == [str(second)]
     friend = friends.json()["friends"][0]
     assert friend["tag"] == db_session.get(User, second).tag
-    assert set(friend) == {"user_id", "display_name", "tag", "avatar_url"}
+    assert set(friend) == {"user_id", "display_name", "tag", "online", "avatar_url"}
+    assert friend["online"] is False
     assert friend["avatar_url"] is None
 
     removed = api.delete(f"/api/v1/friends/{second}", headers=bearer(first_token))
