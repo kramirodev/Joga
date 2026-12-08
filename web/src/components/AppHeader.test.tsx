@@ -82,6 +82,7 @@ describe("AppHeader — moderação por capability", () => {
     expect(screen.queryByRole("link", { name: "Usuários" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Esportes" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Quadras" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Inteligência" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Monitoramento" })).not.toBeInTheDocument();
   });
 
@@ -229,6 +230,18 @@ describe("AppHeader — hierarquia da organização e da plataforma", () => {
     const trail = screen.getByRole("navigation", { name: "Trilha de navegação" });
     expect(within(trail).getByText("Administração")).toBeInTheDocument();
     expect(within(trail).getByText("Financeiro da plataforma")).toBeInTheDocument();
+  });
+
+  it("aponta a inteligência na navegação e na trilha", () => {
+    renderHeader(["platform.admin"], "/admin/insights");
+
+    expect(screen.getByRole("link", { name: "Inteligência" })).toHaveAttribute(
+      "href",
+      "/admin/insights",
+    );
+    const trail = screen.getByRole("navigation", { name: "Trilha de navegação" });
+    expect(within(trail).getByText("Administração")).toBeInTheDocument();
+    expect(within(trail).getByText("Inteligência")).toBeInTheDocument();
   });
 
   it("anuncia apenas o item atual da navegação", () => {

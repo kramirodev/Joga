@@ -19,6 +19,7 @@ from app.api.v1.clans import router as clans_router
 from app.api.v1.closed_lobbies import router as closed_lobbies_router
 from app.api.v1.discovery import router as discovery_router
 from app.api.v1.email_auth import router as email_auth_router
+from app.api.v1.friend_chat import router as friend_chat_router
 from app.api.v1.geo import router as geo_router
 from app.api.v1.health import router as health_router
 from app.api.v1.legal import router as legal_router
@@ -88,6 +89,7 @@ api_router.include_router(presence_router)
 api_router.include_router(payments_router)
 api_router.include_router(chat_router)
 api_router.include_router(social_router)
+api_router.include_router(friend_chat_router)
 api_router.include_router(clans_router)
 api_router.include_router(stats_router)
 api_router.include_router(network_router)

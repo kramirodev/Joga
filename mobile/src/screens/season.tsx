@@ -3,6 +3,7 @@ import { Pressable, View } from 'react-native';
 
 import { api } from '../api/client';
 import type { TrackLevel } from '../api/types';
+import { useEntryPerf } from '../perf/useEntryPerf';
 import { useApp } from '../state/app';
 import { useNav, useTheme } from '../state/context';
 import { useNetworkSummary } from '../state/useNetworkSummary';
@@ -51,6 +52,7 @@ function useSeasonData() {
   const [now] = useState(() => Date.now());
   const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
+  useEntryPerf('season', loaded);
   useEffect(() => {
     let active = true;
     loadSeason()
@@ -71,7 +73,7 @@ function useSeasonData() {
   const retry = () => {
     setLoaded(false);
     setFailed(false);
-    loadSeason()
+    loadSeason({ force: true })
       .catch(() => setFailed(true))
       .finally(() => setLoaded(true));
   };
@@ -113,6 +115,8 @@ function Season() {
     seasonPass,
     seasonPassUnavailable,
     loadSeasonPass,
+    cacheFailed,
+    refreshCore,
   } = useApp();
   const networkState = useNetworkSummary(7);
   useEffect(() => {
@@ -181,6 +185,17 @@ function Season() {
   return (
     <Page brandHeader rightNode={<Muted>{`${days} dias restantes`}</Muted>}>
       <View style={{ paddingTop: 4, gap: 18 }}>
+        {cacheFailed.season || cacheFailed.seasonPass || cacheFailed.network ? (
+          <View style={{ gap: 8 }}>
+            <Notice tone="orange" icon="wifi-off">
+              Mostrando a temporada salva neste aparelho. A atualização falhou; o progresso no
+              servidor não foi alterado.
+            </Notice>
+            <Btn small block={false} tone="ghost" onPress={() => void refreshCore({ force: true })}>
+              Tentar atualizar
+            </Btn>
+          </View>
+        ) : null}
         <View style={{ gap: 2 }}>
           <View
             style={{

@@ -90,6 +90,22 @@ class ProviderStatus:
 
 
 @dataclass(frozen=True)
+class ProviderChargeback:
+    """Caso de chargeback consultado no PSP, sem PII do portador."""
+
+    provider: str
+    provider_case_id: str
+    provider_payment_id: str | None
+    status: str
+    resolution_status: str | None
+    amount_cents: int | None
+    reason: str | None
+    opened_at: datetime | None
+    closed_at: datetime | None
+    raw: dict[str, Any]
+
+
+@dataclass(frozen=True)
 class RefundResult:
     """Resultado de um estorno no PSP."""
 
@@ -215,6 +231,11 @@ class SimulatorPspAdapter:
             external_reference=None,
             raw={"simulated": True},
         )
+
+    def get_chargeback(self, provider_case_id: str) -> ProviderChargeback:
+        """O simulador não simula contestação de cartão; falha explícita."""
+
+        raise PspUnavailable("simulador não possui chargeback")
 
     def refund(
         self,
@@ -374,6 +395,21 @@ class MercadoPagoAdapter:
         except (KeyError, TypeError, ValueError) as exc:
             raise PspInvalidResponse("resposta inválida do Mercado Pago") from exc
 
+    def get_chargeback(self, provider_case_id: str) -> ProviderChargeback:
+        """Consulta o caso de chargeback no Mercado Pago (``/v1/chargebacks``)."""
+
+        try:
+            response = self._client.get(
+                f"/v1/chargebacks/{provider_case_id}", headers=self._headers
+            )
+            response.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise PspUnavailable("falha ao consultar chargeback no Mercado Pago") from exc
+        try:
+            return _parse_chargeback(response.json(), provider_case_id)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise PspInvalidResponse("resposta de chargeback inválida do Mercado Pago") from exc
+
     def refund(
         self,
         *,
@@ -466,6 +502,43 @@ def _parse_payment_status(raw: dict[str, Any]) -> ProviderStatus:
         external_reference=raw.get("external_reference"),
         raw=raw,
         fee=_parse_fee(raw, amount_cents),
+    )
+
+
+def _parse_chargeback(raw: dict[str, Any], provider_case_id: str) -> ProviderChargeback:
+    """Lê o recurso de chargeback do MP preservando apenas dados não sensíveis."""
+
+    payments = raw.get("payments") or []
+    payment_id: Any = None
+    if isinstance(payments, list) and payments:
+        first = payments[0]
+        if isinstance(first, dict):
+            payment_id = first.get("id") or first.get("payment_id")
+        else:
+            payment_id = first
+
+    resolution = raw.get("resolution")
+    resolution_status: Any = None
+    resolution_reason: Any = None
+    if isinstance(resolution, dict):
+        resolution_status = resolution.get("status")
+        resolution_reason = resolution.get("reason")
+
+    amount = raw.get("amount")
+    if amount is None:
+        amount = raw.get("transaction_amount")
+
+    return ProviderChargeback(
+        provider="mercadopago",
+        provider_case_id=str(raw.get("id") or provider_case_id),
+        provider_payment_id=str(payment_id) if payment_id is not None else None,
+        status=str(raw.get("status") or "unknown"),
+        resolution_status=str(resolution_status) if resolution_status is not None else None,
+        amount_cents=_money_to_cents(amount) if amount is not None else None,
+        reason=str(resolution_reason or raw.get("reason") or raw.get("reason_code") or "") or None,
+        opened_at=_parse_expiration(raw.get("date_created")),
+        closed_at=_parse_expiration(raw.get("date_closed") or raw.get("date_resolved")),
+        raw=raw,
     )
 
 
@@ -668,6 +741,7 @@ __all__ = [
     "MercadoPagoAdapter",
     "PixChargeRequest",
     "PixChargeResult",
+    "ProviderChargeback",
     "ProviderStatus",
     "PspAdapter",
     "PspError",

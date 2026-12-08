@@ -10,6 +10,8 @@ import type {
   NetworkWindowDays,
   Passport,
 } from '../api/types';
+import { cache, CACHE_TTL, userCacheKey } from '../cache';
+import { useEntryPerf } from '../perf/useEntryPerf';
 import { useApp } from '../state/app';
 import { eloFromProgress } from '../state/elo';
 import { useTheme, useNav } from '../state/context';
@@ -61,10 +63,12 @@ import type { ScreenDef } from './types';
 function Stats() {
   const { palette } = useTheme();
   const nav = useNav();
-  const { network, seasonPass, loadStats } = useApp();
+  const { network, seasonPass, loadStats, cacheFailed, refreshCore } = useApp();
+  const [retry, setRetry] = useState(0);
+  useEntryPerf('stats', Boolean(network) || Boolean(cacheFailed.stats) || retry > 0);
   useEffect(() => {
     loadStats().catch(() => undefined);
-  }, [loadStats]);
+  }, [loadStats, retry]);
   const venues = (network?.venues ?? []).slice(0, 2).map((item) => ({
     name: item.name,
     sub: `${item.level.toLowerCase()} · ${item.matches} partidas`,
@@ -73,6 +77,24 @@ function Stats() {
   const hasPass = seasonPass ? seasonPass.active : (network?.has_pass ?? false);
   return (
     <Page title="Rede">
+      {cacheFailed.stats ? (
+        <View style={{ gap: 8 }}>
+          <Notice tone="orange" icon="wifi-off">
+            Mostrando os números salvos neste aparelho. A atualização falhou.
+          </Notice>
+          <Btn
+            small
+            block={false}
+            tone="ghost"
+            onPress={() => {
+              setRetry((value) => value + 1);
+              void refreshCore({ force: true });
+            }}
+          >
+            Tentar atualizar
+          </Btn>
+        </View>
+      ) : null}
       <Card tone="ink">
         <Row between>
           <Badge tone="lime">DADOS DO APP</Badge>
@@ -224,12 +246,30 @@ function StatsVenues() {
   const [courts, setCourts] = useState<CourtHistory[]>([]);
   useEffect(() => {
     loadStats().catch(() => undefined);
-    if (session) {
-      api.stats
-        .courts(session.accessToken)
-        .then((result) => setCourts(result.courts))
-        .catch(() => undefined);
+    if (!session) {
+      return;
     }
+    const token = session.accessToken;
+    const key = userCacheKey('stats.courts', session.userId);
+    if (!key) {
+      return;
+    }
+    let active = true;
+    cache
+      .load(key, () => api.stats.courts(token), {
+        ttlMs: CACHE_TTL.statsExtras,
+        shouldApply: () => active,
+        onUpdate: (result) => setCourts(result.courts),
+      })
+      .then((result) => {
+        if (active) {
+          setCourts(result.data.courts);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
   }, [session, loadStats]);
   if (stats && !(seasonPass ? seasonPass.active : stats.has_pass)) {
     return (
@@ -302,16 +342,43 @@ function StatsPassport() {
   const [courts, setCourts] = useState<CourtHistory[]>([]);
   useEffect(() => {
     loadStats().catch(() => undefined);
-    if (session) {
-      api.stats
-        .passport(session.accessToken)
-        .then(setPassport)
-        .catch(() => undefined);
-      api.stats
-        .courts(session.accessToken)
-        .then((result) => setCourts(result.courts))
-        .catch(() => undefined);
+    if (!session) {
+      return;
     }
+    const token = session.accessToken;
+    const passportKey = userCacheKey('stats.passport', session.userId);
+    const courtsKey = userCacheKey('stats.courts', session.userId);
+    if (!passportKey || !courtsKey) {
+      return;
+    }
+    let active = true;
+    cache
+      .load(passportKey, () => api.stats.passport(token), {
+        ttlMs: CACHE_TTL.statsExtras,
+        shouldApply: () => active,
+        onUpdate: setPassport,
+      })
+      .then((result) => {
+        if (active) {
+          setPassport(result.data);
+        }
+      })
+      .catch(() => undefined);
+    cache
+      .load(courtsKey, () => api.stats.courts(token), {
+        ttlMs: CACHE_TTL.statsExtras,
+        shouldApply: () => active,
+        onUpdate: (result) => setCourts(result.courts),
+      })
+      .then((result) => {
+        if (active) {
+          setCourts(result.data.courts);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
   }, [session, loadStats]);
   if (stats && !(seasonPass ? seasonPass.active : stats.has_pass)) {
     return (
@@ -783,7 +850,7 @@ function NetworkPanel({ windowDays, region }: { windowDays: NetworkWindowDays; r
         title="Não foi possível carregar a rede"
         text="Verifique a conexão e tente novamente. Nenhum número é preenchido quando a consulta falha."
         actions={
-          <Btn tone="primary" onPress={reload}>
+          <Btn tone="primary" onPress={() => reload(true)}>
             Tentar novamente
           </Btn>
         }
