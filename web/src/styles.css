@@ -80,10 +80,12 @@
   --brand-strong: var(--accent-text);
   --brand-ink: var(--on-accent);
   --coral: var(--accent-text);
-  /* sucesso não é verde: usa tinta + ícone/rótulo */
+  /* estados: sucesso/alerta usam tinta + ícone/rótulo (W4);
+     --error é o nome canônico de estado, --danger fica para ação destrutiva */
   --success: var(--ink);
   --warning: var(--ink);
-  --danger: var(--accent-text);
+  --error: var(--accent-text);
+  --danger: var(--error);
   --info: var(--ink-muted);
   --line: var(--divider);
   --line-subtle: var(--divider);
@@ -1074,7 +1076,7 @@ pre {
 }
 
 .field__error {
-  color: var(--accent-text);
+  color: var(--error);
   font-size: 0.78rem;
   font-weight: 600;
   line-height: 1.4;
@@ -1135,7 +1137,7 @@ pre {
 .input[aria-invalid="true"],
 .select[aria-invalid="true"],
 .textarea[aria-invalid="true"] {
-  border-color: var(--accent-text);
+  border-color: var(--error);
 }
 
 .textarea {
@@ -1468,7 +1470,7 @@ pre {
 }
 
 .notice--error .notice__icon {
-  color: var(--accent-text);
+  color: var(--error);
 }
 
 .notice--success {
@@ -1478,7 +1480,7 @@ pre {
 }
 
 .notice--success .notice__icon {
-  color: var(--ink);
+  color: var(--success);
 }
 
 .notice--info {
@@ -2139,7 +2141,7 @@ pre {
 }
 
 .photo-card__reason {
-  color: var(--accent-text) !important;
+  color: var(--error) !important;
 }
 
 .photo-card__actions {
@@ -3006,7 +3008,7 @@ pre {
 }
 
 .toast--error {
-  border-left-color: var(--danger);
+  border-left-color: var(--error);
 }
 
 .toast--info {
@@ -3024,7 +3026,7 @@ pre {
 }
 
 .toast--error .toast__icon {
-  color: var(--danger);
+  color: var(--error);
 }
 
 .toast--info .toast__icon {
