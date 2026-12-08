@@ -10,6 +10,7 @@ import os
 import uuid
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 from alembic import command
@@ -205,7 +206,7 @@ def test_payment_fees_migration_is_additive_and_reversible(
     _insert_fee(connection, payment_id)
     connection.commit()
 
-    invalid_rows = [
+    invalid_rows: list[dict[str, Any]] = [
         {"method": "dinheiro"},
         {"installments": 0},
         {"installments": 7},
@@ -225,7 +226,8 @@ def test_payment_fees_migration_is_additive_and_reversible(
 
     command.downgrade(config, PREVIOUS_REVISION)
     connection.commit()
-    assert connection.scalar(text("SELECT to_regclass('payment_fees')")) is None
+    assert connection.scalar(text("SELECT version_num FROM alembic_version")) == PREVIOUS_REVISION
+    assert _columns(connection, "payment_fees") == set()
 
     command.upgrade(config, "head")
     connection.commit()
