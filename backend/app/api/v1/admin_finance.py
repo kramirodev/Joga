@@ -14,10 +14,14 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.api.v1.admin_guards import require_platform_admin
+from app.api.v1.payments import OrganizationSummaryResponse
 from app.infrastructure.database.dependency import get_session
 from app.modules.finance.models import FinanceEvent
 from app.modules.finance.service import count_events, list_events
 from app.modules.identity.sessions import AuthenticatedSession
+from app.modules.payments.adapter import PspAdapter
+from app.modules.payments.dependency import get_psp_adapter
+from app.modules.payments.service import PaymentService
 
 router = APIRouter(prefix="/admin/finance", tags=["admin-finance"])
 
@@ -59,6 +63,12 @@ class FinanceEventPage(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+class PlatformOrganizationSummaryResponse(OrganizationSummaryResponse):
+    """Resumo interno: só o ``platform_admin`` vê a margem da plataforma."""
+
+    joga_fee_cents: int
 
 
 def _item(event: FinanceEvent) -> FinanceEventItem:
@@ -137,6 +147,28 @@ def read_finance_events(
             },
         )
     return FinanceEventPage(items=items, total=total, limit=limit, offset=offset)
+
+
+@router.get(
+    "/organizations/{organization_id}/summary",
+    response_model=PlatformOrganizationSummaryResponse,
+)
+def read_organization_summary(
+    organization_id: uuid.UUID,
+    admin: Annotated[AuthenticatedSession, Depends(require_platform_admin)],
+    session: Annotated[Session, Depends(get_session)],
+    adapter: Annotated[PspAdapter, Depends(get_psp_adapter)],
+) -> PlatformOrganizationSummaryResponse:
+    """Resumo financeiro interno da organização, com ``joga_fee_cents``.
+
+    Rota exclusiva de ``platform_admin``. O mesmo resumo na rota da organização
+    omite a margem da plataforma; aqui ela permanece disponível para
+    conciliação e leitura operacional.
+    """
+
+    del admin
+    summary = PaymentService(session, adapter).organization_summary(organization_id)
+    return PlatformOrganizationSummaryResponse(**summary)
 
 
 __all__ = ["router"]

@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import csv
+import io
 import json
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -20,6 +22,7 @@ from app.infrastructure.database.dependency import get_session
 from app.modules.bookings.models import Booking
 from app.modules.bookings.service import BookingNotFound, BookingService
 from app.modules.fiscal.models import FiscalDocument
+from app.modules.identity.audit import record_audit
 from app.modules.identity.sessions import AuthenticatedSession
 from app.modules.organizations.permissions import Capability
 from app.modules.organizations.service import (
@@ -53,8 +56,26 @@ from app.modules.payments.service import (
     PaymentService,
     WebhookPayloadMismatch,
 )
+from app.modules.payments.statement import StatementRow
 
 router = APIRouter(tags=["payments"])
+
+# Cabeçalho estável do CSV mensal do fornecedor. Não inclui identificador de
+# pessoa, ``joga_fee_cents`` nem qualquer campo que revele a margem interna da
+# plataforma. ``fee_cents`` é a taxa contratada do preço congelado e continua
+# visível ao fornecedor.
+MONTHLY_EXPORT_COLUMNS = (
+    "occurred_at",
+    "entry_type",
+    "direction",
+    "amount_cents",
+    "venue_price_cents",
+    "fee_cents",
+    "total_cents",
+    "booking_id",
+    "release_id",
+    "status",
+)
 
 
 class PaymentSyncResponse(BaseModel):
@@ -111,10 +132,9 @@ class OrganizationSummaryResponse(BaseModel):
     reversed_cents: int
     failed_cents: int
     disputed_cents: int
-    # Valor do fornecedor e comissão do JOGA em campos distintos: o repasse
-    # nunca é apresentado como receita da intermediação.
+    # Valor do fornecedor e taxa contratada. A margem interna da plataforma
+    # (``joga_fee_cents``) não é exposta em rota de organização.
     venue_price_cents: int
-    joga_fee_cents: int
     payments: int
     refunds: int
 
@@ -233,9 +253,9 @@ class CommissionRowView(BaseModel):
 
 
 class CommissionTotalsView(BaseModel):
+    # Sem ``joga_fee_cents``: o total da comissão da plataforma é interno.
     bookings: int
     venue_price_cents: int
-    joga_fee_cents: int
     total_cents: int
 
 
@@ -324,6 +344,42 @@ def _fiscal_view(document: FiscalDocument) -> FiscalDocumentView:
 
 def _error(code: str, status_code: int) -> HTTPException:
     return HTTPException(status_code=status_code, detail={"code": code})
+
+
+def _month_bounds(month: str) -> tuple[datetime, datetime]:
+    """Intervalo ``[início, início do mês seguinte)`` em UTC para ``YYYY-MM``."""
+
+    year, month_number = (int(part) for part in month.split("-"))
+    start = datetime(year, month_number, 1, tzinfo=UTC)
+    if month_number == 12:
+        end = datetime(year + 1, 1, 1, tzinfo=UTC)
+    else:
+        end = datetime(year, month_number + 1, 1, tzinfo=UTC)
+    return start, end
+
+
+def _monthly_export_csv(entries: list[StatementRow]) -> str:
+    """Serializa o extrato mensal com cabeçalho fixo e ordem determinística."""
+
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, lineterminator="\n")
+    writer.writerow(MONTHLY_EXPORT_COLUMNS)
+    for entry in entries:
+        writer.writerow(
+            [
+                entry.created_at.isoformat(),
+                entry.entry_type,
+                entry.direction,
+                entry.amount_cents,
+                "" if entry.venue_price_cents is None else entry.venue_price_cents,
+                "" if entry.fee_cents is None else entry.fee_cents,
+                "" if entry.total_cents is None else entry.total_cents,
+                entry.booking_id,
+                "" if entry.release_id is None else entry.release_id,
+                entry.status,
+            ]
+        )
+    return buffer.getvalue()
 
 
 def _require_org_capability(
@@ -527,7 +583,22 @@ def organization_summary(
 ) -> OrganizationSummaryResponse:
     _require_org_capability(session, current.user_id, organization_id, Capability.FINANCIAL_READ)
     summary = PaymentService(session, adapter).organization_summary(organization_id)
-    return OrganizationSummaryResponse(**summary)
+    # Mapeamento explícito: ``joga_fee_cents`` continua no serviço interno, mas
+    # nunca entra na resposta da organização.
+    return OrganizationSummaryResponse(
+        charged_cents=summary["charged_cents"],
+        paid_cents=summary["paid_cents"],
+        refunded_cents=summary["refunded_cents"],
+        pending_cents=summary["pending_cents"],
+        released_cents=summary["released_cents"],
+        pending_release_cents=summary["pending_release_cents"],
+        reversed_cents=summary["reversed_cents"],
+        failed_cents=summary["failed_cents"],
+        disputed_cents=summary["disputed_cents"],
+        venue_price_cents=summary["venue_price_cents"],
+        payments=summary["payments"],
+        refunds=summary["refunds"],
+    )
 
 
 @router.get(
@@ -678,6 +749,77 @@ def financial_statement(
     )
 
 
+@router.get("/organizations/{organization_id}/financial/export")
+def export_financial_month(
+    organization_id: UUID,
+    month: Annotated[str, Query(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")],
+    current: Annotated[AuthenticatedSession, Depends(get_current_session)],
+    session: Annotated[Session, Depends(get_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> Response:
+    """CSV mensal somente leitura do extrato da organização.
+
+    Contrato:
+
+    - ``month=YYYY-MM`` em UTC; exporta apenas fatos com ``occurred_at`` dentro
+      do mês (início inclusivo, início do mês seguinte exclusivo);
+    - cabeçalho fixo (:data:`MONTHLY_EXPORT_COLUMNS`), ordem estável por
+      ``occurred_at``/``id`` e sem PII nem ``joga_fee_cents``;
+    - o mesmo mês produz o mesmo conteúdo para o mesmo estado do banco;
+    - limite de linhas por ``JOGA_LOG_MAX_EXPORT_ROWS`` (sinalizado em
+      ``X-Export-Truncated``).
+
+    Limite conhecido: não existe tabela de snapshot mensal (ver
+    ``docs/ESPECIFICACAO_DADOS_FINANCEIROS.md`` §2.8). A imutabilidade vem de
+    o ledger ser append-only e do filtro por ``occurred_at``: fatos posteriores
+    caem em outro mês e não reescrevem o CSV de um mês fechado. Correções
+    contábeis futuras aparecem como fatos próprios no mês em que ocorrerem.
+    """
+
+    _require_org_capability(session, current.user_id, organization_id, Capability.FINANCIAL_READ)
+    start, end = _month_bounds(month)
+    financial = FinancialService(session)
+    total = financial.count_statement(organization_id, occurred_from=start, occurred_to=end)
+    exported = min(total, settings.log_max_export_rows)
+    entries = (
+        financial.statement(
+            organization_id,
+            occurred_from=start,
+            occurred_to=end,
+            limit=exported,
+        )
+        if exported > 0
+        else []
+    )
+    content = _monthly_export_csv(entries)
+    record_audit(
+        session,
+        actor_user_id=current.user_id,
+        action="finance.export",
+        resource_type="organization_financial",
+        resource_id=organization_id,
+        organization_id=organization_id,
+        details={
+            "month": month,
+            "format": "csv",
+            "rows": len(entries),
+            "truncated": total > exported,
+            "max_rows": settings.log_max_export_rows,
+        },
+    )
+    session.commit()
+    return Response(
+        content=content,
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="finance-{month}.csv"',
+            "X-Export-Rows": str(len(entries)),
+            "X-Export-Truncated": "true" if total > exported else "false",
+            "X-Finance-Month": month,
+        },
+    )
+
+
 @router.get(
     "/organizations/{organization_id}/financial/commission",
     response_model=CommissionResponse,
@@ -716,7 +858,13 @@ def financial_commission(
             )
             for row in rows
         ],
-        totals=CommissionTotalsView(**totals),
+        # ``totals`` ainda carrega ``joga_fee_cents`` internamente; a resposta
+        # da organização só publica o valor do fornecedor e o total.
+        totals=CommissionTotalsView(
+            bookings=totals["bookings"],
+            venue_price_cents=totals["venue_price_cents"],
+            total_cents=totals["total_cents"],
+        ),
         limit=limit,
         offset=offset,
     )
