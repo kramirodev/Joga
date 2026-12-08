@@ -122,6 +122,27 @@ export function AppHeader() {
   const toast = useToast();
   const previousPending = useRef<number | null>(null);
   const lastRequestToastAt = useRef(0);
+  const navRef = useRef<HTMLElement | null>(null);
+
+  // Na barra horizontal do mobile o link ativo pode começar fora da área
+  // visível; centraliza-o para a navegação não esconder onde o operador está.
+  useEffect(() => {
+    const nav = navRef.current;
+    if (!nav) return;
+    const centerActive = () => {
+      if (nav.scrollWidth <= nav.clientWidth) return;
+      const active = nav.querySelector<HTMLElement>(".app-nav__link.is-active");
+      if (!active) return;
+      const navRect = nav.getBoundingClientRect();
+      const activeRect = active.getBoundingClientRect();
+      if (activeRect.left >= navRect.left && activeRect.right <= navRect.right) return;
+      nav.scrollLeft += activeRect.left - navRect.left - (navRect.width - activeRect.width) / 2;
+    };
+    centerActive();
+    // A fonte de ícones chega depois da primeira pintura e muda a largura dos
+    // links; recentraliza quando as fontes terminam de carregar.
+    void document.fonts?.ready.then(centerActive);
+  }, [location.pathname, location.search]);
 
   useEffect(() => {
     previousPending.current = null;
@@ -156,7 +177,7 @@ export function AppHeader() {
             <span className="sr-only"> — início</span>
           </NavLink>
 
-          <nav className="app-nav" aria-label="Navegação principal">
+          <nav className="app-nav" aria-label="Navegação principal" ref={navRef}>
             <div className="app-nav__group">
               <span className="app-nav__group-label">Operação</span>
               <NavLink

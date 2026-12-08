@@ -272,6 +272,9 @@ describe("FinancialPanel — ledger em reais", () => {
     const config = screen.getByRole("heading", { name: "Configurar destino de repasse" });
     expect(summary.compareDocumentPosition(config) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByText(/Valor do espaço confirmado em .+/)).toBeInTheDocument();
+    expect(screen.getByText("Repasses a liberar")).toBeInTheDocument();
+    expect(screen.queryByText("A receber")).not.toBeInTheDocument();
+    expect(await screen.findByText(/Atualizado às \d{2}:\d{2}/)).toBeInTheDocument();
   });
 
   it("mostra comprovante simulado e prazo de contestação no repasse", async () => {

@@ -2,6 +2,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { EmptyState, ErrorNotice, InfoNotice, SkeletonList } from "../../components/Feedback";
+import { DataFreshness } from "../../components/ui/DataFreshness";
 import { SelectField, TextField } from "../../components/ui/Field";
 import { RefreshIcon, SearchIcon, WalletIcon } from "../../components/ui/Icons";
 import { PageHeader, SectionHeading } from "../../components/ui/PageHeader";
@@ -171,16 +172,22 @@ export function AdminFinancePage() {
         title="Financeiro da plataforma"
         description="Extrato de eventos financeiros da plataforma. A receita de intermediação só é exibida quando houver agregado calculado pelo servidor."
         actions={
-          <button
-            type="button"
-            className="button button--small"
-            onClick={() => void eventsQuery.refetch()}
-            disabled={eventsQuery.isFetching}
-            aria-busy={eventsQuery.isFetching || undefined}
-          >
-            <RefreshIcon size={16} />
-            Atualizar
-          </button>
+          <>
+            <DataFreshness
+              updatedAt={eventsQuery.dataUpdatedAt}
+              fetching={eventsQuery.isFetching}
+            />
+            <button
+              type="button"
+              className="button button--small"
+              onClick={() => void eventsQuery.refetch()}
+              disabled={eventsQuery.isFetching}
+              aria-busy={eventsQuery.isFetching || undefined}
+            >
+              <RefreshIcon size={16} />
+              Atualizar
+            </button>
+          </>
         }
       />
 

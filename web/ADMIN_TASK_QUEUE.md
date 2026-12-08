@@ -34,6 +34,19 @@ Atualizado em 2026-11-20. Escopo exclusivamente `web/`.
 - **Quadras públicas:** o frontend envia `reason` também nas escritas de
   espaço e agenda para preservar a trilha de auditoria; o backend ignora
   campos extras se não os usar.
+- **Frescor do dado:** os painéis que consultam a API mostram
+  `Atualizado às HH:MM` (horário local do navegador) e `Atualizando…` em
+  região viva durante a atualização. Sem resposta bem-sucedida, nenhum
+  horário é exibido. O polling de solicitações e o de monitoramento não
+  disparam o anúncio a cada ciclo.
+- **Repasses:** `pending_release_cents` é um único número do servidor. Na
+  visão geral ele aparece só como KPI `Repasses a liberar`; o antigo detalhe
+  `A receber` foi removido por ser o mesmo dado. `disputed_cents` é um
+  subconjunto do pendente enquanto a contestação está aberta. Nenhum cálculo
+  do servidor mudou.
+- **Navegação mobile:** até 980 px a barra lateral vira uma faixa fixa
+  compacta (marca, configurações e links em rolagem horizontal). O desktop
+  permanece igual.
 
 ## Dependências do backend
 
