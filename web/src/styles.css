@@ -3148,8 +3148,10 @@ pre {
 }
 
 /* véu funcional: mantém contraste AA do texto sem apagar a fotografia.
-   Claro: stops do protótipo (base sólida, meio 75%, topo 20%).
-   Escuro: véu próprio, mais fechado, para segurar os brancos da foto. */
+   Claro: base sólida só atrás do texto; o topo deixa a quadra aparecer.
+   Escuro: véu de `--surface` (mais fundo que `--surface-soft`), aberto no topo
+   e fechado na faixa de texto. A foto de arena já é escura; o véu não precisa
+   ser opaco. */
 .login-editorial__scrim {
   position: absolute;
   inset: 0;
@@ -3157,8 +3159,9 @@ pre {
   background: linear-gradient(
     to top,
     var(--surface-soft) 0%,
-    color-mix(in srgb, var(--surface-soft) 75%, transparent) 50%,
-    color-mix(in srgb, var(--surface-soft) 20%, transparent) 100%
+    color-mix(in srgb, var(--surface-soft) 82%, transparent) 30%,
+    color-mix(in srgb, var(--surface-soft) 55%, transparent) 52%,
+    color-mix(in srgb, var(--surface-soft) 0%, transparent) 100%
   );
 }
 
@@ -3166,9 +3169,10 @@ pre {
   :root:not([data-theme="light"]) .login-editorial__scrim {
     background: linear-gradient(
       180deg,
-      color-mix(in srgb, var(--surface-soft) 88%, transparent),
-      color-mix(in srgb, var(--surface-soft) 64%, transparent) 46%,
-      color-mix(in srgb, var(--surface-soft) 88%, transparent)
+      color-mix(in srgb, var(--surface) 12%, transparent),
+      color-mix(in srgb, var(--surface) 45%, transparent) 35%,
+      color-mix(in srgb, var(--surface) 62%, transparent) 56%,
+      color-mix(in srgb, var(--surface) 94%, transparent)
     );
   }
 }
@@ -3176,9 +3180,10 @@ pre {
 :root[data-theme="dark"] .login-editorial__scrim {
   background: linear-gradient(
     180deg,
-    color-mix(in srgb, var(--surface-soft) 88%, transparent),
-    color-mix(in srgb, var(--surface-soft) 64%, transparent) 46%,
-    color-mix(in srgb, var(--surface-soft) 88%, transparent)
+    color-mix(in srgb, var(--surface) 12%, transparent),
+    color-mix(in srgb, var(--surface) 45%, transparent) 35%,
+    color-mix(in srgb, var(--surface) 62%, transparent) 56%,
+    color-mix(in srgb, var(--surface) 94%, transparent)
   );
 }
 
@@ -3218,9 +3223,9 @@ pre {
   border-radius: var(--radius-pill);
   background: color-mix(in srgb, var(--surface) 90%, transparent);
   color: var(--ink);
-  font-size: 0.64rem;
+  font-size: 0.7rem;
   font-weight: 700;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.12em;
   line-height: 1.4;
   text-transform: uppercase;
 }
@@ -3237,10 +3242,10 @@ pre {
   display: flex;
   align-items: center;
   gap: 0.6rem;
-  color: var(--ink-muted);
-  font-size: 0.68rem;
+  color: var(--ink);
+  font-size: 0.75rem;
   font-weight: 700;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
 }
 
@@ -3270,6 +3275,18 @@ pre {
   text-wrap: pretty;
 }
 
+/* No escuro o véu é mais aberto para a foto respirar; a liderança passa a
+   tinta cheia para manter AA sobre as áreas claras da arena. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .login-editorial__lead {
+    color: var(--ink);
+  }
+}
+
+:root[data-theme="dark"] .login-editorial__lead {
+  color: var(--ink);
+}
+
 .login-editorial__footer {
   display: flex;
   flex-wrap: wrap;
@@ -3278,7 +3295,7 @@ pre {
   padding-top: 1.15rem;
   border-top: 1px solid var(--divider);
   color: var(--ink-muted);
-  font-size: 0.72rem;
+  font-size: 0.75rem;
 }
 
 .login-access {
@@ -3344,20 +3361,44 @@ pre {
   margin-top: 0;
 }
 
+/* Alvos de toque ≥ 44 px nas abas e nos links de texto do acesso. */
+.login-access .tabs {
+  gap: 1.5rem;
+}
+
+.login-access .tab {
+  min-height: 2.75rem;
+  padding-inline: 0.25rem;
+}
+
+.login-access .button--link,
+.login-access .button--inline {
+  min-height: 2.75rem;
+  padding-block: 0.55rem;
+}
+
+/* Foco de teclado explícito no campo, além do anel de 1 px do `:focus`. */
+.login-access .input:focus-visible {
+  border-color: var(--ink);
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+  box-shadow: none;
+}
+
 .step-label {
   margin-bottom: 0.35rem;
   color: var(--brand-strong);
-  font-size: 0.7rem;
+  font-size: 0.75rem;
   font-weight: 750;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
 }
 
 .login-access .field__label {
   color: var(--ink-muted);
-  font-size: 0.68rem;
+  font-size: 0.75rem;
   font-weight: 700;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
 }
 
@@ -3371,6 +3412,10 @@ pre {
   min-height: 2.9rem;
   font-size: 0.88rem;
   font-weight: 700;
+}
+
+.login-access .button--ghost {
+  min-height: 2.75rem;
 }
 
 .otp-target {
@@ -3389,6 +3434,7 @@ pre {
 
 .otp-target strong {
   font-size: 0.9rem;
+  overflow-wrap: anywhere;
 }
 
 .otp-input {
@@ -3405,7 +3451,7 @@ pre {
   padding-top: 0.9rem;
   border-top: 1px solid var(--line);
   color: var(--subtle);
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   line-height: 1.45;
 }
 
