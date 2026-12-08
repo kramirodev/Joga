@@ -230,6 +230,52 @@ describe("AppHeader — hierarquia da organização e da plataforma", () => {
     expect(within(trail).getByText("Administração")).toBeInTheDocument();
     expect(within(trail).getByText("Financeiro da plataforma")).toBeInTheDocument();
   });
+
+  it("anuncia apenas o item atual da navegação", () => {
+    renderHeader(["platform.admin"], "/admin/users");
+
+    const nav = screen.getByRole("navigation", { name: "Navegação principal" });
+    const current = within(nav)
+      .getAllByRole("link")
+      .filter((link) => link.getAttribute("aria-current") === "page");
+
+    expect(current).toHaveLength(1);
+    expect(current[0]).toHaveAccessibleName(/Usuários/);
+    expect(screen.getByRole("link", { name: "Organizações" })).not.toHaveAttribute("aria-current");
+  });
+
+  it("anuncia a aba da organização como item atual, sem marcar o painel junto", () => {
+    renderHeader([], "/organizations/org-1?tab=bookings", { bookingsTotal: 2 });
+
+    const nav = screen.getByRole("navigation", { name: "Navegação principal" });
+    const current = within(nav)
+      .getAllByRole("link")
+      .filter((link) => link.getAttribute("aria-current") === "page");
+
+    expect(current).toHaveLength(1);
+    expect(current[0]).toHaveAccessibleName(/Reservas/);
+    expect(screen.getByRole("link", { name: "Painel" })).not.toHaveAttribute("aria-current");
+  });
+
+  it("move o foco entre os links da navegação com setas, Home e End", async () => {
+    const user = userEvent.setup();
+    renderHeader(["platform.admin"]);
+
+    const organizacoes = screen.getByRole("link", { name: "Organizações" });
+    organizacoes.focus();
+
+    await user.keyboard("{ArrowDown}");
+    expect(screen.getByRole("link", { name: "Moderação" })).toHaveFocus();
+
+    await user.keyboard("{End}");
+    expect(screen.getByRole("link", { name: "Monitoramento" })).toHaveFocus();
+
+    await user.keyboard("{Home}");
+    expect(organizacoes).toHaveFocus();
+
+    await user.keyboard("{ArrowUp}");
+    expect(screen.getByRole("link", { name: "Monitoramento" })).toHaveFocus();
+  });
 });
 
 describe("AppHeader — tema e solicitações de reserva", () => {
