@@ -29,8 +29,8 @@ import { catalogStatusLabel } from '../ui/catalog';
 import { Kicker, Muted, ScreenHero, SectionTitle } from '../ui/editorial';
 import { displayFamily } from '../ui/theme';
 import { Icon } from '../ui/icons';
-import { InsigniaMark } from '../ui/InsigniaMark';
 import { Text } from '../ui/text';
+import { InsigniasScreen } from './insignias';
 import type { ScreenDef } from './types';
 
 const MILESTONES = [4, 8, 12, 17, 21, 26, 30];
@@ -1181,88 +1181,6 @@ function Streak() {
   );
 }
 
-function Badges() {
-  const { palette } = useTheme();
-  const { badges, loadSeason } = useApp();
-  useEffect(() => {
-    loadSeason().catch(() => undefined);
-  }, [loadSeason]);
-  const badgeNames = badges.map((item) => ({
-    name: item.name,
-    code: item.code,
-    sub: item.kind,
-    equipped: item.equipped_slot !== null,
-  }));
-  const equipped = badgeNames.filter((item) => item.equipped);
-  return (
-    <Page brandHeader title="Insígnias">
-      <Card>
-        <Row between>
-          <Txt variant="h3">Equipadas</Txt>
-          <Txt variant="tiny">3 espaços</Txt>
-        </Row>
-        <View style={{ flexDirection: 'row', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
-          {equipped.length ? (
-            equipped.map((item) => (
-              <View key={item.name} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                <InsigniaMark code={item.code} name={item.name} size={22} />
-                <Badge tone="lime">{item.name.toUpperCase()}</Badge>
-              </View>
-            ))
-          ) : (
-            <Txt variant="tiny">Nenhuma insígnia equipada.</Txt>
-          )}
-        </View>
-        <Txt variant="tiny" style={{ marginTop: 8 }}>
-          A insígnia da temporada é emitida no fechamento e não volta.
-        </Txt>
-      </Card>
-      <Card>
-        <Row between>
-          <Txt variant="h3">Insígnias</Txt>
-          <Badge>{badgeNames.length}</Badge>
-        </Row>
-        <View style={{ marginTop: 6 }}>
-          {badgeNames.length ? (
-            badgeNames.map((item, index) => (
-              <View
-                key={item.name}
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 10,
-                  paddingVertical: 11,
-                  borderBottomWidth: index === badgeNames.length - 1 ? 0 : 1,
-                  borderBottomColor: palette.line,
-                }}
-              >
-                <InsigniaMark
-                  code={item.code}
-                  name={item.name}
-                  size={30}
-                  fallback={<Badge tone="lime">{item.name.slice(0, 12).toUpperCase()}</Badge>}
-                />
-                <View style={{ flex: 1 }}>
-                  <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
-                    {item.name}
-                  </Text>
-                  <Text style={{ fontSize: 13, color: palette.muted }}>{item.sub}</Text>
-                </View>
-                <Text style={{ color: palette.ink }}>✓</Text>
-              </View>
-            ))
-          ) : (
-            <Txt variant="tiny">Nenhuma insígnia ainda.</Txt>
-          )}
-        </View>
-      </Card>
-      <Btn tone="ghost" go="inventory">
-        Equipar insígnia
-      </Btn>
-    </Page>
-  );
-}
-
 type InventoryFilter = 'all' | 'free' | 'pass';
 
 const INVENTORY_FILTERS: { id: InventoryFilter; label: string }[] = [
@@ -1557,7 +1475,7 @@ export const seasonScreens: ScreenDef[] = [
   { id: 'item-locked-pass', tab: 'temporada', render: () => <ItemLockedPass /> },
   { id: 'missions', tab: 'temporada', render: () => <Missions /> },
   { id: 'streak', tab: 'temporada', render: () => <Streak /> },
-  { id: 'badges', tab: 'temporada', render: () => <Badges /> },
+  { id: 'badges', tab: 'temporada', render: () => <InsigniasScreen /> },
   { id: 'inventory', tab: 'temporada', render: () => <Inventory /> },
   { id: 'retrospective', tab: 'temporada', hidden: true, render: () => <Retrospective /> },
   { id: 'season-closing', tab: 'temporada', hidden: true, render: () => <SeasonClosing /> },

@@ -295,6 +295,17 @@ class Settings(BaseSettings):
     expo_access_token: SecretStr = SecretStr("")
     notification_dispatch_interval_seconds: int = Field(default=5, ge=1, le=300)
 
+    # Analytics de produto (PostHog). A chave é write-only, vive só no backend e
+    # nunca é enviada ao app. Sem chave o worker fica em no-op e a Outbox local
+    # continua sendo a fonte da verdade. ``host`` + ``/batch/`` é o endpoint.
+    posthog_host: str = Field(default="https://us.i.posthog.com", max_length=200)
+    posthog_project_api_key: SecretStr = SecretStr("")
+    analytics_outbox_interval_seconds: int = Field(default=10, ge=1, le=3600)
+    analytics_outbox_batch_size: int = Field(default=100, ge=1, le=1000)
+    analytics_outbox_max_attempts: int = Field(default=10, ge=1, le=100)
+    analytics_outbox_retry_base_seconds: int = Field(default=30, ge=1, le=3600)
+    analytics_outbox_timeout_seconds: int = Field(default=5, ge=1, le=60)
+
     # Liberação ao estabelecimento: no horário da partida (ADR 0039). O atraso
     # opcional existe apenas para operação; o padrão é zero.
     release_delay_hours: int = Field(default=2, ge=0, le=720)
@@ -320,6 +331,10 @@ class Settings(BaseSettings):
     # separado, com preço por meio/parcelamento e reembolso proporcional.
     # Desligada por padrão: enquanto falsa, o piloto da ADR 0070 não muda.
     catalog_v2_enabled: bool = False
+    # Flag separada do beta: libera apenas a compra/leitura do Passe de Elite,
+    # mantendo tickets, quadras e o catálogo completo fechados. A chave mestra
+    # ``catalog_v2_enabled`` continua abrindo a superfície inteira.
+    season_pass_purchase_enabled: bool = False
     # Reembolso proporcional ao não usado (ADR 0079 §6) é decisão do dono e é
     # reversível por configuração. Só alcançável com ``catalog_v2_enabled``.
     catalog_v2_refund_enabled: bool = True

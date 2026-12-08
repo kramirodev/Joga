@@ -80,10 +80,12 @@
   --brand-strong: var(--accent-text);
   --brand-ink: var(--on-accent);
   --coral: var(--accent-text);
-  /* sucesso não é verde: usa tinta + ícone/rótulo */
+  /* estados: sucesso/alerta usam tinta + ícone/rótulo (W4);
+     --error é o nome canônico de estado, --danger fica para ação destrutiva */
   --success: var(--ink);
   --warning: var(--ink);
-  --danger: var(--accent-text);
+  --error: var(--accent-text);
+  --danger: var(--error);
   --info: var(--ink-muted);
   --line: var(--divider);
   --line-subtle: var(--divider);
@@ -384,6 +386,7 @@ pre {
   display: flex;
   align-items: center;
   gap: 0.5rem;
+  min-height: 2.75rem;
   padding: 0.25rem 0.5rem 0;
   color: var(--ink);
 }
@@ -445,6 +448,7 @@ pre {
   display: flex;
   align-items: center;
   gap: 0.625rem;
+  min-height: 2.75rem;
   padding: 0.5rem 0.75rem;
   border-radius: var(--radius-sm);
   color: var(--ink-muted);
@@ -550,6 +554,22 @@ pre {
   align-items: center;
   gap: 0.5rem;
   margin-left: auto;
+}
+
+/* Alvos de toque do header ≥ 44 px em qualquer largura; antes só o breakpoint
+   de 760 px aumentava os botões e a faixa 761–980 px ficava com 36 px. */
+.app-header__actions .button,
+.app-header__actions .icon-button {
+  min-height: 2.75rem;
+}
+
+.app-header__actions .button--compact {
+  min-width: 2.75rem;
+}
+
+.app-header__actions .icon-button {
+  width: 2.75rem;
+  height: 2.75rem;
 }
 
 .app-header__pill {
@@ -1074,7 +1094,7 @@ pre {
 }
 
 .field__error {
-  color: var(--accent-text);
+  color: var(--error);
   font-size: 0.78rem;
   font-weight: 600;
   line-height: 1.4;
@@ -1135,7 +1155,7 @@ pre {
 .input[aria-invalid="true"],
 .select[aria-invalid="true"],
 .textarea[aria-invalid="true"] {
-  border-color: var(--accent-text);
+  border-color: var(--error);
 }
 
 .textarea {
@@ -1468,7 +1488,7 @@ pre {
 }
 
 .notice--error .notice__icon {
-  color: var(--accent-text);
+  color: var(--error);
 }
 
 .notice--success {
@@ -1478,7 +1498,7 @@ pre {
 }
 
 .notice--success .notice__icon {
-  color: var(--ink);
+  color: var(--success);
 }
 
 .notice--info {
@@ -2139,7 +2159,7 @@ pre {
 }
 
 .photo-card__reason {
-  color: var(--accent-text) !important;
+  color: var(--error) !important;
 }
 
 .photo-card__actions {
@@ -3006,7 +3026,7 @@ pre {
 }
 
 .toast--error {
-  border-left-color: var(--danger);
+  border-left-color: var(--error);
 }
 
 .toast--info {
@@ -3024,7 +3044,7 @@ pre {
 }
 
 .toast--error .toast__icon {
-  color: var(--danger);
+  color: var(--error);
 }
 
 .toast--info .toast__icon {
@@ -3128,8 +3148,10 @@ pre {
 }
 
 /* véu funcional: mantém contraste AA do texto sem apagar a fotografia.
-   Claro: stops do protótipo (base sólida, meio 75%, topo 20%).
-   Escuro: véu próprio, mais fechado, para segurar os brancos da foto. */
+   Claro: base sólida só atrás do texto; o topo deixa a quadra aparecer.
+   Escuro: véu de `--surface` (mais fundo que `--surface-soft`), aberto no topo
+   e fechado na faixa de texto. A foto de arena já é escura; o véu não precisa
+   ser opaco. */
 .login-editorial__scrim {
   position: absolute;
   inset: 0;
@@ -3137,8 +3159,9 @@ pre {
   background: linear-gradient(
     to top,
     var(--surface-soft) 0%,
-    color-mix(in srgb, var(--surface-soft) 75%, transparent) 50%,
-    color-mix(in srgb, var(--surface-soft) 20%, transparent) 100%
+    color-mix(in srgb, var(--surface-soft) 82%, transparent) 30%,
+    color-mix(in srgb, var(--surface-soft) 55%, transparent) 52%,
+    color-mix(in srgb, var(--surface-soft) 0%, transparent) 100%
   );
 }
 
@@ -3146,9 +3169,10 @@ pre {
   :root:not([data-theme="light"]) .login-editorial__scrim {
     background: linear-gradient(
       180deg,
-      color-mix(in srgb, var(--surface-soft) 88%, transparent),
-      color-mix(in srgb, var(--surface-soft) 64%, transparent) 46%,
-      color-mix(in srgb, var(--surface-soft) 88%, transparent)
+      color-mix(in srgb, var(--surface) 12%, transparent),
+      color-mix(in srgb, var(--surface) 45%, transparent) 35%,
+      color-mix(in srgb, var(--surface) 62%, transparent) 56%,
+      color-mix(in srgb, var(--surface) 94%, transparent)
     );
   }
 }
@@ -3156,9 +3180,10 @@ pre {
 :root[data-theme="dark"] .login-editorial__scrim {
   background: linear-gradient(
     180deg,
-    color-mix(in srgb, var(--surface-soft) 88%, transparent),
-    color-mix(in srgb, var(--surface-soft) 64%, transparent) 46%,
-    color-mix(in srgb, var(--surface-soft) 88%, transparent)
+    color-mix(in srgb, var(--surface) 12%, transparent),
+    color-mix(in srgb, var(--surface) 45%, transparent) 35%,
+    color-mix(in srgb, var(--surface) 62%, transparent) 56%,
+    color-mix(in srgb, var(--surface) 94%, transparent)
   );
 }
 
@@ -3198,9 +3223,9 @@ pre {
   border-radius: var(--radius-pill);
   background: color-mix(in srgb, var(--surface) 90%, transparent);
   color: var(--ink);
-  font-size: 0.64rem;
+  font-size: 0.7rem;
   font-weight: 700;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.12em;
   line-height: 1.4;
   text-transform: uppercase;
 }
@@ -3217,10 +3242,10 @@ pre {
   display: flex;
   align-items: center;
   gap: 0.6rem;
-  color: var(--ink-muted);
-  font-size: 0.68rem;
+  color: var(--ink);
+  font-size: 0.75rem;
   font-weight: 700;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
 }
 
@@ -3250,6 +3275,18 @@ pre {
   text-wrap: pretty;
 }
 
+/* No escuro o véu é mais aberto para a foto respirar; a liderança passa a
+   tinta cheia para manter AA sobre as áreas claras da arena. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .login-editorial__lead {
+    color: var(--ink);
+  }
+}
+
+:root[data-theme="dark"] .login-editorial__lead {
+  color: var(--ink);
+}
+
 .login-editorial__footer {
   display: flex;
   flex-wrap: wrap;
@@ -3258,7 +3295,7 @@ pre {
   padding-top: 1.15rem;
   border-top: 1px solid var(--divider);
   color: var(--ink-muted);
-  font-size: 0.72rem;
+  font-size: 0.75rem;
 }
 
 .login-access {
@@ -3324,20 +3361,44 @@ pre {
   margin-top: 0;
 }
 
+/* Alvos de toque ≥ 44 px nas abas e nos links de texto do acesso. */
+.login-access .tabs {
+  gap: 1.5rem;
+}
+
+.login-access .tab {
+  min-height: 2.75rem;
+  padding-inline: 0.25rem;
+}
+
+.login-access .button--link,
+.login-access .button--inline {
+  min-height: 2.75rem;
+  padding-block: 0.55rem;
+}
+
+/* Foco de teclado explícito no campo, além do anel de 1 px do `:focus`. */
+.login-access .input:focus-visible {
+  border-color: var(--ink);
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+  box-shadow: none;
+}
+
 .step-label {
   margin-bottom: 0.35rem;
   color: var(--brand-strong);
-  font-size: 0.7rem;
+  font-size: 0.75rem;
   font-weight: 750;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
 }
 
 .login-access .field__label {
   color: var(--ink-muted);
-  font-size: 0.68rem;
+  font-size: 0.75rem;
   font-weight: 700;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
 }
 
@@ -3351,6 +3412,10 @@ pre {
   min-height: 2.9rem;
   font-size: 0.88rem;
   font-weight: 700;
+}
+
+.login-access .button--ghost {
+  min-height: 2.75rem;
 }
 
 .otp-target {
@@ -3369,6 +3434,7 @@ pre {
 
 .otp-target strong {
   font-size: 0.9rem;
+  overflow-wrap: anywhere;
 }
 
 .otp-input {
@@ -3385,7 +3451,7 @@ pre {
   padding-top: 0.9rem;
   border-top: 1px solid var(--line);
   color: var(--subtle);
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   line-height: 1.45;
 }
 
@@ -4679,13 +4745,18 @@ pre {
     flex-direction: row;
     flex-wrap: nowrap;
     gap: 0.2rem;
+    /* espaço para o anel de foco (2 px + offset 2 px) não ser cortado pelo
+       scroll horizontal */
+    margin: -4px;
     margin-top: 0;
+    padding: 4px;
     overflow-x: auto;
     scrollbar-width: thin;
     -webkit-overflow-scrolling: touch;
   }
 
   .app-nav__group {
+    flex: 0 0 auto;
     flex-direction: row;
     flex-wrap: nowrap;
     gap: 0.2rem;
@@ -4741,7 +4812,7 @@ pre {
   /* A barra fixa não deve cobrir o alvo de âncoras internas do painel. */
   .card[id],
   details.card {
-    scroll-margin-top: 5.5rem;
+    scroll-margin-top: 8rem;
   }
 }
 
@@ -4808,14 +4879,15 @@ pre {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 0.3rem;
+  gap: 0.4rem;
   min-width: 0;
-  padding: 1.1rem 1.15rem;
+  padding: 1.15rem 1.2rem;
   border: 1px solid var(--divider);
   border-radius: var(--radius-md);
   background: var(--surface);
   color: var(--ink);
   text-align: left;
+  cursor: pointer;
   transition:
     border-color var(--duration-fast) var(--ease),
     background var(--duration-fast) var(--ease);
@@ -4829,36 +4901,46 @@ pre {
 .kpi-card:disabled {
   background: var(--surface);
   border-color: var(--divider);
+  cursor: default;
+}
+
+/* O cartão é acionável: o anel de foco não pode encostar no vizinho do grid. */
+.kpi-card:focus-visible {
+  outline-offset: 3px;
 }
 
 .kpi-card__label {
   color: var(--ink-muted);
   font-size: 0.69rem;
   font-weight: 700;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.11em;
   line-height: 1.3;
   text-transform: uppercase;
 }
 
+/* Número de impacto: maior que o corpo do cartão e sem animação de valor. */
 .kpi-card__value {
   color: var(--ink);
   font-family: var(--font-body);
-  font-size: clamp(1.35rem, 2vw, 1.7rem);
+  font-size: clamp(1.65rem, 2.5vw, 2.15rem);
+  font-variant-numeric: tabular-nums;
   font-weight: 700;
-  letter-spacing: -0.02em;
-  line-height: 1.1;
+  letter-spacing: -0.03em;
+  line-height: 1.05;
 }
 
 .kpi-card__context {
   color: var(--ink-muted);
-  font-size: 0.76rem;
-  line-height: 1.4;
+  font-size: 0.77rem;
+  line-height: 1.45;
 }
 
+/* O grid estica os cartões na mesma linha: o chamado de ação fica no rodapé. */
 .kpi-card__action {
-  margin-top: 0.35rem;
+  margin-top: auto;
+  padding-top: 0.55rem;
   color: var(--accent-text);
-  font-size: 0.76rem;
+  font-size: 0.77rem;
   font-weight: 700;
 }
 
@@ -5066,14 +5148,41 @@ pre {
   font-variant-numeric: tabular-nums;
 }
 
+/* ---------- Painel da organização: visão geral e reservas ---------- */
+
+/* Alvos de 44 px nas ações destas duas telas: os botões pequenos nascem com
+   34 px e, com mouse, ficavam abaixo do mínimo do sistema visual. */
+.overview .button--small,
+.bookings-panel .button--small {
+  min-height: 2.75rem;
+  padding-inline: 0.95rem;
+}
+
 .bookings-table td > strong,
 .bookings-table td > small {
   display: block;
 }
 
 .bookings-table td > small {
-  margin-top: 0.12rem;
+  margin-top: 0.14rem;
   font-size: 0.72rem;
+}
+
+/* A data completa do intervalo cabe em uma linha no desktop. */
+.bookings-table .bookings-table__when {
+  min-width: 11.5rem;
+}
+
+/* Data e horário em linhas próprias: o intervalo nunca quebra no meio. */
+.booking-when__day,
+.booking-when__time {
+  display: block;
+}
+
+.booking-when__time {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .bookings-table__actions {
@@ -5082,25 +5191,60 @@ pre {
   gap: 0.35rem;
 }
 
+.bookings-table__actions .button--small {
+  padding-inline: 0.8rem;
+}
+
+/* O rótulo do status pode ocupar duas linhas na tabela: os estados longos
+   ("Aguardando o estabelecimento") não precisam de uma coluna larga. */
+@media (max-width: 1180px) {
+  .bookings-panel .bookings-table__status .badge {
+    white-space: normal;
+  }
+}
+
 .bookings-table__details-row td {
   padding: 0;
   background: var(--surface-soft);
 }
 
 .bookings-table__details-row .booking-details {
-  padding: 0 0.85rem 0.75rem;
+  padding: 0 0.85rem 0.7rem;
 }
 
 .bookings-table__details-row .booking-details > summary {
-  padding: 0.55rem 0;
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 2.75rem;
+  padding: 0.35rem 0;
   color: var(--ink-muted);
   font-size: 0.75rem;
   font-weight: 600;
+  list-style: none;
   cursor: pointer;
+}
+
+.bookings-table__details-row .booking-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.bookings-table__details-row .booking-details > summary:hover {
+  color: var(--ink);
+}
+
+.bookings-table__details-row .booking-details > summary .material-symbols-outlined {
+  margin-left: auto;
+  font-size: 1.1rem;
+  transition: transform var(--duration-fast) var(--ease);
 }
 
 .bookings-table__details-row .booking-details[open] > summary {
   color: var(--ink);
+}
+
+.bookings-table__details-row .booking-details[open] > summary .material-symbols-outlined {
+  transform: rotate(180deg);
 }
 
 .bookings-table__details-row .booking-meta {
@@ -5113,6 +5257,40 @@ pre {
   }
 }
 
+/* Entre 1024 e 1180 px a tabela continua, mas com respiro menor: as ações
+   empilham, o padding lateral cai e o cabeçalho pode quebrar em duas linhas
+   para a tabela não rolar na horizontal. */
+@media (min-width: 1024px) and (max-width: 1180px) {
+  .bookings-panel .data-table th,
+  .bookings-panel .data-table td {
+    padding-inline: 0.7rem;
+  }
+
+  .bookings-panel .data-table thead th {
+    white-space: normal;
+  }
+
+  .bookings-panel .bookings-table__actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .bookings-panel .bookings-table .bookings-table__when {
+    min-width: 10rem;
+  }
+}
+
+/* Entre 761 e 920 px os três campos ainda cabem em uma linha, mas o par de
+   botões não: as ações descem para a própria linha em vez de quebrar. */
+@media (max-width: 920px) {
+  .bookings-panel .filters-form__actions {
+    grid-column: 1 / -1;
+    padding-top: 0;
+  }
+}
+
+/* Abaixo de 1024 px cada reserva vira um cartão com os mesmos campos e ações:
+   data e situação no topo, estabelecimento, valor e ações empilhadas. */
 @media (max-width: 1023px) {
   .bookings-table-wrap {
     overflow: visible;
@@ -5121,9 +5299,7 @@ pre {
   }
 
   .bookings-table,
-  .bookings-table tbody,
-  .bookings-table tr,
-  .bookings-table td {
+  .bookings-table tbody {
     display: block;
     width: 100%;
   }
@@ -5133,11 +5309,34 @@ pre {
   }
 
   .bookings-table tr.bookings-table__row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "when status"
+      "place place"
+      "value value"
+      "actions actions";
+    align-items: start;
+    gap: 0.6rem 0.75rem;
     margin-bottom: 0.75rem;
-    padding: 0.9rem 1rem;
+    padding: 1rem;
     border: 1px solid var(--divider);
     border-radius: var(--radius-md);
     background: var(--surface);
+  }
+
+  .bookings-table--compact tr.bookings-table__row {
+    grid-template-areas:
+      "when status"
+      "place place"
+      "value value";
+  }
+
+  /* O cartão e o rodapé de detalhes formam um bloco só. */
+  .bookings-table:not(.bookings-table--compact) tr.bookings-table__row {
+    margin-bottom: 0;
+    border-bottom: 0;
+    border-radius: var(--radius-md) var(--radius-md) 0 0;
   }
 
   .bookings-table tr.bookings-table__row:hover {
@@ -5145,18 +5344,64 @@ pre {
   }
 
   .bookings-table td {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 1rem;
-    padding: 0.22rem 0;
+    display: block;
+    width: 100%;
+    padding: 0;
     border: 0;
-    text-align: right;
+    text-align: left;
   }
 
   .bookings-table td::before {
+    content: none;
+  }
+
+  .bookings-table .bookings-table__when {
+    grid-area: when;
+    min-width: 0;
+  }
+
+  .bookings-table__when strong {
+    font-size: 0.9rem;
+    line-height: 1.35;
+  }
+
+  .bookings-table__place {
+    grid-area: place;
+  }
+
+  .bookings-table__status {
+    grid-area: status;
+    justify-self: end;
+    max-width: 100%;
+  }
+
+  .bookings-table__status .badge {
+    white-space: normal;
+    text-align: right;
+  }
+
+  .bookings-table__value {
+    grid-area: value;
+  }
+
+  .bookings-table__actions-cell {
+    grid-area: actions;
+  }
+
+  /* Valor como linha de recibo: rótulo à esquerda, quantia à direita. */
+  .bookings-table td.bookings-table__value {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.15rem 0.75rem;
+    padding-top: 0.6rem;
+    border-top: 1px solid var(--divider);
+    text-align: left;
+  }
+
+  .bookings-table td.bookings-table__value::before {
     content: attr(data-label);
-    flex: 0 0 auto;
     color: var(--ink-muted);
     font-size: 0.69rem;
     font-weight: 700;
@@ -5164,17 +5409,32 @@ pre {
     text-transform: uppercase;
   }
 
-  .bookings-table td.is-numeric {
+  .bookings-table td.bookings-table__value small {
+    flex: 1 1 100%;
+    margin-top: 0;
     text-align: right;
   }
 
-  .bookings-table td > strong,
-  .bookings-table td > small {
-    display: inline;
+  .bookings-table__actions {
+    width: 100%;
   }
 
-  .bookings-table__actions {
-    justify-content: flex-end;
+  .bookings-table__actions .button {
+    flex: 1 1 auto;
+  }
+
+  .bookings-table__actions .booking-card__hint {
+    flex: 1 1 100%;
+  }
+
+  .bookings-table tr.bookings-table__details-row {
+    display: block;
+    width: 100%;
+    margin: 0 0 0.75rem;
+    padding: 0 1rem 0.3rem;
+    border: 1px solid var(--divider);
+    border-radius: 0 0 var(--radius-md) var(--radius-md);
+    background: var(--surface-soft);
   }
 
   .bookings-table__details-row td {
@@ -5185,13 +5445,35 @@ pre {
   .bookings-table__details-row td::before {
     display: none;
   }
+}
 
-  .bookings-table tr.bookings-table__details-row {
-    margin: -0.75rem 0 0.75rem;
-    padding: 0 1rem 0.25rem;
-    border: 1px solid var(--divider);
-    border-top: 0;
-    border-radius: 0 0 var(--radius-md) var(--radius-md);
+@media (max-width: 560px) {
+  /* Em telas estreitas a situação desce para a própria linha: o texto do
+     status nunca disputa largura com a data. */
+  .bookings-table tr.bookings-table__row {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "when"
+      "status"
+      "place"
+      "value"
+      "actions";
+  }
+
+  .bookings-table--compact tr.bookings-table__row {
+    grid-template-areas:
+      "when"
+      "status"
+      "place"
+      "value";
+  }
+
+  .bookings-table__status {
+    justify-self: start;
+  }
+
+  .bookings-table__status .badge {
+    text-align: left;
   }
 }
 
@@ -5203,6 +5485,10 @@ pre {
 
   .attention-list li {
     flex-wrap: wrap;
+  }
+
+  .attention-list li .button {
+    flex: 1 1 100%;
   }
 }
 

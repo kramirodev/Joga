@@ -17,6 +17,11 @@
   §2.2 e o benefício “criar lobby” da ADR 0079/0043. O restante da ADR 0081
   permanece válido — quadra, split, fila casual e regra da ADR 0056 —, e as
   regras de saque e de quadra privada continuam como estão.
+- **Nota (2026-12-08):** a decisão de produto de 08/12/2026 **manteve** a
+  qualificação da §2.5 (conta nova + primeira partida real) e **removeu** a
+  exigência de telefone/SMS, que nunca foi implementável de graça. A quantidade
+  (+1 chave para cada lado), a janela e os limites ficam no contrato
+  `docs/product/INDICACAO_POR_CODIGO.md`. O restante desta ADR permanece.
 
 ---
 
@@ -125,6 +130,11 @@ passe, e conceder chave por missão criaria dupla contagem e farm.
 **[D]** A indicação só **qualifica** com **conta nova + primeira partida real
 jogada**. Conta criada e nunca jogada, ou partida cancelada, não qualifica. Os
 demais parâmetros — janela, quantidade e limite — são **PROPOSED** (§9).
+
+> **Nota (2026-12-08):** o telefone/SMS foi removido da indicação; a qualificação
+> continua sendo **conta nova + primeira partida real**. Quantidade (+1 para cada
+> lado), janela e limites estão em `docs/product/INDICACAO_POR_CODIGO.md`. Esta
+> seção não é reescrita.
 
 ### 2.6 Antiabuso
 

@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
 
 import { ErrorNotice } from "../components/Feedback";
@@ -114,6 +114,30 @@ export function LoginPage() {
     setError(null);
     setInfo(null);
     setEmailFieldError(null);
+  }
+
+  /** Setas/Home/End no tablist, com ativação automática como no `Tabs`. */
+  function onTabKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    const tabs: Mode[] = ["login", "register"];
+    const index = mode === "register" ? 1 : 0;
+    let next: number;
+    if (event.key === "ArrowRight") next = (index + 1) % tabs.length;
+    else if (event.key === "ArrowLeft") next = (index - 1 + tabs.length) % tabs.length;
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = tabs.length - 1;
+    else return;
+    event.preventDefault();
+    const target = tabs[next];
+    if (!target) return;
+    switchMode(target);
+    // O formulário novo tem `autoFocus`; devolve o foco à aba depois do commit.
+    window.setTimeout(
+      () =>
+        document
+          .getElementById(target === "login" ? "login-tab-login" : "login-tab-register")
+          ?.focus(),
+      0,
+    );
   }
 
   function resetToEmail() {
@@ -354,21 +378,30 @@ export function LoginPage() {
             </p>
           </div>
 
-          <div className="tabs tabs--compact" role="tablist" aria-label="Acesso">
+          <div
+            className="tabs tabs--compact"
+            role="tablist"
+            aria-label="Acesso"
+            onKeyDown={onTabKeyDown}
+          >
             <button
+              id="login-tab-login"
               type="button"
               role="tab"
-              aria-selected={mode === "login"}
-              className={mode === "login" ? "tab tab--active" : "tab"}
+              aria-selected={mode !== "register"}
+              tabIndex={mode === "register" ? -1 : 0}
+              className={mode !== "register" ? "tab tab--active" : "tab"}
               onClick={() => switchMode("login")}
               disabled={busy}
             >
               Entrar
             </button>
             <button
+              id="login-tab-register"
               type="button"
               role="tab"
               aria-selected={mode === "register"}
+              tabIndex={mode === "register" ? 0 : -1}
               className={mode === "register" ? "tab tab--active" : "tab"}
               onClick={() => switchMode("register")}
               disabled={busy}

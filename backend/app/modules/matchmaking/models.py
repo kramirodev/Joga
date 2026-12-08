@@ -65,6 +65,32 @@ class QueueEntry(Base):
             sqlite_where=text("status = 'waiting'"),
         ),
         Index("ix_queue_entries_waiting", "format_id", "mode", "status", "created_at"),
+        Index(
+            "ix_queue_entries_closed_at",
+            "closed_at",
+            postgresql_where=text("closed_at IS NOT NULL"),
+            sqlite_where=text("closed_at IS NOT NULL"),
+        ),
+        CheckConstraint(
+            # ``matched`` fecha a espera sem encerrar a linha (não tem motivo de
+            # fechamento). Linhas ``cancelled``/``expired`` antigas podem ficar
+            # com motivo nulo no backfill; quando o motivo existe, o instante
+            # precisa existir junto.
+            "("
+            "status IN ('waiting', 'matched')"
+            " AND close_reason IS NULL AND closed_at IS NULL"
+            ") OR ("
+            "status IN ('cancelled', 'expired')"
+            " AND ("
+            "close_reason IS NULL"
+            " OR ("
+            "close_reason IN ('user_leave', 'replaced', 'expired')"
+            " AND closed_at IS NOT NULL"
+            ")"
+            ")"
+            ")",
+            name="close_reason_valid",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
@@ -102,6 +128,11 @@ class QueueEntry(Base):
     )
     matched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    # Encerramento da espera: ``closed_at`` é o instante da transição
+    # (``cancelled``/``expired``) e ``close_reason`` o porquê. ``matched`` nunca
+    # preenche os dois.
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    close_reason: Mapped[str | None] = mapped_column(String(20), nullable=True)
 
 
 class Lobby(Base):
