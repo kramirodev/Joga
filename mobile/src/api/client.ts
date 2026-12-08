@@ -30,6 +30,9 @@ import type {
   EmailCredential,
   EmailVerification,
   Friend,
+  FriendChatMessage,
+  FriendChatMessagesPage,
+  FriendChatSummary,
   FriendRequest,
   Insignia,
   LobbyInvite,
@@ -1449,6 +1452,45 @@ export const api = {
         body: { body },
         token,
         headers: { 'Idempotency-Key': key() },
+      });
+    },
+  },
+
+  /**
+   * Chat 1:1 entre amigos. O backend autoriza por amizade aceita e bloqueio a
+   * cada chamada; o app nunca decide acesso sozinho. O cursor é o id da
+   * mensagem mais antiga da página e `next_cursor` nulo significa que acabou.
+   */
+  friendChats: {
+    list(token: string) {
+      return call<{ chats: FriendChatSummary[] }>('/me/friend-chats', { token });
+    },
+    messages(
+      token: string,
+      friendId: string,
+      options: { cursor?: string | null; limit?: number } = {},
+    ) {
+      return call<FriendChatMessagesPage>(
+        `/me/friend-chats/${encodeURIComponent(friendId)}/messages${qs({
+          cursor: options.cursor,
+          limit: options.limit ?? 50,
+        })}`,
+        { token },
+      );
+    },
+    /** `Idempotency-Key` é reutilizada na repetição do mesmo envio. */
+    send(token: string, friendId: string, body: string, idempotencyKey = newIdempotencyKey()) {
+      return call<FriendChatMessage>(`/me/friend-chats/${encodeURIComponent(friendId)}/messages`, {
+        method: 'POST',
+        body: { body },
+        token,
+        headers: { 'Idempotency-Key': idempotencyKey },
+      });
+    },
+    markRead(token: string, friendId: string) {
+      return call<void>(`/me/friend-chats/${encodeURIComponent(friendId)}/read`, {
+        method: 'POST',
+        token,
       });
     },
   },
