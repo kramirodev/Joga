@@ -119,6 +119,14 @@ class Settings(BaseSettings):
     # Beta: rede móvel/CGNAT compartilha IP. O limite por endereço continua
     # separado; a evolução para limite por dispositivo está em PENDENCIAS.
     signup_max_per_ip_per_day: int = Field(default=20, ge=1, le=100)
+    # Indicação por código (contrato de 08/12). O código vence em 30 dias; o
+    # convite PENDING em 90; os limites são por conta do convidante (e, com o
+    # mesmo teto, por instalação). O rate limit protege o resgate no cadastro.
+    referral_code_ttl_days: int = Field(default=30, ge=1, le=365)
+    referral_invite_ttl_days: int = Field(default=90, ge=1, le=730)
+    referral_monthly_limit: int = Field(default=3, ge=1, le=100)
+    referral_season_limit: int = Field(default=9, ge=1, le=300)
+    referral_redeem_max_per_ip_per_hour: int = Field(default=20, ge=1, le=200)
     # Lista adicional, separada por vírgula. A lista embutida cobre provedores
     # descartáveis conhecidos e não depende de serviço pago.
     email_disposable_domains: str = ""

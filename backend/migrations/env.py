@@ -34,6 +34,7 @@ from app.modules.pricing import models as pricing_models  # noqa: F401
 from app.modules.profile import models as profile_models  # noqa: F401
 from app.modules.ratelimit import models as ratelimit_models  # noqa: F401
 from app.modules.ratings import models as ratings_models  # noqa: F401
+from app.modules.referrals import models as referral_models  # noqa: F401
 from app.modules.results import models as results_models  # noqa: F401
 from app.modules.season import models as season_models  # noqa: F401
 from app.modules.social import models as social_models  # noqa: F401
