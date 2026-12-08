@@ -2386,6 +2386,14 @@ pre {
   font-size: 0.76rem;
 }
 
+/* Prazo absoluto da reserva na linha (e no cartão, ≤1023 px): sem contagem
+   regressiva, só a data/hora limite no fuso do estabelecimento. */
+.booking-deadline {
+  color: var(--warning);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
 .booking-details {
   margin-top: 0.7rem;
 }
@@ -5260,6 +5268,13 @@ dl.dialog-summary dd.dialog-summary__amount {
 
 .overview-empty .material-symbols-outlined {
   color: var(--ink);
+}
+
+.overview-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1rem;
+  margin: 0.4rem 0 0;
 }
 
 .venue-list--compact {

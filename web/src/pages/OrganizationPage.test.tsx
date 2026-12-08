@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi, afterEach } from "vitest";
 
 import { AuthContext } from "../lib/auth-context";
 import { ToastProvider } from "../components/ui/Toast";
@@ -533,5 +533,83 @@ describe("OrganizationPage — permissões na interface", () => {
       "true",
     );
     expect(screen.queryByRole("tab", { name: "Auditoria" })).not.toBeInTheDocument();
+  });
+});
+
+describe("OrganizationPage — navegação entre abas e drill-down", () => {
+  const originalScrollIntoView = Element.prototype.scrollIntoView;
+
+  afterEach(() => {
+    Element.prototype.scrollIntoView = originalScrollIntoView;
+  });
+
+  it("leva o painel ao topo ao trocar de aba", async () => {
+    stubApi("OWNER");
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    const user = userEvent.setup();
+    renderPage();
+
+    await screen.findByRole("heading", { name: "Arena Tijuca" });
+    const reservations = screen.getByRole("tab", { name: /Reservas/ });
+    await user.click(reservations);
+
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: "start", behavior: "instant" });
+    expect(reservations).toHaveFocus();
+  });
+
+  it("não reposiciona a rolagem em deep link ou primeiro carregamento", async () => {
+    stubApi("OWNER");
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    renderPage("/organizations/org-1?tab=bookings");
+
+    await screen.findByLabelText("Situação");
+    expect(scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it("preserva os filtros ao trocar de aba", async () => {
+    stubApi("OWNER", [booking]);
+    const user = userEvent.setup();
+    renderPage("/organizations/org-1?tab=bookings&status=REQUESTED&from=2026-12-01T00:00:00Z");
+
+    await screen.findByLabelText("Situação");
+    await user.click(screen.getByRole("tab", { name: "Visão geral" }));
+
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("tab=overview"));
+    const search = screen.getByTestId("location").textContent ?? "";
+    expect(search).toContain("status=REQUESTED");
+    expect(search).toContain("from=2026-12-01T00%3A00%3A00Z");
+  });
+
+  it("abre reservas pelo KPI de solicitações já filtrado", async () => {
+    stubApi("OWNER", [booking]);
+    const user = userEvent.setup();
+    renderPage();
+
+    const kpi = await screen.findByRole("button", { name: /Solicitações para responder/ });
+    await waitFor(() => expect(kpi).toBeEnabled());
+    await user.click(kpi);
+
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("tab=bookings"));
+    expect(screen.getByTestId("location")).toHaveTextContent("status=REQUESTED");
+  });
+
+  it("abre reservas confirmadas com o período dos próximos sete dias", async () => {
+    stubApi("OWNER", [booking]);
+    const user = userEvent.setup();
+    renderPage();
+
+    const kpi = await screen.findByRole("button", { name: /Reservas confirmadas/ });
+    await waitFor(() => expect(kpi).toBeEnabled());
+    await user.click(kpi);
+
+    await waitFor(() =>
+      expect(screen.getByTestId("location")).toHaveTextContent("status=CONFIRMED"),
+    );
+    const search = screen.getByTestId("location").textContent ?? "";
+    expect(search).toContain("tab=bookings");
+    expect(search).toContain("from=");
+    expect(search).toContain("to=");
   });
 });
