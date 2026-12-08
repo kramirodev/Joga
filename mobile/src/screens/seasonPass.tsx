@@ -276,10 +276,15 @@ export function SeasonPassScreen() {
       .finally(() => setLoading(false));
   };
 
+  const detailRequested = useRef(false);
+
   useEffect(() => {
-    if (seasonPass) {
+    // O bootstrap hidrata o entitlement sem `offer`/`benefits`. O detalhe
+    // completo (preço e benefícios) é buscado uma vez ao abrir a tela.
+    if (detailRequested.current || seasonPass?.offer || (seasonPass?.benefits?.length ?? 0) > 0) {
       return;
     }
+    detailRequested.current = true;
     let active = true;
     loadSeasonPass()
       .then(() => {

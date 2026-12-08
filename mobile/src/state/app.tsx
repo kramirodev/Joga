@@ -26,6 +26,15 @@ import { classifyRefreshFailure } from '../api/refreshPolicy';
 import { cache, CACHE_TTL, userCacheKey } from '../cache';
 import type { CacheLoadResult } from '../cache/swr';
 import {
+  bootstrapPatch,
+  bootstrapQueue,
+  mergeBadges,
+  mergeSeasonPass,
+  mergeTrack,
+  mergeWallet,
+  resolveBootstrap,
+} from './bootstrap';
+import {
   defaultAccessibility,
   loadAccessibility,
   saveAccessibility,
@@ -158,6 +167,8 @@ type AppValue = {
   /** Foto do próprio jogador; uma fonte só para perfil, card e listas. */
   avatar: AvatarMetadata | null;
   wallet: Wallet | null;
+  /** Saldo de chaves do snapshot da home; `null` = desconhecido. */
+  lobbyKeysBalance: number | null;
   progress: Progress | null;
   track: Track | null;
   badges: Badge[];
@@ -320,6 +331,7 @@ export function AppProvider({ children }: PropsWithChildren) {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [avatar, setAvatarState] = useState<AvatarMetadata | null>(null);
   const [wallet, setWallet] = useState<Wallet | null>(null);
+  const [lobbyKeysBalance, setLobbyKeysBalance] = useState<number | null>(null);
   const [progress, setProgress] = useState<Progress | null>(null);
   const [track, setTrack] = useState<Track | null>(null);
   const [badges, setBadges] = useState<Badge[]>([]);
@@ -414,6 +426,15 @@ export function AppProvider({ children }: PropsWithChildren) {
       if (!result.stale) {
         clearCacheFailure(resource);
       }
+    },
+    [clearCacheFailure],
+  );
+
+  /** O bootstrap é rede fresca: registra a hora e remove o aviso de falha. */
+  const noteBootstrapFresh = useCallback(
+    (resource: string) => {
+      setCacheUpdatedAt((current) => ({ ...current, [resource]: Date.now() }));
+      clearCacheFailure(resource);
     },
     [clearCacheFailure],
   );
@@ -702,6 +723,7 @@ export function AppProvider({ children }: PropsWithChildren) {
     clearAvatarImageCache();
     avatarEditRef.current += 1;
     setWallet(null);
+    setLobbyKeysBalance(null);
     setProgress(null);
     setTrack(null);
     setBadges([]);
@@ -1786,20 +1808,161 @@ export function AppProvider({ children }: PropsWithChildren) {
     [token, userId, markCacheFailure, cacheApply, noteCacheRead],
   );
 
+  /**
+   * Abre a home com um único `GET /me/bootstrap`: hidrata o snapshot dos
+   * blocos disponíveis e mantém o estado anterior quando um bloco específico
+   * vem `available=false`. Telas de detalhe continuam usando as rotas
+   * específicas (carteira, notificações paginadas, trilha, missões).
+   *
+   * `fallback` = backend antigo (404) ou resposta sem nenhum bloco utilizável;
+   * `stale` = a sessão mudou durante a chamada e a resposta não pode ser usada.
+   */
+  const loadBootstrapHome = useCallback(async (): Promise<'bootstrap' | 'fallback' | 'stale'> => {
+    if (!token || !userId) {
+      return 'fallback';
+    }
+    const accessToken = token;
+    const expectedUserId = userId;
+    const editAtStart = cardUserEditRef.current;
+
+    let payload: unknown;
+    try {
+      payload = await api.bootstrap.get(accessToken);
+    } catch (error) {
+      if (
+        sessionRef.current?.userId !== expectedUserId ||
+        sessionRef.current?.accessToken !== accessToken
+      ) {
+        return 'stale';
+      }
+      // 404 (backend antigo), rede ou 5xx: o caminho antigo assume.
+      if (__DEV__) {
+        console.warn('bootstrap indisponível; usando o caminho antigo', error);
+      }
+      return 'fallback';
+    }
+
+    // Resposta de outra conta/token não pode hidratar esta sessão.
+    if (
+      sessionRef.current?.userId !== expectedUserId ||
+      sessionRef.current?.accessToken !== accessToken
+    ) {
+      return 'stale';
+    }
+
+    const resolution = resolveBootstrap(payload);
+    if (resolution.kind !== 'apply') {
+      if (__DEV__) {
+        console.warn(`bootstrap ignorado (${resolution.reason}); usando o caminho antigo`);
+      }
+      return 'fallback';
+    }
+
+    const patch = bootstrapPatch(resolution.view);
+
+    const nextProfile = patch.profile;
+    if (nextProfile) {
+      setProfile(nextProfile);
+      noteBootstrapFresh('profile');
+      const key = userCacheKey('profile', expectedUserId);
+      if (key) {
+        void cache.seed(key, nextProfile, CACHE_TTL.profile);
+      }
+      void syncCardThemeFromServer(nextProfile.theme_id, editAtStart);
+    }
+
+    const nextWallet = patch.wallet;
+    if (nextWallet) {
+      setWallet((current) => mergeWallet(current, nextWallet));
+      noteBootstrapFresh('wallet');
+    }
+
+    if (patch.lobbyKeysBalance !== undefined) {
+      setLobbyKeysBalance(patch.lobbyKeysBalance);
+    }
+
+    const nextProgress = patch.progress;
+    if (nextProgress) {
+      setProgress(nextProgress);
+      noteBootstrapFresh('season');
+      const key = userCacheKey('season.progress', expectedUserId);
+      if (key) {
+        void cache.seed(key, nextProgress, CACHE_TTL.season);
+      }
+    }
+
+    const nextTrack = patch.track;
+    if (nextTrack) {
+      const hasPass = patch.seasonPass?.active ?? false;
+      setTrack((current) => mergeTrack(current, nextTrack, hasPass));
+    }
+
+    const nextBadges = patch.equippedBadges;
+    if (nextBadges) {
+      setBadges((current) => mergeBadges(current, nextBadges));
+    }
+
+    const nextSeasonPass = patch.seasonPass;
+    if (nextSeasonPass) {
+      setSeasonPass((current) => mergeSeasonPass(current, nextSeasonPass));
+      setSeasonPassUnavailable(false);
+      noteBootstrapFresh('seasonPass');
+    }
+
+    const currentQueue = bootstrapQueue(resolution.view);
+    if (currentQueue) {
+      // Invalida um poll/recarga em voo iniciado antes do snapshot.
+      queueRevisionRef.current += 1;
+      if (currentQueue.currentMatch) {
+        commitQueueSnapshot(snapshotFromEntries([], currentQueue.currentMatch));
+      } else if (currentQueue.state === 'idle') {
+        commitQueueSnapshot(emptySnapshot());
+      }
+      // `waiting` não traz as entradas: a lista anterior (se houver) fica.
+      noteBootstrapFresh('queue');
+    }
+
+    if (patch.unreadNotifications !== undefined) {
+      setUnreadNotifications(patch.unreadNotifications);
+      noteBootstrapFresh('notifications');
+    }
+
+    return 'bootstrap';
+  }, [token, userId, commitQueueSnapshot, noteBootstrapFresh, syncCardThemeFromServer]);
+
   const refreshCore = useCallback(
     async (options?: RefreshOptions) => {
       if (!token) {
         return;
       }
+      const source = await loadBootstrapHome();
+      if (source === 'stale') {
+        return;
+      }
+      if (source === 'fallback') {
+        // Compatibilidade: backend antigo ou bootstrap sem bloco utilizável.
+        await Promise.allSettled([
+          loadProfile(options),
+          loadAvatar(options),
+          loadWallet(options),
+          loadMatches(options),
+          loadQueue(options),
+          loadSeason(options),
+          loadSeasonPass(options),
+          loadNotifications(options),
+          loadModerationActions(options),
+          loadEmail(options),
+          loadSocial(options),
+          loadClan(options),
+          loadCatalog(options),
+        ]);
+        return;
+      }
+      // O bootstrap já cobriu os sete blocos da home; só o que ele não traz
+      // (partidas, moderação, e-mail, social, clã e catálogo) continua aqui.
       await Promise.allSettled([
-        loadProfile(options),
         loadAvatar(options),
-        loadWallet(options),
         loadMatches(options),
-        loadQueue(options),
-        loadSeason(options),
-        loadSeasonPass(options),
-        loadNotifications(options),
         loadModerationActions(options),
         loadEmail(options),
         loadSocial(options),
@@ -1809,6 +1972,7 @@ export function AppProvider({ children }: PropsWithChildren) {
     },
     [
       token,
+      loadBootstrapHome,
       loadProfile,
       loadAvatar,
       loadWallet,
@@ -2281,6 +2445,7 @@ export function AppProvider({ children }: PropsWithChildren) {
       profile,
       avatar,
       wallet,
+      lobbyKeysBalance,
       progress,
       track,
       badges,
@@ -2384,6 +2549,7 @@ export function AppProvider({ children }: PropsWithChildren) {
       profile,
       avatar,
       wallet,
+      lobbyKeysBalance,
       progress,
       track,
       badges,
