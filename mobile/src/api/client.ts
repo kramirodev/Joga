@@ -68,6 +68,7 @@ import type {
   QueueSelectionPayload,
   QueueStateResponse,
   Ranking,
+  ReferralOverview,
   ResultView,
   SeasonPassState,
   Sport,
@@ -430,7 +431,10 @@ export const api = {
       password: string,
       displayName: string | null,
       device?: { name: string; platform: string },
+      referral?: { code?: string | null; installationId?: string | null },
     ) {
+      const code = referral?.code?.trim();
+      const installationId = referral?.installationId?.trim();
       return call<Tokens>('/auth/email/register', {
         method: 'POST',
         body: {
@@ -439,7 +443,11 @@ export const api = {
           password,
           ...(displayName?.trim() ? { display_name: displayName.trim() } : {}),
           ...(device ? { device_name: device.name, platform: device.platform } : {}),
+          // O convite é opcional; um código vazio não entra no payload.
+          ...(code ? { referral_code: code } : {}),
+          ...(installationId ? { installation_id: installationId } : {}),
         },
+        headers: installationId ? { 'X-Installation-Id': installationId } : undefined,
       });
     },
     emailPasswordLogin(
@@ -831,6 +839,19 @@ export const api = {
   lobbyKeys: {
     get(token: string) {
       return call<LobbyKeys>('/me/lobby-keys', { token });
+    },
+  },
+
+  /**
+   * Indicação por código. O install id é opaco (UUID no SecureStore) e só
+   * ajuda o servidor na checagem de autoindicação; nunca identifica hardware.
+   */
+  referral: {
+    get(token: string, installationId?: string | null) {
+      return call<ReferralOverview>('/me/referral', {
+        token,
+        headers: installationId ? { 'X-Installation-Id': installationId } : undefined,
+      });
     },
   },
 
