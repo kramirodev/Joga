@@ -204,6 +204,7 @@ function Accessibility() {
 }
 
 function Customization() {
+  const nav = useNav();
   const { themeId, setTheme, cardThemeId, setCardTheme, palette } = useTheme();
   const [density, setDensity] = useState('Confortável');
   const [sounds, setSounds] = useState(true);
@@ -273,7 +274,15 @@ function Customization() {
                 accessibilityLabel={
                   option.art ? `Tema ${option.name}` : `Card ${option.name.toLowerCase()}`
                 }
-                onPress={() => setCardTheme(option.id)}
+                onPress={() => {
+                  void setCardTheme(option.id).then((synced) => {
+                    if (!synced) {
+                      nav.toast(
+                        'Card salvo neste aparelho. Vamos tentar enviar de novo quando você abrir o app.',
+                      );
+                    }
+                  });
+                }}
                 style={({ pressed }) => ({
                   flexDirection: 'row',
                   alignItems: 'center',
@@ -350,7 +359,8 @@ function Customization() {
           })}
         </View>
         <Txt variant="tiny" style={{ marginTop: 10 }}>
-          O tema fica salvo neste aparelho.
+          O card é salvo na sua conta e aparece no perfil que outros jogadores veem. Sem conexão,
+          ele fica em cache neste aparelho e é enviado de novo ao abrir o app.
         </Txt>
       </Card>
       <Card>

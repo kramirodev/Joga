@@ -6,7 +6,7 @@ import hashlib
 import hmac
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any, Protocol
 
 import httpx
@@ -57,6 +57,24 @@ class PixChargeResult:
 
 
 @dataclass(frozen=True)
+class PspFee:
+    """Tarifa e líquido informados pelo PSP para um pagamento.
+
+    ``raw`` guarda apenas o recorte necessário para auditoria
+    (``fee_details``/``net_received_amount``/``money_release_date``), nunca o
+    payload completo com dados do pagador.
+    """
+
+    method: str | None
+    installments: int | None
+    psp_fee_cents: int | None
+    psp_fee_rate_bps: int | None
+    net_amount_cents: int | None
+    settlement_date: date | None
+    raw: dict[str, Any]
+
+
+@dataclass(frozen=True)
 class ProviderStatus:
     """Status atual de uma ordem/pagamento no PSP."""
 
@@ -68,6 +86,7 @@ class ProviderStatus:
     amount_cents: int | None
     external_reference: str | None
     raw: dict[str, Any]
+    fee: PspFee | None = None
 
 
 @dataclass(frozen=True)
@@ -420,30 +439,157 @@ def _parse_status(raw: dict[str, Any]) -> ProviderStatus:
     payments = (raw.get("transactions") or {}).get("payments") or []
     payment = payments[0] if payments else {}
     total = raw.get("total_amount") or payment.get("amount")
+    amount_cents = _amount_cents(total) if total is not None else None
     return ProviderStatus(
         provider="mercadopago",
         provider_order_id=str(raw["id"]),
         provider_payment_id=str(payment["id"]) if payment.get("id") else None,
         status=str(raw.get("status") or payment.get("status") or "unknown"),
         status_detail=raw.get("status_detail") or payment.get("status_detail"),
-        amount_cents=_amount_cents(total) if total is not None else None,
+        amount_cents=amount_cents,
         external_reference=raw.get("external_reference"),
         raw=raw,
+        fee=_parse_fee(payment, amount_cents),
     )
 
 
 def _parse_payment_status(raw: dict[str, Any]) -> ProviderStatus:
     total = raw.get("transaction_amount")
+    amount_cents = _amount_cents(total) if total is not None else None
     return ProviderStatus(
         provider="mercadopago",
         provider_order_id=str(raw.get("order_id") or raw["id"]),
         provider_payment_id=str(raw["id"]),
         status=str(raw.get("status") or "unknown"),
         status_detail=raw.get("status_detail"),
-        amount_cents=_amount_cents(total) if total is not None else None,
+        amount_cents=amount_cents,
         external_reference=raw.get("external_reference"),
         raw=raw,
+        fee=_parse_fee(raw, amount_cents),
     )
+
+
+def _parse_fee(payment: dict[str, Any], gross_cents: int | None) -> PspFee | None:
+    """Extrai tarifa/líquido do MP sem propagar valores inválidos.
+
+    O líquido é a fonte mais confiável: ``fee = bruto - líquido``. Quando ele
+    falta, soma-se ``fee_details``. Valores negativos ou acima do bruto são
+    ignorados para que o chamador aplique a tarifa calculada.
+    """
+
+    fee_details = _valid_fee_details(payment.get("fee_details"))
+    fee_from_details = (
+        sum(detail["amount_cents"] for detail in fee_details) if fee_details else None
+    )
+    net_cents = _money_to_cents(payment.get("net_received_amount"))
+    settlement = _parse_release_date(payment.get("money_release_date"))
+    payment_method = payment.get("payment_method")
+    if isinstance(payment_method, dict):
+        method_value = payment_method.get("type") or payment_method.get("id")
+    else:
+        method_value = payment.get("payment_type_id") or payment.get("payment_method_id")
+    method = str(method_value) if method_value else None
+    installments = _positive_int(payment.get("installments"))
+
+    fee_cents: int | None = None
+    if gross_cents is not None and gross_cents >= 0:
+        if net_cents is not None and 0 <= net_cents <= gross_cents:
+            fee_cents = gross_cents - net_cents
+        elif fee_from_details is not None and 0 <= fee_from_details <= gross_cents:
+            fee_cents = fee_from_details
+    elif fee_from_details is not None:
+        fee_cents = fee_from_details
+
+    if (
+        fee_cents is None
+        and net_cents is None
+        and method is None
+        and installments is None
+        and settlement is None
+    ):
+        return None
+
+    rate_bps = _rate_bps(fee_cents, gross_cents)
+    return PspFee(
+        method=method,
+        installments=installments,
+        psp_fee_cents=fee_cents,
+        psp_fee_rate_bps=rate_bps,
+        net_amount_cents=net_cents if fee_cents is not None else None,
+        settlement_date=settlement,
+        raw={
+            "fee_details": fee_details,
+            "net_received_amount": payment.get("net_received_amount"),
+            "money_release_date": payment.get("money_release_date"),
+            "payment_method": payment.get("payment_type_id") or method,
+            "installments": installments,
+        },
+    )
+
+
+def _valid_fee_details(value: Any) -> list[dict[str, Any]]:
+    """Mantém só detalhes com valor monetário válido e sem PII."""
+
+    if not isinstance(value, list):
+        return []
+    details: list[dict[str, Any]] = []
+    for item in value[:20]:
+        if not isinstance(item, dict):
+            continue
+        amount_cents = _money_to_cents(item.get("amount"))
+        if amount_cents is None:
+            continue
+        details.append(
+            {
+                "type": str(item.get("type") or "unknown")[:40],
+                "fee_payer": str(item.get("fee_payer") or "")[:20] or None,
+                "amount_cents": amount_cents,
+            }
+        )
+    return details
+
+
+def _money_to_cents(value: Any) -> int | None:
+    """Converte dinheiro do PSP em centavos; inválido vira ``None``."""
+
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        amount = float(value)
+    except (TypeError, ValueError):
+        return None
+    if amount != amount or amount in {float("inf"), float("-inf")} or amount < 0:
+        return None
+    return round(amount * 100)
+
+
+def _positive_int(value: Any) -> int | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError):
+        return None
+    return parsed if parsed > 0 else None
+
+
+def _rate_bps(fee_cents: int | None, gross_cents: int | None) -> int | None:
+    if fee_cents is None or gross_cents is None or gross_cents <= 0:
+        return None
+    return (fee_cents * 10_000 + gross_cents // 2) // gross_cents
+
+
+def _parse_release_date(value: Any) -> date | None:
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        try:
+            return date.fromisoformat(value[:10])
+        except ValueError:
+            return None
+    return parsed.date()
 
 
 def _amount_string(cents: int) -> str:
@@ -525,6 +671,7 @@ __all__ = [
     "ProviderStatus",
     "PspAdapter",
     "PspError",
+    "PspFee",
     "PspInvalidResponse",
     "PspUnavailable",
     "RefundResult",

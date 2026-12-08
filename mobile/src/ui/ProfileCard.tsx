@@ -9,7 +9,7 @@ import { IdentityBadge } from './IdentityBadge';
 import { InsigniaMark } from './InsigniaMark';
 import { Text } from './text';
 import { ThemeArt } from './themeArtView';
-import { isSolidCardTheme, themeById } from './themes';
+import { isSolidCardTheme, DEFAULT_CARD_THEME_ID, themeById } from './themes';
 import { ELO_ART, eloKeyForTier, INSIGNIA_ART } from './tierArt';
 import { TierEmblem } from './TierEmblem';
 
@@ -63,10 +63,13 @@ export function ProfileCard({
   onPressAvatar?: () => void;
 }) {
   const { cardThemeId, palette: appPalette, dark: appDark } = useTheme();
+  // `themeId` vem do dono do cartão (perfil observado ou compartilhável):
+  // `null`/ausente cai no padrão, nunca no card de quem está olhando.
+  const requestedCard = themeId === undefined ? cardThemeId : (themeId ?? DEFAULT_CARD_THEME_ID);
   // Sem arte: nada de imagem/gradiente; o card usa o fundo sólido do tema do
   // app (a mesma paleta da tela), mantendo o layout e o contraste.
-  const solid = isSolidCardTheme(themeId ?? cardThemeId);
-  const theme = themeById(themeId ?? cardThemeId);
+  const solid = isSolidCardTheme(requestedCard);
+  const theme = themeById(requestedCard);
   const palette = solid ? appPalette : theme.palette;
   const dark = solid ? appDark : theme.dark;
   const window = useWindowDimensions();

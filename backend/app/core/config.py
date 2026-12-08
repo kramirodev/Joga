@@ -262,6 +262,16 @@ class Settings(BaseSettings):
     # global fixo para cobrança.
     mercado_pago_notification_url: str | None = Field(default=None, max_length=500)
     psp_timeout_seconds: int = Field(default=10, ge=1, le=60)
+    # Tabela de tarifas de referência do PSP, usada só quando o PSP não devolve
+    # `fee_details`/`net_received_amount` (fee_source='calculated'). Os valores
+    # são estimativas do contrato em negociação (ADR 0034 §9); a tarifa real
+    # vem do PSP sempre que existir. Não autorizam cobrança real.
+    psp_fee_pix_bps: int = Field(default=99, ge=0, le=10_000)
+    psp_fee_pix_fixed_cents: int = Field(default=0, ge=0)
+    psp_fee_credit_card_bps: int = Field(default=399, ge=0, le=10_000)
+    psp_fee_credit_card_fixed_cents: int = Field(default=39, ge=0)
+    psp_fee_boleto_bps: int = Field(default=0, ge=0, le=10_000)
+    psp_fee_boleto_fixed_cents: int = Field(default=339, ge=0)
 
     # Modelo tributário e custódia (ADR 0049). Nada aqui liga operação real por
     # acidente: `real` exige referência do parecer, e os modos sem implementação

@@ -3,16 +3,18 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import (
     JSON,
     CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
     Index,
     Integer,
+    SmallInteger,
     String,
     Text,
     UniqueConstraint,
@@ -20,6 +22,7 @@ from sqlalchemy import (
     func,
     text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.infrastructure.database.base import Base
@@ -28,6 +31,10 @@ from app.modules.identity.clock import utcnow
 REFUND_STATUSES = ("PENDING", "PROCESSED", "FAILED")
 RELEASE_STATUSES = ("PENDING", "RELEASED", "FAILED", "REVERSED")
 DISPUTE_STATUSES = ("OPEN", "ACCEPTED", "REJECTED", "WITHDRAWN")
+FEE_METHODS = ("pix", "credit_card", "boleto")
+FEE_SOURCES = ("psp_webhook", "calculated", "manual")
+
+JsonType = JSON().with_variant(JSONB(astext_type=Text()), "postgresql")
 
 
 class PaymentRefund(Base):
@@ -186,6 +193,65 @@ class PurchasePayment(Base):
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utcnow,
+        onupdate=utcnow,
+        server_default=func.now(),
+    )
+
+
+class PaymentFee(Base):
+    """Custo real do PSP por cobrança aprovada (especificação financeira §2.1).
+
+    Uma linha por ``purchase_payment``. A tarifa vem do PSP quando ele devolve
+    ``fee_details``/``net_received_amount`` (``psp_webhook``); sem esses dados,
+    é calculada da tabela configurada (``calculated``). Replays do webhook não
+    criam segunda linha, e uma tarifa maior já registrada nunca é substituída
+    por uma menor sem motivo explícito (``manual``).
+    """
+
+    __tablename__ = "payment_fees"
+    __table_args__ = (
+        CheckConstraint(
+            "method IN ('pix', 'credit_card', 'boleto')",
+            name="method_valid",
+        ),
+        CheckConstraint("installments BETWEEN 1 AND 6", name="installments_valid"),
+        CheckConstraint("psp_fee_cents >= 0", name="psp_fee_non_negative"),
+        CheckConstraint(
+            "psp_fee_rate_bps BETWEEN 0 AND 10000",
+            name="psp_fee_rate_valid",
+        ),
+        CheckConstraint("net_amount_cents >= 0", name="net_amount_non_negative"),
+        CheckConstraint(
+            "fee_source IN ('psp_webhook', 'calculated', 'manual')",
+            name="fee_source_valid",
+        ),
+        UniqueConstraint("payment_id", name="uq_payment_fees_payment_id"),
+        Index("ix_payment_fees_settlement_date", "settlement_date"),
+        Index("ix_payment_fees_fee_source_created", "fee_source", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    payment_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("purchase_payments.id", ondelete="CASCADE"), nullable=False
+    )
+    method: Mapped[str] = mapped_column(String(20), nullable=False)
+    installments: Mapped[int] = mapped_column(
+        SmallInteger, nullable=False, default=1, server_default=text("1")
+    )
+    psp_fee_cents: Mapped[int] = mapped_column(Integer, nullable=False)
+    psp_fee_rate_bps: Mapped[int] = mapped_column(Integer, nullable=False)
+    net_amount_cents: Mapped[int] = mapped_column(Integer, nullable=False)
+    settlement_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    fee_source: Mapped[str] = mapped_column(String(20), nullable=False)
+    # Recorte do payload do PSP sem PII: fee_details, líquido e liberação.
+    raw: Mapped[dict[str, Any] | None] = mapped_column(JsonType, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow, server_default=func.now()
     )
