@@ -382,6 +382,7 @@ export function OrganizationPage() {
       />
 
       <div
+        key={activeTab}
         role="tabpanel"
         id={tabPanelId("organization", activeTab)}
         aria-labelledby={tabId("organization", activeTab)}

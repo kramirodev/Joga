@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 
 import { CloseIcon } from "./Icons";
 import { TextareaField } from "./Field";
+import { usePresence } from "./usePresence";
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -33,6 +34,7 @@ export function Modal({
   const dialogRef = useRef<HTMLDivElement>(null);
   const previouslyFocused = useRef<HTMLElement | null>(null);
   const onCloseRef = useRef(onClose);
+  const { mounted, closing } = usePresence(open);
 
   useEffect(() => {
     onCloseRef.current = onClose;
@@ -84,18 +86,20 @@ export function Modal({
     };
   }, [open]);
 
-  if (!open) return null;
+  if (!mounted) return null;
 
   return createPortal(
     <div
-      className="modal-overlay"
+      className={closing ? "modal-overlay is-closing" : "modal-overlay"}
+      aria-hidden={closing || undefined}
+      inert={closing || undefined}
       onMouseDown={(event) => {
         if (closeOnOverlay && event.target === event.currentTarget) onClose();
       }}
     >
       <div
         ref={dialogRef}
-        className={`modal modal--${size}`}
+        className={closing ? `modal modal--${size} is-closing` : `modal modal--${size}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
