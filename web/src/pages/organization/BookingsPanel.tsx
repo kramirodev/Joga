@@ -33,6 +33,7 @@ import {
 } from "../../lib/format";
 import { queryKeys } from "../../lib/query";
 import type { Booking, BookingListParams, Organization } from "../../types";
+import { BookingWhen } from "./BookingWhen";
 
 type DialogKind = "accept" | "decline" | "complete" | "cancel" | "refund";
 
@@ -379,7 +380,7 @@ export function BookingsPanel({
   const paidTotal = paidPayments.reduce((total, payment) => total + payment.amount_cents, 0);
 
   return (
-    <section className="stack">
+    <section className="stack bookings-panel">
       <div className="card">
         <SectionHeading
           title="Reservas"
@@ -558,26 +559,33 @@ export function BookingsPanel({
                       <tr className="bookings-table__row">
                         <td data-label="Data e hora" className="bookings-table__when tabular-nums">
                           <strong>
-                            {formatDateRange(booking.starts_at, booking.ends_at, booking.timezone)}
+                            <BookingWhen
+                              startsAt={booking.starts_at}
+                              endsAt={booking.ends_at}
+                              timeZone={booking.timezone}
+                            />
                           </strong>
                           <small className="muted">#{shortId(booking.id)}</small>
                         </td>
-                        <td data-label="Estabelecimento · Quadra">
+                        <td data-label="Estabelecimento · Quadra" className="bookings-table__place">
                           <strong>{booking.organization_venue_name ?? "Estabelecimento"}</strong>
                           <small className="muted">{booking.venue_space_name ?? "Quadra"}</small>
                         </td>
-                        <td data-label="Status">
+                        <td data-label="Status" className="bookings-table__status">
                           <span className={`badge badge--${statusTone(booking.status)}`}>
                             {bookingStatusLabel(booking.status)}
                           </span>
                         </td>
-                        <td data-label="Valor" className="is-numeric tabular-nums">
+                        <td
+                          data-label="Valor"
+                          className="is-numeric tabular-nums bookings-table__value"
+                        >
                           <strong>{formatMoney(booking.price_cents)}</strong>
                           <small className="muted">
                             {activeParticipants} de {booking.seats} vagas ativas
                           </small>
                         </td>
-                        <td data-label="Ações">
+                        <td data-label="Ações" className="bookings-table__actions-cell">
                           <div className="bookings-table__actions">
                             {booking.status === "REQUESTED" ? (
                               <>
@@ -642,6 +650,9 @@ export function BookingsPanel({
                               Detalhes da reserva ({booking.participants.length}{" "}
                               {booking.participants.length === 1 ? "participante" : "participantes"}
                               )
+                              <span className="material-symbols-outlined" aria-hidden="true">
+                                expand_more
+                              </span>
                             </summary>
                             <dl className="booking-meta">
                               <div>

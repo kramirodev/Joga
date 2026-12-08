@@ -79,7 +79,8 @@ export function Modal({
     return () => {
       document.removeEventListener("keydown", handleKeyDown);
       document.body.classList.remove("modal-open");
-      previouslyFocused.current?.focus();
+      // A ação confirmada pode remover o próprio botão que abriu o diálogo.
+      if (previouslyFocused.current?.isConnected) previouslyFocused.current.focus();
     };
   }, [open]);
 
@@ -161,7 +162,13 @@ export function ConfirmDialog({
       size="sm"
       footer={
         <>
-          <button type="button" className="button button--ghost" onClick={onClose} disabled={busy}>
+          <button
+            type="button"
+            className="button button--ghost"
+            onClick={onClose}
+            disabled={busy}
+            data-autofocus
+          >
             {cancelLabel}
           </button>
           <button

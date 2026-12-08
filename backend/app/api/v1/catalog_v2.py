@@ -1,7 +1,9 @@
 """Catálogo v2 do jogador: preços, assinatura e passe (ADR 0079 P1).
 
-Todos os endpoints ficam atrás de ``settings.catalog_v2_enabled``. Com a flag
-desligada a superfície responde 404 (nunca 403): a rota não existe para o app.
+Todos os endpoints ficam atrás de ``settings.catalog_v2_enabled``, exceto o
+fluxo do Passe de Elite, que também pode ser aberto sozinho por
+``settings.season_pass_purchase_enabled`` no beta. Com as duas flags desligadas
+a superfície responde 404 (nunca 403): a rota não existe para o app.
 O piloto ``/me/pass`` permanece intacto.
 """
 
@@ -67,6 +69,7 @@ from app.modules.catalog_v2.models import (
 from app.modules.catalog_v2.seed import list_active_products
 from app.modules.catalog_v2.service import (
     ensure_catalog_v2_enabled,
+    ensure_season_pass_purchase_enabled,
     quote_for_product,
 )
 from app.modules.idempotency import service as idempotency
@@ -449,6 +452,15 @@ def _guard(settings: Settings) -> None:
 
     try:
         ensure_catalog_v2_enabled(settings)
+    except CatalogV2Disabled:
+        raise _not_found() from None
+
+
+def _guard_season_pass(settings: Settings) -> None:
+    """Só o fluxo do Passe de Elite; tickets/quadras continuam fechados."""
+
+    try:
+        ensure_season_pass_purchase_enabled(settings)
     except CatalogV2Disabled:
         raise _not_found() from None
 
@@ -848,7 +860,7 @@ def buy_season_pass(
 ) -> CatalogSeasonPassResponse | JSONResponse:
     """Cria o passe pendente; Pix à vista, cartão 1x ou 3x."""
 
-    _guard(settings)
+    _guard_season_pass(settings)
     key = _idempotency_key(idempotency_key)
     scope = f"me.catalog.season_passes:{current.user_id}"
     request_hash = idempotency.payload_hash(
@@ -935,7 +947,7 @@ def read_season_pass(
     session: Annotated[Session, Depends(get_session)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> CatalogSeasonPassResponse:
-    _guard(settings)
+    _guard_season_pass(settings)
     try:
         season_pass = get_season_pass(session, current.user_id, season_pass_id)
     except Exception as exc:  # noqa: BLE001
@@ -958,7 +970,7 @@ def quote_season_pass_refund(
 ) -> RefundQuoteView:
     """Cotação sem efeitos; meses não usados e tickets resgatados do POST."""
 
-    _guard(settings)
+    _guard_season_pass(settings)
     try:
         quote = season_pass_refund_quote(
             session,
@@ -982,7 +994,7 @@ def sync_season_pass(
     adapter: Annotated[PspAdapter, Depends(get_psp_adapter)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> CatalogSeasonPassResponse:
-    _guard(settings)
+    _guard_season_pass(settings)
     try:
         season_pass = get_season_pass(session, current.user_id, season_pass_id)
         payment = payment_for(session, SEASON_PASS_REF, season_pass.id)
@@ -1010,7 +1022,7 @@ def read_season_pass_receipt(
     session: Annotated[Session, Depends(get_session)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> ReceiptView:
-    _guard(settings)
+    _guard_season_pass(settings)
     try:
         season_pass = get_season_pass(session, current.user_id, season_pass_id)
         payment = payment_for(session, SEASON_PASS_REF, season_pass.id)
@@ -1054,7 +1066,7 @@ def refund_season_pass_endpoint(
     adapter: Annotated[PspAdapter, Depends(get_psp_adapter)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> RefundView:
-    _guard(settings)
+    _guard_season_pass(settings)
     if not settings.catalog_v2_refund_enabled:
         raise _handle(CatalogV2RefundDisabled("refund_disabled"))
     if not payload.confirm:

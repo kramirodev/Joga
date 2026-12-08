@@ -2,14 +2,20 @@
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Iterator
+from datetime import datetime, timedelta
 
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from app.api.v1.geo import get_postal_code_resolver
 from app.infrastructure.database.dependency import get_session
+from app.modules.catalog_v2.season_pass_grant import grant_active_season_pass
+from app.modules.catalog_v2.seed import seed_catalog_v2
 from app.modules.geo.service import PostalCodeResolver
+from app.modules.identity.clock import utcnow
+from app.modules.passes.models import PassSubscription
 from app.modules.profile.cep import (
     CepNotFound,
     CepProviderUnavailable,
@@ -36,6 +42,40 @@ def bearer(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
+def give_subscription(
+    db_session: Session,
+    user_id: uuid.UUID,
+    *,
+    starts_at: datetime | None = None,
+    ends_at: datetime | None = None,
+) -> PassSubscription:
+    """Assinatura de tickets ativa, uma das origens do Passe de Elite."""
+
+    moment = utcnow()
+    subscription = PassSubscription(
+        user_id=user_id,
+        plan_code="mensal_40",
+        tickets_per_month=40,
+        amount_cents=12_800,
+        cycle_months=1,
+        unit_price_cents=320,
+        installments=1,
+        status="active",
+        starts_at=starts_at or moment - timedelta(days=1),
+        ends_at=ends_at or moment + timedelta(days=30),
+        paid_at=moment - timedelta(days=1),
+    )
+    db_session.add(subscription)
+    db_session.flush()
+    return subscription
+
+
+def token_with_active_pass(db_session: Session) -> str:
+    user_id = make_user(db_session)
+    give_subscription(db_session, user_id)
+    return make_token(db_session, user_id)
+
+
 class FakeResolver:
     def __init__(self) -> None:
         self.calls = 0
@@ -60,9 +100,95 @@ class FakeResolver:
 
 
 def test_postal_code_requires_authentication(client: TestClient, db_session: Session) -> None:
-    api = api_client(client, db_session, FakeResolver())
+    resolver = FakeResolver()
+    api = api_client(client, db_session, resolver)
     response = api.get("/api/v1/geo/postal-codes/20541004")
     assert response.status_code == 401
+    assert response.json()["detail"]["code"] == "invalid_token"
+    assert resolver.calls == 0
+
+
+def test_postal_code_without_pass_is_forbidden_before_provider_and_quota(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    resolver = FakeResolver()
+    api = api_client(client, db_session, resolver)
+    user_id = make_user(db_session)
+    token = make_token(db_session, user_id)
+
+    # Gasta mais que o limite por minuto só com recusas: nenhuma deve contar.
+    for _index in range(31):
+        blocked = api.get("/api/v1/geo/postal-codes/20541004", headers=bearer(token))
+        assert blocked.status_code == 403, blocked.text
+        assert blocked.json()["detail"]["code"] == "pass_required"
+        assert blocked.headers.get("retry-after") is None
+    assert resolver.calls == 0
+
+    # A cota continua intacta: com passe, a primeira chamada passa.
+    give_subscription(db_session, user_id)
+    allowed = api.get("/api/v1/geo/postal-codes/20541004", headers=bearer(token))
+    assert allowed.status_code == 200, allowed.text
+    assert resolver.calls == 1
+
+
+def test_postal_code_allows_active_subscription(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    resolver = FakeResolver()
+    api = api_client(client, db_session, resolver)
+    user_id = make_user(db_session)
+    give_subscription(db_session, user_id)
+    token = make_token(db_session, user_id)
+
+    response = api.get("/api/v1/geo/postal-codes/20541004", headers=bearer(token))
+
+    assert response.status_code == 200, response.text
+    assert response.json()["city"] == "Rio de Janeiro"
+    assert resolver.calls == 1
+
+
+def test_postal_code_allows_elite_season_pass_grant(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    resolver = FakeResolver()
+    api = api_client(client, db_session, resolver)
+    seed_catalog_v2(db_session)
+    user_id = make_user(db_session)
+    grant_active_season_pass(db_session, user_id)
+    db_session.commit()
+    token = make_token(db_session, user_id)
+
+    response = api.get("/api/v1/geo/postal-codes/20541004", headers=bearer(token))
+
+    assert response.status_code == 200, response.text
+    assert response.json()["postal_code"] == "20541004"
+    assert resolver.calls == 1
+
+
+def test_postal_code_rejects_expired_pass(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    resolver = FakeResolver()
+    api = api_client(client, db_session, resolver)
+    user_id = make_user(db_session)
+    moment = utcnow()
+    give_subscription(
+        db_session,
+        user_id,
+        starts_at=moment - timedelta(days=40),
+        ends_at=moment - timedelta(days=1),
+    )
+    token = make_token(db_session, user_id)
+
+    response = api.get("/api/v1/geo/postal-codes/20541004", headers=bearer(token))
+
+    assert response.status_code == 403, response.text
+    assert response.json()["detail"]["code"] == "pass_required"
+    assert resolver.calls == 0
 
 
 def test_postal_code_accepts_hyphen_and_returns_contract(
@@ -71,7 +197,7 @@ def test_postal_code_accepts_hyphen_and_returns_contract(
 ) -> None:
     resolver = FakeResolver()
     api = api_client(client, db_session, resolver)
-    token = make_token(db_session, make_user(db_session))
+    token = token_with_active_pass(db_session)
 
     response = api.get(
         "/api/v1/geo/postal-codes/20541-004?number=1200",
@@ -100,7 +226,7 @@ def test_postal_code_cache_avoids_second_provider_call(
 ) -> None:
     resolver = FakeResolver()
     api = api_client(client, db_session, resolver)
-    token = make_token(db_session, make_user(db_session))
+    token = token_with_active_pass(db_session)
 
     first = api.get("/api/v1/geo/postal-codes/20541004", headers=bearer(token))
     second = api.get("/api/v1/geo/postal-codes/20541004", headers=bearer(token))
@@ -128,7 +254,7 @@ def test_postal_code_errors_map_to_stable_codes(
 ) -> None:
     resolver = FakeResolver()
     api = api_client(client, db_session, resolver)
-    token = make_token(db_session, make_user(db_session))
+    token = token_with_active_pass(db_session)
     headers = bearer(token)
 
     invalid = api.get("/api/v1/geo/postal-codes/123", headers=headers)
@@ -172,7 +298,7 @@ def test_postal_code_unresolved_returns_null_coordinates(
             )
 
     api = api_client(client, db_session, UnresolvedResolver())
-    token = make_token(db_session, make_user(db_session))
+    token = token_with_active_pass(db_session)
 
     response = api.get("/api/v1/geo/postal-codes/20541004", headers=bearer(token))
     assert response.status_code == 200, response.text
@@ -183,7 +309,7 @@ def test_postal_code_unresolved_returns_null_coordinates(
 
 def test_postal_code_rate_limit(client: TestClient, db_session: Session) -> None:
     api = api_client(client, db_session, FakeResolver())
-    token = make_token(db_session, make_user(db_session))
+    token = token_with_active_pass(db_session)
 
     for _index in range(30):
         response = api.get("/api/v1/geo/postal-codes/20541004", headers=bearer(token))

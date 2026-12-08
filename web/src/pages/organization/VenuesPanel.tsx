@@ -399,7 +399,7 @@ export function VenuesPanel({
     : "";
 
   return (
-    <section className="stack">
+    <section className="stack venues-panel">
       <div className="card">
         <SectionHeading
           title="Estabelecimentos"
@@ -442,73 +442,78 @@ export function VenuesPanel({
           </EmptyState>
         ) : (
           <ul className="venue-list">
-            {venues.map((venue) => (
-              <li key={venue.id} className="venue-row">
-                <div className="venue-row__identity">
-                  <span className="venue-row__icon" aria-hidden="true">
-                    <BuildingIcon size={19} />
-                  </span>
-                  <div>
-                    <strong>{venue.name}</strong>
-                    <small>
-                      <MapPinIcon size={13} />
-                      {[venue.city, venue.state].filter(Boolean).join(" · ") ||
-                        "Local não informado"}
-                      {venue.address_line ? ` · ${venue.address_line}` : ""}
-                    </small>
-                    {venue.postal_code ? (
+            {venues.map((venue) => {
+              const active = venue.status === "active";
+              return (
+                <li key={venue.id} className="venue-row">
+                  <div className="venue-row__identity">
+                    <span className="venue-row__icon" aria-hidden="true">
+                      <BuildingIcon size={19} />
+                    </span>
+                    <div className="venue-row__text">
+                      <span className="venue-row__title">
+                        <strong>{venue.name}</strong>
+                        <span className={active ? "badge badge--success" : "badge badge--muted"}>
+                          {active ? "Ativo" : "Inativo"}
+                        </span>
+                      </span>
                       <small>
-                        CEP {formatCep(venue.postal_code)}
-                        {venue.geocoding_precision
-                          ? ` · ${precisionLabel(venue.geocoding_precision)}`
-                          : ""}
+                        <MapPinIcon size={13} />
+                        <span>
+                          {[venue.city, venue.state].filter(Boolean).join(" · ") ||
+                            "Local não informado"}
+                          {venue.address_line ? ` · ${venue.address_line}` : ""}
+                        </span>
                       </small>
-                    ) : null}
-                    <small>Fuso {venue.timezone}</small>
+                      {venue.postal_code ? (
+                        <small className="tabular-nums">
+                          CEP {formatCep(venue.postal_code)}
+                          {venue.geocoding_precision
+                            ? ` · ${precisionLabel(venue.geocoding_precision)}`
+                            : ""}
+                        </small>
+                      ) : null}
+                      <small>Fuso {venue.timezone}</small>
+                    </div>
                   </div>
-                </div>
-                <div className="venue-row__actions">
-                  <span
-                    className={
-                      venue.status === "active" ? "badge badge--active" : "badge badge--muted"
-                    }
+                  <div
+                    className="venue-row__actions"
+                    role="group"
+                    aria-label={`Ações de ${venue.name}`}
                   >
-                    {venue.status === "active" ? "Ativo" : "Inativo"}
-                  </span>
-                  <button
-                    type="button"
-                    className="button button--small"
-                    onClick={() => openEdit(venue)}
-                  >
-                    Editar
-                  </button>
-                  <Link
-                    className="button button--small"
-                    to={`/organizations/${organization.id}/venues/${venue.id}`}
-                  >
-                    Quadras e agenda
-                  </Link>
-                  <button
-                    type="button"
-                    className="button button--small"
-                    onClick={() => {
-                      if (venue.status === "active") setStatusTarget(venue);
-                      else toggleVenueMutation.mutate(venue);
-                    }}
-                    disabled={
-                      toggleVenueMutation.isPending || (!verified && venue.status !== "active")
-                    }
-                    title={
-                      !verified && venue.status !== "active"
-                        ? "Verifique o CNPJ da organização antes de reativar o estabelecimento."
-                        : undefined
-                    }
-                  >
-                    {venue.status === "active" ? "Desativar" : "Ativar"}
-                  </button>
-                </div>
-              </li>
-            ))}
+                    <button
+                      type="button"
+                      className="button button--small"
+                      onClick={() => openEdit(venue)}
+                    >
+                      Editar
+                    </button>
+                    <Link
+                      className="button button--small"
+                      to={`/organizations/${organization.id}/venues/${venue.id}`}
+                    >
+                      Quadras e agenda
+                    </Link>
+                    <button
+                      type="button"
+                      className="button button--small"
+                      onClick={() => {
+                        if (active) setStatusTarget(venue);
+                        else toggleVenueMutation.mutate(venue);
+                      }}
+                      disabled={toggleVenueMutation.isPending || (!verified && !active)}
+                      title={
+                        !verified && !active
+                          ? "Verifique o CNPJ da organização antes de reativar o estabelecimento."
+                          : undefined
+                      }
+                    >
+                      {active ? "Desativar" : "Ativar"}
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         )}
       </div>
