@@ -1,4 +1,4 @@
-"""Regras de persistência do avatar e importação temporária do Instagram."""
+"""Regras de persistência do avatar, upload próprio e importação do Instagram."""
 
 from __future__ import annotations
 
@@ -14,6 +14,12 @@ from app.modules.avatar.instagram import (
     InstagramImportError,
 )
 from app.modules.avatar.models import UserAvatar
+from app.modules.avatar.moderation import (
+    AvatarModerationUnavailable,
+    AvatarRejected,
+    ImageModerator,
+)
+from app.modules.avatar.photos import InvalidAvatarImage, process_avatar
 from app.modules.identity.audit import record_audit
 from app.modules.identity.clock import utcnow
 from app.modules.ratelimit.service import RateLimitExceeded, enforce
@@ -22,6 +28,7 @@ from app.modules.venues.storage import PhotoNotFound, PhotoStorage, PhotoStorage
 IMPORT_MODE_DISABLED = "instagram_import_disabled"
 INSTAGRAM_IMPORT_MODE = "scrape"
 INSTAGRAM_SOURCE = "instagram_scrape"
+UPLOAD_SOURCE = "upload"
 
 USER_RATE_LIMIT = 5
 USER_RATE_WINDOW_SECONDS = 3600
@@ -219,6 +226,126 @@ def import_instagram_avatar(
     return _view(row)
 
 
+def upload_avatar(
+    session: Session,
+    *,
+    user_id: uuid.UUID,
+    raw: bytes,
+    storage: PhotoStorage,
+    moderator: ImageModerator,
+    max_bytes: int,
+    max_pixels: int,
+    now: datetime | None = None,
+) -> AvatarView:
+    """Valida, modera, grava e substitui o avatar anterior.
+
+    A ordem é deliberada: reencode antes da moderação (o provedor vê os bytes
+    exatos que seriam publicados), moderação antes do storage e storage antes do
+    banco. Reprovação ou falha da moderação não grava arquivo nem linha. O
+    chamador é responsável pelo commit/rollback.
+    """
+
+    moment = now or utcnow()
+    try:
+        processed = process_avatar(raw, max_bytes=max_bytes, max_pixels=max_pixels)
+    except InvalidAvatarImage:
+        record_audit(
+            session,
+            actor_user_id=user_id,
+            action="avatar.upload",
+            resource_type="user_avatar",
+            resource_id=user_id,
+            details={"outcome": "error", "code": "invalid_avatar_image"},
+        )
+        raise
+
+    try:
+        moderator.review(processed.data)
+    except AvatarRejected as exc:
+        record_audit(
+            session,
+            actor_user_id=user_id,
+            action="avatar.upload",
+            resource_type="user_avatar",
+            resource_id=user_id,
+            details={"outcome": "rejected", "code": exc.code},
+        )
+        raise
+    except AvatarModerationUnavailable as exc:
+        record_audit(
+            session,
+            actor_user_id=user_id,
+            action="avatar.upload",
+            resource_type="user_avatar",
+            resource_id=user_id,
+            details={"outcome": "error", "code": exc.code},
+        )
+        raise
+
+    try:
+        new_key = storage.save(processed.data)
+    except PhotoStorageError as exc:
+        record_audit(
+            session,
+            actor_user_id=user_id,
+            action="avatar.upload",
+            resource_type="user_avatar",
+            resource_id=user_id,
+            details={
+                "outcome": "error",
+                "code": "avatar_storage_unavailable",
+            },
+        )
+        raise AvatarStorageUnavailable from exc
+
+    row = session.get(UserAvatar, user_id)
+    old_key = row.storage_key if row is not None else None
+    try:
+        if row is None:
+            row = UserAvatar(user_id=user_id)
+            session.add(row)
+        row.source = UPLOAD_SOURCE
+        row.source_url = None
+        row.storage_key = new_key
+        row.content_type = processed.content_type
+        row.size_bytes = len(processed.data)
+        row.width = processed.width
+        row.height = processed.height
+        row.imported_at = None
+        row.updated_at = moment
+        session.flush()
+    except Exception:
+        try:
+            storage.delete(new_key)
+        except PhotoStorageError:
+            pass
+        raise
+
+    if old_key is not None and old_key != new_key:
+        try:
+            storage.delete(old_key)
+        except PhotoStorageError:
+            # A linha nova é a fonte da verdade; um objeto órfão é preferível a
+            # falhar o upload já persistido. A limpeza pode ser repetida.
+            pass
+
+    record_audit(
+        session,
+        actor_user_id=user_id,
+        action="avatar.upload",
+        resource_type="user_avatar",
+        resource_id=user_id,
+        details={
+            "outcome": "success",
+            "width": processed.width,
+            "height": processed.height,
+            "size_bytes": len(processed.data),
+        },
+    )
+    session.flush()
+    return _view(row)
+
+
 def delete_instagram_avatar(
     session: Session,
     *,
@@ -276,10 +403,12 @@ __all__ = [
     "AvatarStorageUnavailable",
     "AvatarView",
     "InstagramImportDisabled",
+    "UPLOAD_SOURCE",
     "avatar_username",
     "delete_instagram_avatar",
     "get_avatar",
     "import_instagram_avatar",
     "is_instagram_import_enabled",
     "read_avatar_content",
+    "upload_avatar",
 ]

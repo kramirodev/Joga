@@ -47,7 +47,12 @@ def _has_allowed_magic(raw: bytes) -> bool:
     return len(raw) >= 12 and raw.startswith(_WEBP_RIFF) and raw[8:12] == _WEBP_MARK
 
 
-def process_avatar(raw: bytes, *, max_bytes: int) -> ProcessedAvatar:
+def process_avatar(
+    raw: bytes,
+    *,
+    max_bytes: int,
+    max_pixels: int = AVATAR_MAX_PIXELS,
+) -> ProcessedAvatar:
     """Valida, recorta em 512×512 e reencoda em JPEG sem EXIF."""
 
     if not raw:
@@ -80,7 +85,7 @@ def process_avatar(raw: bytes, *, max_bytes: int) -> ProcessedAvatar:
                 width, height = image.size
                 if width <= 0 or height <= 0:
                     raise InvalidAvatarImage("dimensões inválidas")
-                if width * height > AVATAR_MAX_PIXELS:
+                if width * height > max_pixels:
                     raise InvalidAvatarImage("quantidade de pixels acima do limite")
 
                 normalized = ImageOps.fit(

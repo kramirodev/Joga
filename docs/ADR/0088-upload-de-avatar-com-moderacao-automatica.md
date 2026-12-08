@@ -1,0 +1,69 @@
+# ADR 0088 — Upload de foto de avatar com moderação automática e storage de objetos
+
+- **Status:** Proposto em 2026-12-07 (implementação no backend nesta rodada).
+- **Data:** 2026-12-07
+- **Decisores:** responsável pelo produto e equipe técnica.
+- **Relaciona:** `backend/app/api/v1/avatar.py`;
+  `backend/app/modules/avatar/`; `backend/app/modules/venues/storage.py`;
+  ADR 0073 (importação temporária do Instagram, mantida nesta rodada).
+
+## Contexto
+
+O beta validou foto real via importação temporária do Instagram (ADR 0073), mas
+o caminho depende do HTML público, não é integração oficial e não serve para o
+produto. O substituto é o jogador enviar a própria foto. Foto enviada por
+usuário é conteúdo público: publicar sem moderação automática é inaceitável, e
+moderação que "passa" quando o provedor cai é pior que não ter moderação.
+
+## Decisões
+
+1. **Contrato:** `POST /api/v1/me/avatar`, autenticado como os demais `/me/*`,
+   `multipart/form-data` com o campo `file`. Resposta:
+   `{source: "upload", avatar_url, width, height, size_bytes}`, onde
+   `avatar_url` é a rota interna autenticada
+   `/api/v1/users/{id}/avatar/content`. O endpoint do Instagram **não** é
+   removido nesta rodada.
+2. **Validação da imagem:** teto de 5 MB (`JOGA_AVATAR_UPLOAD_MAX_BYTES`),
+   limite de pixels (`JOGA_AVATAR_UPLOAD_MAX_PIXELS`), bytes mágicos +
+   decodificação real pelo Pillow e reencode obrigatório para **JPEG 512×512**
+   com recorte central quadrado, sem EXIF/ICC. Nada do arquivo original é
+   gravado. Códigos estáveis: `avatar_too_large` (413),
+   `invalid_avatar_image` (422).
+3. **Moderação obrigatória e fail closed:** Azure AI Content Safety Image API
+   (`POST {endpoint}/contentsafety/image:analyze?api-version=2024-09-01`).
+   Reprova `Sexual >= JOGA_AVATAR_NSFW_THRESHOLD` (2) ou
+   `Violence >= JOGA_AVATAR_VIOLENCE_THRESHOLD` (4) com `avatar_rejected` (422).
+   Timeout, erro de transporte, status diferente de 200 ou resposta sem as duas
+   categorias resultam em `avatar_moderation_unavailable` (503) e **nada** é
+   gravado. A imagem e o base64 nunca entram em log, erro ou auditoria.
+4. **Flag desligada:** `JOGA_AVATAR_UPLOAD_ENABLED=false` é o padrão e responde
+   `404 avatar_upload_disabled` sem ler o arquivo e sem chamar rede.
+5. **Configuração que falha no boot:** ligar a flag sem
+   `JOGA_AZURE_CONTENT_SAFETY_ENDPOINT` e `JOGA_AZURE_CONTENT_SAFETY_KEY` faz o
+   boot recusar a configuração. A rota também falha fechada se a configuração
+   desaparecer em runtime. Nenhum segredo tem valor padrão versionado nem
+   aparece em mensagem de erro.
+6. **Persistência:** `user_avatars` com `source='upload'`, `storage_key`,
+   `content_type`, `size_bytes`, `width`/`height`; o avatar anterior é
+   substituído e o objeto antigo é apagado quando o storage responde.
+7. **Storage:** Protocol `PhotoStorage` já existente. `JOGA_AVATAR_STORAGE=local`
+   (padrão de desenvolvimento) usa disco privado; `supabase` usa a REST do
+   Supabase Storage (`PUT/GET/DELETE /storage/v1/object/{bucket}/{key}`) com
+   `Authorization: Bearer <service_role>`. O bucket configurado por
+   `JOGA_SUPABASE_AVATAR_BUCKET` (padrão `avatars`) **precisa existir e ser
+   privado**. A leitura é sempre stream de bytes pela rota autenticada do
+   backend; o cliente nunca recebe URL do bucket nem a service role.
+8. **Limite de corpo:** o middleware de corpo usa um teto próprio para o
+   caminho de upload (5 MB + folga do multipart), sem afrouxar o limite global
+   das demais rotas.
+
+## Consequências
+
+- O dono precisa criar o recurso Azure AI Content Safety e o bucket privado no
+  Supabase, e configurar as variáveis no ambiente; sem isso a flag fica
+  `false` e o endpoint responde desligado.
+- Custo externo por upload moderado; o provedor é o único caminho de
+  publicação de foto de usuário.
+- O adaptador Supabase é o mesmo contrato do local, então a rota de leitura de
+  avatar e os testes não mudam de forma.
+- A importação do Instagram continua existindo até a decisão de removê-la.
