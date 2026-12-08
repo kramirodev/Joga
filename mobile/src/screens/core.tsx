@@ -40,7 +40,12 @@ import {
 } from '../state/profileState';
 import { consumePendingQueueIntent } from '../state/queueIntent';
 import { friendErrorCopy } from '../state/socialState';
-import { lobbyErrorCopy, rememberLobbyForUser } from '../state/lobbies';
+import {
+  lobbyCreateFailure,
+  rememberLobbyForUser,
+  type LobbyCreateFailure,
+} from '../state/lobbies';
+import { BETA_COURT_MODAL_ID } from '../state/betaCourt';
 import { useActiveInterval } from '../state/useActiveInterval';
 import { IdentityBadge } from '../ui/IdentityBadge';
 import { ChatEmoteBody, ChatEmotePicker } from '../ui/ChatEmotePicker';
@@ -52,7 +57,8 @@ import {
   visualItems,
 } from '../ui/identity';
 import { AddWindowSheet } from '../ui/AddWindowSheet';
-import { TimeField, normalizeTime } from '../ui/TimeField';
+import { DateField } from '../ui/DateField';
+import { TimeField } from '../ui/TimeField';
 import {
   Badge,
   Btn,
@@ -92,10 +98,13 @@ import { Kicker, ScreenHero, SectionTitle } from '../ui/editorial';
 import { displayFamily } from '../ui/theme';
 import {
   countdown,
+  dateKeyToLocalDate,
   dateOnly,
   divisionLabel,
   formatSeasonCountdown,
+  localDateToKey,
   number,
+  roundUpTimeSlot,
   shortDate,
   timeOnly,
   WEEKDAY_NAMES,
@@ -1398,10 +1407,8 @@ function LobbyOpen() {
 
 function nextLobbySlot(): { date: string; time: string } {
   const slot = new Date(Date.now() + 2 * 3_600_000);
-  slot.setMinutes(0, 0, 0);
-  const date = `${slot.getFullYear()}-${String(slot.getMonth() + 1).padStart(2, '0')}-${String(slot.getDate()).padStart(2, '0')}`;
-  const time = `${String(slot.getHours()).padStart(2, '0')}:${String(slot.getMinutes()).padStart(2, '0')}`;
-  return { date, time };
+  slot.setMinutes(Math.ceil(slot.getMinutes() / 30) * 30, 0, 0);
+  return { date: localDateToKey(slot), time: timeOnly(slot) };
 }
 
 function LobbyCreate() {
@@ -1414,17 +1421,16 @@ function LobbyCreate() {
   const [date, setDate] = useState(initialSlot.date);
   const [time, setTime] = useState(initialSlot.time);
   const [duration, setDuration] = useState('');
-  const [courtType, setCourtType] = useState<'PUBLIC' | 'PRIVATE'>('PUBLIC');
-  const [paymentSplit, setPaymentSplit] = useState<'OWNER_100' | 'OWNER_50' | 'ALL'>('OWNER_100');
   const [level, setLevel] = useState<'' | 'beginner' | 'intermediate' | 'advanced'>('');
   const [entry, setEntry] = useState<'invited' | 'direct' | 'approval'>('invited');
   const [busy, setBusy] = useState(false);
-  const [formError, setFormError] = useState<string | null>(null);
-  const [formErrorCode, setFormErrorCode] = useState('');
+  const [failure, setFailure] = useState<LobbyCreateFailure | null>(null);
   const [createdId, setCreatedId] = useState<string | null>(null);
+  /** `null` = saldo desconhecido (estado normal); a UI não explica o servidor. */
   const [keyBalance, setKeyBalance] = useState<number | null>(null);
-  const [keysUnavailable, setKeysUnavailable] = useState(false);
   const [activeLobbyId, setActiveLobbyId] = useState<string | null>(null);
+  /** Chaves/catálogo são carregados uma vez por conta, nunca a cada toque. */
+  const keysLoadedFor = useRef<string | null>(null);
   const sports = useMemo(() => catalog.filter((sport) => sport.formats.length > 0), [catalog]);
   const activeSportId = sportId || sports[0]?.id || '';
   const activeSport = sports.find((sport) => sport.id === activeSportId) ?? sports[0];
@@ -1433,9 +1439,10 @@ function LobbyCreate() {
   const activeFormatId = activeFormat?.id ?? '';
 
   useEffect(() => {
-    if (!session) {
+    if (!session || keysLoadedFor.current === session.userId) {
       return;
     }
+    keysLoadedFor.current = session.userId;
     let active = true;
     api.lobbyKeys
       .get(session.accessToken)
@@ -1457,7 +1464,8 @@ function LobbyCreate() {
         if (!active) {
           return;
         }
-        setKeysUnavailable(true);
+        // Saldo desconhecido é estado normal: sem selo, sem aviso, sem retry
+        // automático a cada toque. A criação continua e o servidor decide.
         setKeyBalance(null);
       });
     return () => {
@@ -1466,9 +1474,12 @@ function LobbyCreate() {
   }, [session]);
 
   const hasActiveLobby = !!activeLobbyId;
+  const keyBalanceKnown = keyBalance !== null;
   const hasKeys = (keyBalance ?? 0) > 0;
   const requiresKey = entry !== 'invited';
-  const keyLocked = keysUnavailable || !hasKeys;
+  // Só bloqueia quando o saldo é conhecido e é zero. Saldo desconhecido não
+  // vira "sem chaves": o servidor responde com lobby_key_required se precisar.
+  const keyLocked = keyBalanceKnown && !hasKeys;
   const entryCards: {
     id: 'invited' | 'direct' | 'approval';
     title: string;
@@ -1494,42 +1505,80 @@ function LobbyCreate() {
       key: true,
     },
   ];
+  const timeSlot = roundUpTimeSlot(time);
 
   const submit = async () => {
     if (busy) {
       return;
     }
     setCreatedId(null);
+    if (!session) {
+      setFailure({
+        code: 'unauthorized',
+        kind: 'auth',
+        message: 'Sua sessão expirou. Entre de novo para criar o lobby.',
+        retry: false,
+      });
+      return;
+    }
     if (hasActiveLobby) {
-      setFormError('Você já tem um lobby ativo. Cancele o atual para criar outro.');
-      setFormErrorCode('active_lobby_exists');
+      setFailure(lobbyCreateFailure('active_lobby_exists'));
+      return;
+    }
+    if (!activeFormat) {
+      setFailure({
+        code: 'invalid_format',
+        kind: 'validation',
+        message: 'Escolha o formato do lobby.',
+        retry: false,
+      });
       return;
     }
     if (requiresKey && keyLocked) {
-      setFormError('Você não tem chaves. Use só convidados (grátis) ou ganhe uma chave no passe.');
-      setFormErrorCode('lobby_key_required');
+      setFailure(lobbyCreateFailure('lobby_key_required'));
       return;
     }
-    if (!session || !activeFormat) {
-      setFormError('Escolha o formato do lobby.');
+    // O horário enviado é sempre o slot de 30 min arredondado para cima.
+    const normalizedTime = roundUpTimeSlot(time);
+    if (!normalizedTime) {
+      setFailure({
+        code: 'invalid_start_time',
+        kind: 'validation',
+        message: 'Escolha um horário entre 00:00 e 23:30.',
+        retry: true,
+      });
       return;
     }
-    const normalizedTime = normalizeTime(time);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !normalizedTime) {
-      setFormError('Use a data AAAA-MM-DD e o horário HH:MM.');
-      setFormErrorCode('invalid_start_time');
+    const day = dateKeyToLocalDate(date);
+    if (!day) {
+      setFailure(lobbyCreateFailure('invalid_start_time'));
       return;
     }
-    const startsAt = new Date(`${date}T${normalizedTime}:00`);
-    if (Number.isNaN(startsAt.getTime()) || startsAt.getTime() <= Date.now()) {
-      setFormError('Escolha uma data e um horário futuros.');
-      setFormErrorCode('invalid_start_time');
+    if (normalizedTime !== time) {
+      setTime(normalizedTime);
+    }
+    const [hours, minutesOfHour] = normalizedTime.split(':').map(Number);
+    const startsAt = new Date(
+      day.getFullYear(),
+      day.getMonth(),
+      day.getDate(),
+      hours,
+      minutesOfHour,
+      0,
+      0,
+    );
+    if (startsAt.getTime() <= Date.now()) {
+      setFailure({
+        code: 'invalid_start_time',
+        kind: 'validation',
+        message: 'Escolha uma data e um horário futuros.',
+        retry: true,
+      });
       return;
     }
     const minutes = Number(duration || activeFormat.duration_minutes);
     if (!Number.isFinite(minutes) || minutes <= 0 || minutes > 240) {
-      setFormError('A duração precisa ficar entre 1 e 240 minutos.');
-      setFormErrorCode('invalid_start_time');
+      setFailure(lobbyCreateFailure('invalid_duration'));
       return;
     }
     const profileLevel = profile?.sports.find((sport) => sport.format_id === activeFormatId)?.level;
@@ -1539,13 +1588,12 @@ function LobbyCreate() {
         ? profileLevel
         : undefined);
     setBusy(true);
-    setFormError(null);
-    setFormErrorCode('');
+    setFailure(null);
     try {
       const created = await api.closedLobbies.create(session.accessToken, {
         format_id: activeFormatId,
-        court_type: courtType,
-        payment_split: paymentSplit,
+        // Quadra privada não existe no JOGA: o payload nunca carrega PRIVATE.
+        court_type: 'PUBLIC',
         ...(chosenLevel ? { level: chosenLevel } : {}),
         scheduled_start_at: startsAt.toISOString(),
         duration_minutes: minutes,
@@ -1556,8 +1604,8 @@ function LobbyCreate() {
       nav.toast('Lobby criado.');
     } catch (error) {
       const code = error instanceof ApiError ? error.code : '';
-      setFormErrorCode(code);
-      setFormError(lobbyErrorCopy(code));
+      const status = error instanceof ApiError ? error.status : 0;
+      setFailure(lobbyCreateFailure(code, status));
     } finally {
       setBusy(false);
     }
@@ -1566,13 +1614,11 @@ function LobbyCreate() {
   return (
     <Page brandHeader title="Criar lobby">
       <Row between wrap gap={8}>
-        <Badge tone="lime">
-          {keysUnavailable
-            ? 'CHAVES INDISPONÍVEIS'
-            : keyBalance == null
-              ? 'CONSULTANDO CHAVES…'
-              : `${keyBalance} ${keyBalance === 1 ? 'CHAVE' : 'CHAVES'}`}
-        </Badge>
+        {keyBalance != null ? (
+          <Badge tone="lime">{`${keyBalance} ${keyBalance === 1 ? 'CHAVE' : 'CHAVES'}`}</Badge>
+        ) : (
+          <View />
+        )}
         <TextBtn onPress={() => nav.go('lobby-keys')}>Como ganhar chaves</TextBtn>
       </Row>
 
@@ -1580,7 +1626,7 @@ function LobbyCreate() {
         <Card tone="blue" padding={14}>
           <Txt variant="label">Lobby criado</Txt>
           <Txt variant="tiny" style={{ marginTop: 3 }}>
-            Ele já está na sua conta com o modo escolhido. O servidor confirma vagas e chave.
+            Ele já está na sua conta com o modo escolhido.
           </Txt>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
             <Btn
@@ -1597,16 +1643,21 @@ function LobbyCreate() {
           </View>
         </Card>
       ) : null}
-      {formError ? (
-        <Notice tone="orange" icon="alert">
-          {formError}
+      {failure ? (
+        <Notice tone="orange" icon={failure.kind === 'network' ? 'wifi-off' : 'alert'}>
+          {failure.message}
         </Notice>
       ) : null}
-      {formErrorCode === 'active_lobby_exists' ? (
+      {failure?.cta === 'lobbies' ? (
         <TextBtn onPress={() => nav.go('lobbies')}>Ver meus lobbies</TextBtn>
       ) : null}
-      {formErrorCode === 'lobby_key_required' ? (
+      {failure?.cta === 'keys' ? (
         <TextBtn onPress={() => nav.go('lobby-keys')}>Como ganhar chaves</TextBtn>
+      ) : null}
+      {failure?.retry ? (
+        <Btn tone="ghost" onPress={() => void submit()} disabled={busy}>
+          Tentar de novo
+        </Btn>
       ) : null}
       {hasActiveLobby ? (
         <Notice tone="orange" icon="lock">
@@ -1653,14 +1704,23 @@ function LobbyCreate() {
       ) : null}
       <View style={{ flexDirection: 'row', gap: 10 }}>
         <View style={{ flex: 1 }}>
-          <Field label="Data">
-            <Input value={date} onChangeText={setDate} maxLength={10} placeholder="AAAA-MM-DD" />
-          </Field>
+          <DateField value={date} onChange={setDate} />
         </View>
         <View style={{ flex: 1 }}>
-          <TimeField label="Horário" value={time} onChange={setTime} />
+          <TimeField
+            label="Horário"
+            value={time}
+            onChange={setTime}
+            roundToMinutes={30}
+            accessibilityLabel="Horário do lobby"
+          />
         </View>
       </View>
+      <Txt variant="tiny">
+        {timeSlot
+          ? `Slot de 30 min · começa às ${timeSlot}`
+          : 'Use HH:MM; o horário arredonda para o próximo slot de 30 min.'}
+      </Txt>
       <Field label="Duração (min)">
         <Input
           value={duration}
@@ -1672,20 +1732,18 @@ function LobbyCreate() {
         />
       </Field>
       <Field label="Quadra">
-        <Seg>
-          {[
-            { id: 'PUBLIC' as const, label: 'Pública' },
-            { id: 'PRIVATE' as const, label: 'Privada' },
-          ].map((option) => (
-            <SegBtn
-              key={option.id}
-              on={courtType === option.id}
-              onPress={() => setCourtType(option.id)}
-            >
-              {option.label}
-            </SegBtn>
-          ))}
-        </Seg>
+        <ChipRow>
+          <Chip on accessibilityLabel="Quadra do lobby: pública">
+            Pública
+          </Chip>
+          <Chip
+            blocked
+            accessibilityLabel="Quadra do lobby: privada. Indisponível nesta versão"
+            onPress={() => nav.openModal(BETA_COURT_MODAL_ID)}
+          >
+            Privada
+          </Chip>
+        </ChipRow>
       </Field>
       <Field label="Nível">
         <ChipRow>
@@ -1701,25 +1759,6 @@ function LobbyCreate() {
           ))}
         </ChipRow>
       </Field>
-      {courtType === 'PRIVATE' ? (
-        <Field label="Pagamento da quadra">
-          <ChipRow>
-            {[
-              { id: 'OWNER_100' as const, label: 'Dono 100%' },
-              { id: 'OWNER_50' as const, label: 'Dono 50%' },
-              { id: 'ALL' as const, label: 'Dividir' },
-            ].map((option) => (
-              <Chip
-                key={option.id}
-                on={paymentSplit === option.id}
-                onPress={() => setPaymentSplit(option.id)}
-              >
-                {option.label}
-              </Chip>
-            ))}
-          </ChipRow>
-        </Field>
-      ) : null}
 
       <View style={{ gap: 10 }}>
         <SectionTitle right={<TextBtn onPress={() => nav.go('lobby-keys')}>Como ganhar</TextBtn>}>
@@ -1810,43 +1849,39 @@ function LobbyCreate() {
         </View>
       </View>
 
-      <Card tone="flat" padding={14}>
-        {keysUnavailable ? (
-          <Txt variant="tiny">
-            O servidor ainda não expôs seu saldo de chaves. Só convidados continua grátis.
-          </Txt>
-        ) : keyBalance == null ? (
-          <Txt variant="tiny">Consultando seu saldo de chaves…</Txt>
-        ) : keyBalance > 0 ? (
-          <Row between gap={8}>
-            <Txt variant="tiny" style={{ flexShrink: 1 }}>
-              {`Suas chaves: ${keyBalance} · expiram no fim da temporada`}
-            </Txt>
-            <TextBtn onPress={() => nav.go('lobby-keys')}>Extrato</TextBtn>
-          </Row>
-        ) : (
-          <View style={{ gap: 8 }}>
-            <Txt variant="label">Você não tem chaves</Txt>
-            <Txt variant="tiny">
-              Ganhe no passe (níveis 12, 20 e 28) ou indique um amigo. Enquanto isso, crie um lobby
-              só de convidados.
-            </Txt>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-              <Btn small block={false} tone="primary" onPress={() => nav.go('season-track')}>
-                Ganhar no passe
-              </Btn>
-              <Btn small block={false} tone="ghost" onPress={() => nav.go('add-friend')}>
-                Indicar amigo
-              </Btn>
+      {keyBalanceKnown ? (
+        <Card tone="flat" padding={14}>
+          {(keyBalance ?? 0) > 0 ? (
+            <Row between gap={8}>
+              <Txt variant="tiny" style={{ flexShrink: 1 }}>
+                {`Suas chaves: ${keyBalance} · expiram no fim da temporada`}
+              </Txt>
+              <TextBtn onPress={() => nav.go('lobby-keys')}>Extrato</TextBtn>
+            </Row>
+          ) : (
+            <View style={{ gap: 8 }}>
+              <Txt variant="label">Você não tem chaves</Txt>
+              <Txt variant="tiny">
+                Ganhe no passe (níveis 12, 20 e 28) ou indique um amigo. Enquanto isso, crie um
+                lobby só de convidados.
+              </Txt>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                <Btn small block={false} tone="primary" onPress={() => nav.go('season-track')}>
+                  Ganhar no passe
+                </Btn>
+                <Btn small block={false} tone="ghost" onPress={() => nav.go('add-friend')}>
+                  Indicar amigo
+                </Btn>
+              </View>
             </View>
-          </View>
-        )}
-      </Card>
+          )}
+        </Card>
+      ) : null}
 
       <Notice tone="blue" icon="info">
         A chave é reservada ao criar um lobby aberto à fila e só é consumida quando a partida
-        confirmar. Se o lobby for cancelado antes, ela volta. Quadra privada exige saldo mínimo de
-        ingressos, verificado e não consumido. Na beta não há cobrança em dinheiro.
+        confirmar. Se o lobby for cancelado antes, ela volta. Na beta todo lobby usa quadra pública
+        e não há cobrança em dinheiro.
       </Notice>
 
       <Btn tone="primary" onPress={submit} disabled={hasActiveLobby || busy}>
