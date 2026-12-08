@@ -18,6 +18,12 @@ export type EmailCredential = {
   created_at: string;
 };
 
+/** Resultado do convite no cadastro; convite `pending` não credita chave. */
+export type ReferralRegistrationStatus = {
+  status: string;
+  reason_code: string | null;
+};
+
 export type Tokens = {
   access_token: string;
   refresh_token: string;
@@ -25,6 +31,8 @@ export type Tokens = {
   access_expires_at: string;
   refresh_expires_at: string;
   user: { id: string; status: string };
+  /** Só o cadastro por e-mail devolve o desfecho do código de convite. */
+  referral?: ReferralRegistrationStatus | null;
 };
 
 export type SportFormat = {
@@ -1324,6 +1332,31 @@ export type LobbyKeys = {
   entries?: LobbyKeyLedgerEntry[];
   expires_at?: string | null;
   active_lobby?: { id?: string; lobby_id?: string; name?: string } | null;
+};
+
+/**
+ * `GET /me/referral` (contrato de 08/12/2026): só o código, os convidados e as
+ * chaves do próprio jogador. O app nunca calcula crédito nem quota localmente.
+ */
+export type ReferralQuotaBucket = {
+  used: number;
+  limit: number;
+};
+
+export type ReferralOverview = {
+  code: string;
+  expires_at: string;
+  invitees: {
+    pending: number;
+    qualified: number;
+    rejected: number;
+    expired: number;
+  };
+  keys_credited: number;
+  quota: {
+    month: ReferralQuotaBucket;
+    season: ReferralQuotaBucket;
+  };
 };
 
 export type HonorResult = { honors?: number };
