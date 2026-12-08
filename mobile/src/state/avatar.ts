@@ -221,6 +221,29 @@ export function avatarNormalizedUploadFile(uri: string): AvatarUploadFile {
   return { uri: uri.trim(), name: 'avatar.jpg', type: 'image/jpeg' };
 }
 
+/** Cria a parte multipart a partir do `file://`; em produção é a `File` do expo-file-system. */
+export type AvatarFileFactory = (uri: string) => Blob;
+
+/**
+ * Monta o multipart do avatar com uma parte `Blob`/`File`.
+ *
+ * O `fetch` global do Expo SDK 58 é o `expo/fetch`, que converte cada parte
+ * lendo `name`/`type` e chamando `bytes()` — só aceita `Blob` ou `File`
+ * (`node_modules/expo/src/winter/fetch/convertFormData.ts:71-77`). O objeto
+ * `{uri, name, type}` do `FormData` do React Native cai no `else` da linha 77
+ * (`Unsupported FormDataPart implementation`) antes de sair para a rede, e a
+ * tela mostra "sem conexão". `makeFile` é injetável para o teste em Node não
+ * depender do módulo nativo.
+ */
+export function avatarFormData(file: AvatarUploadFile, makeFile: AvatarFileFactory): FormData {
+  const form = new FormData();
+  // Nome e MIME da parte vêm do próprio arquivo (`File.name`/`File.type`),
+  // que sempre casam com a extensão gravada no cache; o terceiro argumento é
+  // o nome que o fetcher usa quando a parte não traz um (Blob puro).
+  form.append('file', makeFile(file.uri), file.name);
+  return form;
+}
+
 const MIME_BY_EXTENSION: Record<string, string> = {
   jpg: 'image/jpeg',
   jpeg: 'image/jpeg',

@@ -6,6 +6,7 @@ import {
   avatarErrorCopy,
   avatarErrorIsRecoverable,
   avatarFileExtension,
+  avatarFormData,
   avatarNormalizedUploadFile,
   avatarResizeTarget,
   avatarRetryAt,
@@ -215,6 +216,26 @@ test('diagnóstico de __DEV__ não expõe caminho, token nem URL', () => {
   assert.equal(avatarUriScheme(null), '');
   assert.equal(avatarUriScheme('file:///x'), 'file');
   assert.equal(avatarUriScheme('HTTPS://example'), 'https');
+});
+
+test('multipart do avatar envia Blob/File, não o objeto {uri}', () => {
+  const file = avatarNormalizedUploadFile('file:///data/cache/avatar-1.jpg');
+  const bytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+  let builtFor = null;
+  const form = avatarFormData(file, (uri) => {
+    builtFor = uri;
+    // Emula a `File` do expo-file-system: o nome vem do path e o MIME do arquivo.
+    return new File([bytes], uri.slice(uri.lastIndexOf('/') + 1), { type: 'image/jpeg' });
+  });
+
+  assert.equal(builtFor, file.uri, 'a fábrica recebe o file:// normalizado');
+  const part = form.get('file');
+  assert.ok(part instanceof Blob, 'a parte do multipart tem de ser Blob/File');
+  assert.equal(typeof part.bytes, 'function', 'expo/fetch converte via bytes()');
+  assert.equal(typeof part.uri, 'undefined', 'não pode ser o objeto {uri, name, type} do RN');
+  assert.match(part.name, /\.jpg$/, 'o arquivo enviado termina em .jpg');
+  assert.equal(part.type, 'image/jpeg');
+  assert.equal(part.size, bytes.length, 'os bytes do arquivo viajam, não só metadados');
 });
 
 test('normaliza o arquivo escolhido para o multipart', () => {
