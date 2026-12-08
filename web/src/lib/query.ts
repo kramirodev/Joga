@@ -114,5 +114,7 @@ export const queryKeys = {
   adminObservabilityIp: (ip: string) => ["admin", "observability", "ips", ip] as const,
   adminFinanceEvents: (key: string, offset: number) =>
     ["admin", "finance", "events", "list", key, offset] as const,
+  adminEvents: (filterKey: string, cursor: string) =>
+    ["admin", "events", "list", filterKey, cursor] as const,
   adminInsightsOverview: (key: string) => ["admin", "insights", "overview", key] as const,
 };
