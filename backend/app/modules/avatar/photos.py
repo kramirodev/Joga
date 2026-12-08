@@ -1,6 +1,6 @@
 """Validação e normalização da foto de avatar.
 
-A foto importada é tratada como entrada externa não confiável: bytes mágicos,
+A foto enviada é tratada como entrada externa não confiável: bytes mágicos,
 decodificação real pelo Pillow, limite de pixels e reencode obrigatório para
 JPEG 512×512. O reencode elimina EXIF, metadados e eventual conteúdo anexado
 (polyglot) antes de qualquer gravação em storage privado.

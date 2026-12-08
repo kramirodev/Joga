@@ -34,7 +34,7 @@ from app.modules.venues.storage import (
     PhotoStorageError,
     SupabasePhotoStorage,
 )
-from tests.test_avatar_instagram import image_bytes
+from tests.avatar_helpers import image_bytes
 
 BASE = "/api/v1/me/avatar"
 AZURE_ENDPOINT = "https://joga-test.cognitiveservices.azure.com"
