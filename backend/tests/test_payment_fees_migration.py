@@ -104,7 +104,7 @@ def _seed_purchase_payment(connection: Connection) -> uuid.UUID:
     purchase_payment_id = uuid.uuid4()
     connection.execute(
         text("INSERT INTO users (id, tag, status) VALUES (:id, :tag, 'active')"),
-        {"id": user_id, "tag": f"#T{user_id.hex[:10].upper()}"},
+        {"id": user_id, "tag": f"#{user_id.hex[:4].upper()}"},
     )
     connection.execute(
         text(
