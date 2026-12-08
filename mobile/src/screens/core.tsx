@@ -1894,7 +1894,7 @@ function ProfileMe() {
     visualCatalog,
   } = useApp();
   const { width } = useWindowDimensions();
-  const identitySize = width < 360 ? 78 : 92;
+  const identitySize = width < 360 ? 112 : 136;
   const [shareOpen, setShareOpen] = useState(false);
   const [avatarOpen, setAvatarOpen] = useState(false);
   const [avatarMeta, setAvatarMeta] = useState<AvatarMetadata | null>(null);
@@ -2097,8 +2097,8 @@ function ProfileMe() {
               accessibilityRole="button"
               accessibilityLabel="Editar foto do perfil"
               style={{
-                width: Math.round(identitySize * 1.4),
-                height: Math.round(identitySize * 1.4),
+                width: identitySize,
+                height: identitySize,
                 alignItems: 'center',
                 justifyContent: 'center',
               }}

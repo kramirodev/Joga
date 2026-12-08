@@ -104,12 +104,17 @@ function Season() {
   const { progress, xp, level, maxXp, percent, days, loaded, failed, retry, missions, track } =
     useSeasonData();
   const { palette } = useTheme();
-  const { badges, billingCatalog, loadBillingCatalog } = useApp();
+  const { badges, billingCatalog, loadBillingCatalog, network, loadStats } = useApp();
   useEffect(() => {
     if (!billingCatalog) {
       loadBillingCatalog().catch(() => undefined);
     }
   }, [billingCatalog, loadBillingCatalog]);
+  useEffect(() => {
+    if (!network) {
+      loadStats().catch(() => undefined);
+    }
+  }, [network, loadStats]);
   const seasonCode = progress?.season.code ?? '2026-Q4';
   if (!loaded) {
     return (
@@ -303,6 +308,65 @@ function Season() {
       ) : null}
 
       <View style={{ gap: 10 }}>
+        <Card tone="ink" onPress={() => nav.go('network')} accessibilityLabel="Abrir SISTEMA REDE">
+          <Row between gap={10}>
+            <Badge tone="lime">DADOS DO APP</Badge>
+            <Text
+              style={{
+                fontSize: 10,
+                lineHeight: 14,
+                fontWeight: '800',
+                letterSpacing: 0.6,
+                color: palette.softOnInk,
+              }}
+            >
+              ATUALIZAÇÃO DIÁRIA
+            </Text>
+          </Row>
+          <Text
+            accessibilityRole="header"
+            style={{
+              marginTop: 12,
+              fontFamily: displayFamily,
+              fontSize: 34,
+              lineHeight: 33,
+              letterSpacing: -0.6,
+              textTransform: 'uppercase',
+              color: palette.onInk,
+              includeFontPadding: false,
+            }}
+          >
+            SISTEMA REDE
+          </Text>
+          <Text style={{ marginTop: 6, fontSize: 13, lineHeight: 18, color: palette.softOnInk }}>
+            {network
+              ? network.sample_size > 0
+                ? `${network.sample_size} partidas na amostra de ${network.window_days} dias.${
+                    network.peak_band ? ` Pico de movimento: ${network.peak_band}.` : ''
+                  }`
+                : 'Sem amostra suficiente para mostrar o movimento da rede.'
+              : 'Aguardando a amostra da rede.'}
+          </Text>
+          <Text style={{ marginTop: 10, fontSize: 12.5, lineHeight: 17, color: palette.softOnInk }}>
+            {network && !network.has_pass
+              ? 'Quadras mais usadas são grátis. Mapa, densidade e ocupação são do passe.'
+              : 'Quadras, densidade e ocupação em faixas — nenhum jogador é identificado.'}
+          </Text>
+          <Text
+            style={{
+              marginTop: 12,
+              fontSize: 12.5,
+              lineHeight: 17,
+              fontWeight: '800',
+              color: palette.onInk,
+            }}
+          >
+            Abrir a rede →
+          </Text>
+        </Card>
+      </View>
+
+      <View style={{ gap: 10 }}>
         <SectionTitle
           right={<Muted>{`${missions.filter((item) => !item.completed).length} ativas`}</Muted>}
         >
@@ -407,16 +471,6 @@ function Season() {
           </Text>
         </Pressable>
       </View>
-
-      <Pressable
-        onPress={() => nav.go('stats')}
-        accessibilityRole="button"
-        style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1, alignSelf: 'flex-start' })}
-      >
-        <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: '700', color: palette.muted }}>
-          Estatísticas da temporada →
-        </Text>
-      </Pressable>
     </Page>
   );
 }
