@@ -83,6 +83,7 @@ from app.modules.identity.user_admin import (
     request_password_reset,
     revoke_sessions,
     search_users,
+    set_password,
     suspend_user,
 )
 from app.modules.pricing.suggest import (
@@ -348,6 +349,10 @@ class AdminUserCreateRequest(BaseModel):
 class AdminUserEmailRequest(BaseModel):
     email: str = Field(min_length=3, max_length=254)
     reason: FreeText = Field(min_length=1, max_length=500)
+
+
+class AdminUserPasswordRequest(BaseModel):
+    password: PasswordInput = Field(min_length=1, max_length=256)
 
 
 class AdminReasonRequest(BaseModel):
@@ -891,6 +896,44 @@ def change_admin_user_email(
         session.rollback()
         raise _user_error(exc) from None
     return _admin_user_view(item)
+
+
+@router.put("/users/{user_id}/password", status_code=status.HTTP_204_NO_CONTENT)
+def set_admin_user_password(
+    user_id: UUID,
+    payload: AdminUserPasswordRequest,
+    admin: Annotated[AuthenticatedSession, Depends(require_platform_admin)],
+    session: Annotated[Session, Depends(get_session)],
+    passwords: Annotated[PasswordService, Depends(get_password_service)],
+    sessions: Annotated[SessionService, Depends(get_session_service)],
+) -> Response:
+    """Define a nova senha diretamente pelo admin e revoga as sessões do alvo.
+
+    A senha e o hash nunca aparecem na resposta, em log ou na auditoria. A
+    sessão do próprio admin é preservada; as demais sessões do alvo caem.
+    """
+
+    try:
+        set_password(
+            session,
+            user_id=user_id,
+            password=payload.password,
+            passwords=passwords,
+            actor_user_id=admin.user_id,
+        )
+        if user_id == admin.user_id:
+            sessions.revoke_others(
+                user_id,
+                keep_session_id=admin.session_id,
+                reason="admin_password_set",
+            )
+        else:
+            sessions.revoke_all(user_id, reason="admin_password_set")
+        session.commit()
+    except Exception as exc:  # noqa: BLE001
+        session.rollback()
+        raise _user_error(exc) from None
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post("/users/{user_id}/password-reset", status_code=status.HTTP_204_NO_CONTENT)

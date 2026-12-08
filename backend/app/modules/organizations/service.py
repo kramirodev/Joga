@@ -986,9 +986,9 @@ def _ensure_can_assign(actor_role: Role, target_role: Role) -> None:
 
 
 def _ensure_can_manage_target(actor_role: Role, target_role: Role) -> None:
-    """Administrador só gerencia operadores que não sejam ele mesmo."""
+    """Administrador gerencia papéis operacionais, nunca pares ou o dono."""
 
-    if actor_role == Role.ADMIN and target_role != Role.OPERATOR:
+    if actor_role == Role.ADMIN and target_role not in {Role.OPERATOR, Role.FINANCE}:
         raise CannotManageRole
 
 

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi.testclient import TestClient
 from sqlalchemy import select
@@ -16,7 +16,12 @@ from app.modules.email.models import EmailDelivery, UserEmail
 from app.modules.identity.models import AuditLog, User
 from app.modules.organizations.models import Organization, OrganizationMembership
 from app.modules.profile.models import UserProfile
-from tests.email_helpers import fast_password_service, seed_user_with_email
+from tests.email_helpers import (
+    email_settings,
+    fast_password_service,
+    login_flow,
+    seed_user_with_email,
+)
 from tests.helpers_results import make_token, make_user
 
 ADMIN_EMAIL = "admin@joga.example"
@@ -328,3 +333,104 @@ def test_missing_reason_is_rejected(client: TestClient, db_session: Session) -> 
     )
     assert blank.status_code == 422
     assert blank.json() == {"detail": {"code": "reason_required"}}
+
+
+def test_admin_sets_password_revokes_target_sessions_and_keeps_audit_clean(
+    email_api: TestClient,
+    db_session: Session,
+) -> None:
+    admin_id, headers = admin_setup(db_session)
+    target, _ = seed_user_with_email(db_session, PLAYER_EMAIL)
+    first_old_token = make_token(db_session, target)
+    second_old_token = make_token(db_session, target)
+    api = email_api
+    api.app.dependency_overrides[get_settings] = lambda: email_settings(
+        platform_admins=str(admin_id),
+        ticket_purchase_enabled=True,
+    )
+
+    new_password = "NovaSenhaAdmin456"
+    changed = api.put(
+        f"/api/v1/admin/users/{target}/password",
+        headers=headers,
+        json={"password": new_password},
+    )
+    assert changed.status_code == 204, changed.text
+    assert changed.content == b""
+    assert new_password not in changed.text
+
+    # Todas as sessões antigas do alvo caem; a sessão do admin permanece.
+    for old_token in (first_old_token, second_old_token):
+        assert api.get("/api/v1/auth/me", headers=bearer(old_token)).status_code == 401
+    assert api.get("/api/v1/auth/me", headers=headers).status_code == 200
+
+    # A senha antiga deixa de autenticar e a nova entra normalmente.
+    old_login = api.post(
+        "/api/v1/auth/email/login",
+        json={"email": PLAYER_EMAIL, "password": PASSWORD},
+    )
+    assert old_login.status_code == 401
+    logged = login_flow(api, PLAYER_EMAIL, password=new_password)
+    assert logged["user"]["id"] == str(target)
+    assert new_password not in str(logged)
+
+    audit = api.get(f"/api/v1/admin/users/{target}/audit", headers=headers)
+    assert audit.status_code == 200, audit.text
+    events = audit.json()["events"]
+    assert [event["action"] for event in events] == ["admin.user.password_set"]
+    assert events[0]["details"] == {"sessions_revoked": True}
+    assert new_password not in audit.text
+    assert "password_hash" not in audit.text
+    assert "$argon2" not in audit.text
+
+
+def test_admin_set_password_rejects_weak_password(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    admin_id, headers = admin_setup(db_session)
+    target, _ = seed_user_with_email(db_session, PLAYER_EMAIL)
+    db_session.commit()
+    api = api_client(client, db_session, admin_id=admin_id)
+    for weak in ("curta", "senha123456"):
+        response = api.put(
+            f"/api/v1/admin/users/{target}/password",
+            headers=headers,
+            json={"password": weak},
+        )
+        assert response.status_code == 400, response.text
+        assert response.json() == {"detail": {"code": "weak_password"}}
+
+
+def test_admin_set_password_requires_platform_admin(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    admin_id, _ = admin_setup(db_session)
+    target, _ = seed_user_with_email(db_session, PLAYER_EMAIL)
+    api = api_client(client, db_session, admin_id=admin_id)
+    common_token = make_token(db_session, target)
+
+    denied = api.put(
+        f"/api/v1/admin/users/{target}/password",
+        headers=bearer(common_token),
+        json={"password": "NovaSenhaAdmin456"},
+    )
+    assert denied.status_code == 403
+    assert denied.json() == {"detail": {"code": "forbidden"}}
+
+
+def test_admin_set_password_missing_user_returns_404(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    admin_id, headers = admin_setup(db_session)
+    api = api_client(client, db_session, admin_id=admin_id)
+
+    missing = api.put(
+        f"/api/v1/admin/users/{uuid4()}/password",
+        headers=headers,
+        json={"password": "NovaSenhaAdmin456"},
+    )
+    assert missing.status_code == 404
+    assert missing.json() == {"detail": {"code": "user_not_found"}}
