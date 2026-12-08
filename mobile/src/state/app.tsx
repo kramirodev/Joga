@@ -42,6 +42,7 @@ import {
 } from '../accessibility';
 import type {
   Availability,
+  AvatarMetadata,
   Badge,
   BillingCatalog,
   Booking,
@@ -91,6 +92,7 @@ import {
   visualUpdatePayload,
 } from '../ui/identity';
 import { DEFAULT_CARD_THEME_ID, themeById, type CardThemeId, type ThemeId } from '../ui/themes';
+import { clearAvatarImageCache } from '../ui/avatarImage';
 import {
   applyNetworkFailure,
   cancelOutcome,
@@ -121,6 +123,7 @@ import {
   saveThemeId,
 } from './themePreference';
 import { decideCardThemeSync } from './cardThemeSync';
+import { avatarMergeMetadata, avatarVersionedMetadata } from './avatar';
 
 export type OnboardingState = {
   formats: string[];
@@ -161,6 +164,8 @@ type AppValue = {
   setOnboarding: (patch: Partial<OnboardingState>) => void;
   catalog: Sport[];
   profile: Profile | null;
+  /** Foto do próprio jogador; uma fonte só para perfil, card e listas. */
+  avatar: AvatarMetadata | null;
   wallet: Wallet | null;
   /** Saldo de chaves do snapshot da home; `null` = desconhecido. */
   lobbyKeysBalance: number | null;
@@ -214,12 +219,15 @@ type AppValue = {
   setSession: (tokens: Parameters<typeof saveSession>[0]) => Promise<void>;
   signOut: () => Promise<void>;
   setProfile: (profile: Profile | null) => void;
+  /** Aplica a foto de imediato (upload) e versiona a URL para o cache do aparelho. */
+  setAvatar: (next: AvatarMetadata | null) => void;
   setPass: (pass: PassSubscription | null) => void;
   setClan: (clan: Clan | null) => void;
   setMatches: (matches: MatchSummary[]) => void;
   setQueue: (entries: QueueEntry[], matched?: QueueEntry | null) => void;
   loadCatalog: (options?: RefreshOptions) => Promise<Sport[]>;
   loadProfile: (options?: RefreshOptions) => Promise<Profile | null>;
+  loadAvatar: (options?: RefreshOptions) => Promise<AvatarMetadata | null>;
   loadWallet: (options?: RefreshOptions) => Promise<Wallet | null>;
   loadSeason: (options?: RefreshOptions) => Promise<void>;
   loadMatches: (options?: RefreshOptions) => Promise<MatchSummary[]>;
@@ -283,6 +291,8 @@ export function AppProvider({ children }: PropsWithChildren) {
   const [hydratedToken, setHydratedToken] = useState<string | null>(null);
   const [session, setSessionState] = useState<Session | null>(null);
   const sessionRef = useRef<Session | null>(null);
+  /** Revisão da foto escolhida no app; leituras antigas do servidor são ignoradas. */
+  const avatarEditRef = useRef(0);
   const [themeId, setThemeId] = useState<ThemeId>(
     () => themeById(Appearance.getColorScheme() === 'dark' ? 'escuro' : 'claro').id,
   );
@@ -319,6 +329,7 @@ export function AppProvider({ children }: PropsWithChildren) {
   const [onboarding, setOnboardingState] = useState<OnboardingState>(initialOnboarding);
   const [catalog, setCatalog] = useState<Sport[]>([]);
   const [profile, setProfile] = useState<Profile | null>(null);
+  const [avatar, setAvatarState] = useState<AvatarMetadata | null>(null);
   const [wallet, setWallet] = useState<Wallet | null>(null);
   const [lobbyKeysBalance, setLobbyKeysBalance] = useState<number | null>(null);
   const [progress, setProgress] = useState<Progress | null>(null);
@@ -706,6 +717,11 @@ export function AppProvider({ children }: PropsWithChildren) {
     sessionRef.current = null;
     setSessionState(null);
     setProfile(null);
+    setAvatarState(null);
+    // Fotos do plano B ficam em memória por URL; no logout não podem sobreviver
+    // para a próxima conta.
+    clearAvatarImageCache();
+    avatarEditRef.current += 1;
     setWallet(null);
     setLobbyKeysBalance(null);
     setProgress(null);
@@ -957,6 +973,38 @@ export function AppProvider({ children }: PropsWithChildren) {
       return result.data;
     },
     [token, userId, syncCardThemeFromServer, markCacheFailure, cacheApply, noteCacheRead],
+  );
+
+  /**
+   * Foto do jogador é uma só no provider. `setAvatar` aceita o upload e a
+   * leitura do servidor, sempre versionando a URL. A revisão local impede que
+   * uma leitura iniciada antes do upload apague a foto recém-enviada.
+   */
+  const setAvatar = useCallback((next: AvatarMetadata | null) => {
+    avatarEditRef.current += 1;
+    setAvatarState(avatarVersionedMetadata(next));
+  }, []);
+  const loadAvatar = useCallback(
+    async (_options?: RefreshOptions) => {
+      if (!token || !userId) {
+        return null;
+      }
+      const revision = avatarEditRef.current;
+      try {
+        const next = await api.avatar.get(token);
+        if (sessionRef.current?.userId !== userId) {
+          return null;
+        }
+        if (avatarEditRef.current === revision) {
+          setAvatarState((current) => avatarMergeMetadata(current, avatarVersionedMetadata(next)));
+        }
+        return next;
+      } catch {
+        // Rede/401 não apaga a foto que já está na tela.
+        return null;
+      }
+    },
+    [token, userId],
   );
 
   const loadWallet = useCallback(
@@ -1895,6 +1943,7 @@ export function AppProvider({ children }: PropsWithChildren) {
         // Compatibilidade: backend antigo ou bootstrap sem bloco utilizável.
         await Promise.allSettled([
           loadProfile(options),
+          loadAvatar(options),
           loadWallet(options),
           loadMatches(options),
           loadQueue(options),
@@ -1912,6 +1961,7 @@ export function AppProvider({ children }: PropsWithChildren) {
       // O bootstrap já cobriu os sete blocos da home; só o que ele não traz
       // (partidas, moderação, e-mail, social, clã e catálogo) continua aqui.
       await Promise.allSettled([
+        loadAvatar(options),
         loadMatches(options),
         loadModerationActions(options),
         loadEmail(options),
@@ -1924,6 +1974,7 @@ export function AppProvider({ children }: PropsWithChildren) {
       token,
       loadBootstrapHome,
       loadProfile,
+      loadAvatar,
       loadWallet,
       loadMatches,
       loadQueue,
@@ -2392,6 +2443,7 @@ export function AppProvider({ children }: PropsWithChildren) {
       setOnboarding,
       catalog,
       profile,
+      avatar,
       wallet,
       lobbyKeysBalance,
       progress,
@@ -2438,12 +2490,14 @@ export function AppProvider({ children }: PropsWithChildren) {
       setSession,
       signOut,
       setProfile,
+      setAvatar,
       setPass,
       setClan,
       setMatches,
       setQueue,
       loadCatalog,
       loadProfile,
+      loadAvatar,
       loadWallet,
       loadSeason,
       loadMatches,
@@ -2493,6 +2547,7 @@ export function AppProvider({ children }: PropsWithChildren) {
       setOnboarding,
       catalog,
       profile,
+      avatar,
       wallet,
       lobbyKeysBalance,
       progress,
@@ -2538,9 +2593,11 @@ export function AppProvider({ children }: PropsWithChildren) {
       setAccessibility,
       setSession,
       signOut,
+      setAvatar,
       setQueue,
       loadCatalog,
       loadProfile,
+      loadAvatar,
       loadWallet,
       loadSeason,
       loadMatches,

@@ -1,4 +1,4 @@
-import type { AvatarUploadFile } from '../api/types';
+import type { AvatarMetadata, AvatarUploadFile, AvatarUploadResult } from '../api/types';
 
 /** URL absoluta do avatar autenticado; aceita relativo do contrato. */
 export function avatarUri(avatarUrl: string | null | undefined, origin = ''): string | null {
@@ -88,9 +88,9 @@ export function avatarErrorCopy(
     case 'invalid_avatar_image':
       return 'Não foi possível ler essa imagem. Escolha uma foto JPG, PNG ou WebP.';
     case 'avatar_rejected':
-      return 'A moderação não liberou esta foto. Escolha outra imagem para o perfil.';
+      return 'Essa foto não foi aceita. Escolha outra imagem.';
     case 'avatar_moderation_unavailable':
-      return 'A verificação de fotos está fora do ar. Tente de novo mais tarde.';
+      return 'Não foi possível verificar a foto agora. Tente de novo mais tarde.';
     case 'avatar_storage_unavailable':
       return 'Não foi possível salvar a foto agora. Tente de novo em instantes.';
     case 'rate_limited': {
@@ -219,6 +219,167 @@ export function avatarResizeTarget(
 /** O reencode sempre termina em JPEG no cache; esse é o arquivo do multipart. */
 export function avatarNormalizedUploadFile(uri: string): AvatarUploadFile {
   return { uri: uri.trim(), name: 'avatar.jpg', type: 'image/jpeg' };
+}
+
+/**
+ * Versão de cache derivada do `updated_at` do servidor. É estável entre
+ * remontagens (a URL com `?v=` não muda a cada render) e muda quando a foto
+ * muda, então o `Image` do aparelho sempre busca a imagem nova.
+ */
+export function avatarCacheVersion(
+  meta: Pick<AvatarMetadata, 'updated_at'> | null | undefined,
+): string | null {
+  const raw = meta?.updated_at?.trim();
+  if (!raw) {
+    return null;
+  }
+  const ms = Date.parse(raw);
+  if (Number.isFinite(ms)) {
+    return String(ms);
+  }
+  const clean = raw.replace(/[^0-9A-Za-z]/g, '').slice(0, 32);
+  return clean || null;
+}
+
+/**
+ * Aplica `?v=` na rota de conteúdo sem duplicar o parâmetro e sem perder a
+ * query existente. Idempotente: a mesma versão devolve a mesma URL.
+ */
+export function avatarVersionedUrl(
+  url: string | null | undefined,
+  version: string | number | null | undefined,
+): string | null {
+  const value = url?.trim();
+  if (!value) {
+    return null;
+  }
+  const v = version == null ? '' : String(version).trim();
+  if (!v) {
+    return value;
+  }
+  const hashAt = value.indexOf('#');
+  const head = hashAt === -1 ? value : value.slice(0, hashAt);
+  const hash = hashAt === -1 ? '' : value.slice(hashAt);
+  const queryAt = head.indexOf('?');
+  const base = queryAt === -1 ? head : head.slice(0, queryAt);
+  const params = new URLSearchParams(queryAt === -1 ? '' : head.slice(queryAt + 1));
+  params.set('v', v);
+  return `${base}?${params.toString()}${hash}`;
+}
+
+/**
+ * Metadados com a URL versionada. Sem `updated_at` a URL fica como veio; a
+ * foto nunca é apagada por falta de versão.
+ */
+export function avatarVersionedMetadata(
+  meta: AvatarMetadata | null,
+  version?: string | null,
+): AvatarMetadata | null {
+  if (!meta) {
+    return null;
+  }
+  return {
+    ...meta,
+    avatar_url: avatarVersionedUrl(meta.avatar_url, version ?? avatarCacheVersion(meta)),
+  };
+}
+
+/** Metadados do upload: a URL já sai com `?v=` para o `Image` não servir a antiga. */
+export function avatarUploadMetadata(
+  uploaded: AvatarUploadResult,
+  now: number = Date.now(),
+): AvatarMetadata {
+  const updatedAt = new Date(now).toISOString();
+  return {
+    source: uploaded.source,
+    avatar_url: avatarVersionedUrl(uploaded.avatar_url, now),
+    width: uploaded.width,
+    height: uploaded.height,
+    size_bytes: uploaded.size_bytes,
+    updated_at: updatedAt,
+  };
+}
+
+/** `updated_at` em ms; `null` quando o servidor não informou uma data válida. */
+export function avatarUpdatedAtMs(
+  meta: Pick<AvatarMetadata, 'updated_at'> | null | undefined,
+): number | null {
+  const raw = meta?.updated_at?.trim();
+  if (!raw) {
+    return null;
+  }
+  const ms = Date.parse(raw);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+/**
+ * Mescla a leitura do servidor com o que já está na memória. Uma resposta
+ * antiga (ou uma leitura sem data que veio antes do upload) não pode apagar a
+ * foto recém-enviada; uma leitura mais nova continua valendo.
+ */
+export function avatarMergeMetadata(
+  current: AvatarMetadata | null,
+  incoming: AvatarMetadata | null,
+): AvatarMetadata | null {
+  const next = avatarVersionedMetadata(incoming);
+  if (!next) {
+    return current;
+  }
+  const currentMs = avatarUpdatedAtMs(current);
+  const nextMs = avatarUpdatedAtMs(next);
+  if (currentMs != null && nextMs != null && nextMs < currentMs) {
+    return current;
+  }
+  // 200 sem foto e sem data é o estado inicial/ambíguo, não prova de remoção.
+  if (!next.avatar_url && nextMs == null && current?.avatar_url) {
+    return current;
+  }
+  return next;
+}
+
+/**
+ * URL do avatar de uma linha de lista (chat, ranking, time). Quando a linha é
+ * do próprio jogador, usa a foto global já versionada em vez da cópia que veio
+ * no payload com a rota estável e sem `?v=`.
+ */
+export function avatarUrlForUser(input: {
+  userId?: string | null;
+  avatarUrl?: string | null;
+  selfUserId?: string | null;
+  selfAvatarUrl?: string | null;
+}): string | null {
+  const own =
+    input.userId != null &&
+    input.selfUserId != null &&
+    input.userId !== '' &&
+    input.userId === input.selfUserId;
+  if (own) {
+    return input.selfAvatarUrl ?? input.avatarUrl ?? null;
+  }
+  return input.avatarUrl ?? null;
+}
+
+/** Cria a parte multipart a partir do `file://`; em produção é a `File` do expo-file-system. */
+export type AvatarFileFactory = (uri: string) => Blob;
+
+/**
+ * Monta o multipart do avatar com uma parte `Blob`/`File`.
+ *
+ * O `fetch` global do Expo SDK 58 é o `expo/fetch`, que converte cada parte
+ * lendo `name`/`type` e chamando `bytes()` — só aceita `Blob` ou `File`
+ * (`node_modules/expo/src/winter/fetch/convertFormData.ts:71-77`). O objeto
+ * `{uri, name, type}` do `FormData` do React Native cai no `else` da linha 77
+ * (`Unsupported FormDataPart implementation`) antes de sair para a rede, e a
+ * tela mostra "sem conexão". `makeFile` é injetável para o teste em Node não
+ * depender do módulo nativo.
+ */
+export function avatarFormData(file: AvatarUploadFile, makeFile: AvatarFileFactory): FormData {
+  const form = new FormData();
+  // Nome e MIME da parte vêm do próprio arquivo (`File.name`/`File.type`),
+  // que sempre casam com a extensão gravada no cache; o terceiro argumento é
+  // o nome que o fetcher usa quando a parte não traz um (Blob puro).
+  form.append('file', makeFile(file.uri), file.name);
+  return form;
 }
 
 const MIME_BY_EXTENSION: Record<string, string> = {
