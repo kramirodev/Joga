@@ -16,6 +16,7 @@ from app.infrastructure.database.dependency import get_session
 from app.modules.identity.clock import utcnow
 from app.modules.identity.sessions import AuthenticatedSession
 from app.modules.passes.service import has_active_pass
+from app.modules.season.insignias import list_player_insignias
 from app.modules.season.models import Badge, Season, SeasonItem, SeasonTrackLevel
 from app.modules.season.service import (
     MAX_LEVEL,
@@ -96,6 +97,22 @@ class BadgeListResponse(BaseModel):
 class EquipRequest(BaseModel):
     badge_id: UUID
     slot: int
+
+
+class InsigniaView(BaseModel):
+    code: str
+    name: str
+    description: str
+    criteria: str
+    art_ref: str
+    earned: bool
+    season_code: str | None
+    equipped_slot: int | None
+    awarded_at: datetime | None
+
+
+class InsigniaListResponse(BaseModel):
+    insignias: list[InsigniaView]
 
 
 def _season_view(season: Season) -> SeasonView:
@@ -234,6 +251,35 @@ def claim_track_level(
         track=row.track if row else "free",
         claimed=True,
         available=False,
+    )
+
+
+@router.get("/insignias", response_model=InsigniaListResponse)
+def read_insignias(
+    current: Annotated[AuthenticatedSession, Depends(get_current_session)],
+    session: Annotated[Session, Depends(get_session)],
+) -> InsigniaListResponse:
+    """Coleção canônica completa, conquistada ou bloqueada, na ordem do produto.
+
+    A arte vem do catálogo do servidor; o cliente não inventa nome, descrição
+    nem critério. Nenhuma contagem de honras é exposta.
+    """
+
+    return InsigniaListResponse(
+        insignias=[
+            InsigniaView(
+                code=row.insignia.code,
+                name=row.insignia.name,
+                description=row.insignia.description,
+                criteria=row.insignia.criteria,
+                art_ref=row.insignia.art_ref,
+                earned=row.earned,
+                season_code=row.season_code,
+                equipped_slot=row.equipped_slot,
+                awarded_at=row.awarded_at,
+            )
+            for row in list_player_insignias(session, current.user_id)
+        ]
     )
 
 
