@@ -39,6 +39,7 @@ function areaCopy(pathname: string): {
     else if (pathname.startsWith("/admin/observability")) trail.push("Monitoramento");
     else if (pathname.startsWith("/admin/finance")) trail.push("Financeiro da plataforma");
     else if (pathname.startsWith("/admin/insights")) trail.push("Inteligência");
+    else if (pathname.startsWith("/admin/events")) trail.push("Eventos");
     else if (pathname.startsWith("/admin/venues/")) {
       trail.push("Quadras", "Detalhe da quadra");
     } else if (pathname.startsWith("/admin/venues")) trail.push("Quadras");
@@ -333,6 +334,15 @@ export function AppHeader() {
                     >
                       <Icon name="insights" />
                       <span>Inteligência</span>
+                    </NavLink>
+                    <NavLink
+                      to="/admin/events"
+                      className={({ isActive }) =>
+                        isActive ? "app-nav__link is-active" : "app-nav__link"
+                      }
+                    >
+                      <Icon name="history" />
+                      <span>Eventos</span>
                     </NavLink>
                     <NavLink
                       to="/admin/observability"

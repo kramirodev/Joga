@@ -111,7 +111,7 @@ class OrganizationMembership(Base):
             name="uq_organization_memberships_organization_user",
         ),
         CheckConstraint(
-            "role IN ('OWNER', 'ADMIN', 'OPERATOR')",
+            "role IN ('OWNER', 'ADMIN', 'OPERATOR', 'FINANCE')",
             name="role_valid",
         ),
         Index("ix_organization_memberships_user_id", "user_id"),

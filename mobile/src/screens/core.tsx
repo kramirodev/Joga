@@ -42,6 +42,7 @@ import {
   rememberLobbyForUser,
   type LobbyCreateFailure,
 } from '../state/lobbies';
+import { activeLobbyIdForInvite, lobbyInviteErrorCopy } from '../state/lobbyInvites';
 import { BETA_COURT_MODAL_ID } from '../state/betaCourt';
 import { useActiveInterval } from '../state/useActiveInterval';
 import { IdentityBadge } from '../ui/IdentityBadge';
@@ -1217,37 +1218,64 @@ function LobbyChat() {
 function LobbyInvite() {
   const nav = useNav();
   const { palette, dark } = useTheme();
-  const { friends, session, loadSocial } = useApp();
+  const { blocks, friends, session, loadSocial } = useApp();
   const lobbyId = typeof nav.params.lobbyId === 'string' ? nav.params.lobbyId : null;
   const [selected, setSelected] = useState<string[]>([]);
   const [query, setQuery] = useState('');
   useEffect(() => {
     loadSocial().catch(() => undefined);
   }, [loadSocial]);
-  const list = friends
+  const blockedIds = useMemo(() => new Set(blocks.map((person) => person.user_id)), [blocks]);
+  const eligibleFriends = friends.filter(
+    (friend) => friend.user_id !== session?.userId && !blockedIds.has(friend.user_id),
+  );
+  const eligibleIds = new Set(eligibleFriends.map((friend) => friend.user_id));
+  const list = eligibleFriends
     .filter((friend) =>
       (friend.display_name ?? 'Jogador').toLowerCase().includes(query.trim().toLowerCase()),
     )
     .map((friend) => ({
       id: friend.user_id,
       name: friend.display_name ?? 'Jogador',
-      tag: '',
+      tag: friend.tag ? `#${friend.tag.replace(/#/g, '')}` : '',
     }));
   const send = async () => {
     if (!lobbyId || !session) {
-      nav.toast('Escolha um lobby para enviar convites.');
+      return;
+    }
+    // A lista já nasce só com amigos aceitos e sem bloqueio; o filtro de novo
+    // evita enviar um id que ficou selecionado quando os dados mudaram.
+    const targets = selected.filter((id) => id !== session.userId && eligibleIds.has(id));
+    if (!targets.length) {
+      nav.toast('Escolha pelo menos um amigo para convidar.');
       return;
     }
     try {
       await Promise.all(
-        selected.map((userId) => api.social.inviteToLobby(session.accessToken, lobbyId, userId)),
+        targets.map((userId) => api.social.inviteToLobby(session.accessToken, lobbyId, userId)),
       );
       nav.toast('Convites enviados.');
       nav.back();
     } catch (error) {
-      toastError(nav, error);
+      nav.toast(lobbyInviteErrorCopy(error instanceof ApiError ? error.code : ''));
     }
   };
+  if (!lobbyId) {
+    return (
+      <Page brandHeader title="Convidar para a partida">
+        <StateScreen
+          icon="users"
+          title="Abra um lobby primeiro"
+          text="Os convites saem da tela de um lobby em que você participa."
+          actions={
+            <Btn tone="primary" back>
+              Voltar
+            </Btn>
+          }
+        />
+      </Page>
+    );
+  }
   return (
     <Page brandHeader title="Convidar para a partida">
       <Txt variant="lead">Convide amigos para este lobby. Só quem participa pode entrar.</Txt>
@@ -1345,7 +1373,7 @@ function LobbyInviteReceived() {
         nav.back();
       }
     } catch (error) {
-      toastError(nav, error);
+      nav.toast(lobbyInviteErrorCopy(error instanceof ApiError ? error.code : ''));
     } finally {
       setBusy(false);
     }
@@ -2793,6 +2821,7 @@ function ProfileOther() {
     : profileClanName(player?.clan?.name, status === 'ready');
   const publicStatus = publicProfileStatus(isSelf, relation);
   const showAddFriend = canRequestFriendship(isSelf, relation);
+  const inviteLobbyId = activeLobbyIdForInvite(matches, userId);
   const publicCard = publicCardFields(player);
   const selfRating = primaryFormatId ? ratings[primaryFormatId] : undefined;
   const selfQualifier =
@@ -2949,11 +2978,20 @@ function ProfileOther() {
 
       {!isSelf ? (
         <>
-          <BtnRow>
-            <Btn tone="primary" go="lobby-invite">
-              Convidar
-            </Btn>
-          </BtnRow>
+          {relation === 'friend' && inviteLobbyId ? (
+            <BtnRow>
+              <Btn
+                tone="primary"
+                onPress={() => nav.go('lobby-invite', { lobbyId: inviteLobbyId })}
+              >
+                Convidar
+              </Btn>
+            </BtnRow>
+          ) : relation === 'friend' ? (
+            <Notice tone="blue" icon="info">
+              Entre em um lobby para convidar amigos.
+            </Notice>
+          ) : null}
           <BtnRow>
             <Btn tone="ghost" modal="block">
               Bloquear

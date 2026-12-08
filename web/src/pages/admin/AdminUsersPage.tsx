@@ -30,6 +30,7 @@ import {
 import { adminErrorMessage, isForbidden } from "../../lib/admin";
 import type { AdminUserSummary } from "../../types";
 import { AdminForbiddenState } from "./AdminShared";
+import { AdminUserPasswordDialog } from "./AdminUserPasswordDialog";
 
 const PAGE_SIZE = 20;
 
@@ -41,7 +42,7 @@ const STATUS_OPTIONS = [
   { value: "deleted", label: "Excluídos" },
 ];
 
-type ActionKind = "email" | "password" | "suspend" | "reactivate";
+type ActionKind = "email" | "suspend" | "reactivate";
 
 interface ActionTarget {
   kind: ActionKind;
@@ -65,13 +66,6 @@ const ACTION_COPY: Record<
     description:
       "O novo e-mail passa a ser a credencial de acesso. A alteração exige motivo e fica na auditoria.",
     confirm: "Salvar novo e-mail",
-    tone: "default",
-  },
-  password: {
-    title: "Redefinir senha",
-    description:
-      "Um código de redefinição é enviado para o e-mail da conta e todas as sessões são revogadas. Nenhuma senha é exibida ou armazenada no painel.",
-    confirm: "Enviar código de redefinição",
     tone: "default",
   },
   suspend: {
@@ -140,6 +134,8 @@ export function AdminUsersPage() {
   const [actionUntil, setActionUntil] = useState("");
   const [actionErrors, setActionErrors] = useState<Record<string, string>>({});
   const [actionError, setActionError] = useState<unknown>(null);
+  const [passwordTarget, setPasswordTarget] = useState<AdminUserSummary | null>(null);
+  const [passwordDialogNonce, setPasswordDialogNonce] = useState(0);
   const [revokeTarget, setRevokeTarget] = useState<AdminUserSummary | null>(null);
   const [revokeReason, setRevokeReason] = useState("");
   const [revokeError, setRevokeError] = useState<string | null>(null);
@@ -226,6 +222,16 @@ export function AdminUsersPage() {
   }
 
   /**
+   * Cada abertura do diálogo de senha monta o formulário do zero. Assim a
+   * senha digitada não sobrevive ao fechamento nem a uma nova consulta.
+   */
+  function openPasswordDialog(user: AdminUserSummary) {
+    passwordMutation.reset();
+    setPasswordDialogNonce((current) => current + 1);
+    setPasswordTarget(user);
+  }
+
+  /**
    * O diálogo devolve o foco ao botão que o abriu. Se a ação tirar esse botão
    * da tela, o foco cairia no body: devolvemos para o detalhe, que continua
    * visível. Quando o botão permanece (vira "Reativar"), nada muda.
@@ -281,8 +287,6 @@ export function AdminUsersPage() {
             email: input.email ?? "",
             reason: input.reason,
           });
-        case "password":
-          return api.resetAdminUserPassword(input.user.id, { reason: input.reason });
         case "suspend":
           return api.suspendAdminUser(input.user.id, {
             reason: input.reason,
@@ -301,22 +305,33 @@ export function AdminUsersPage() {
       setActionError(null);
       const titles: Record<ActionKind, string> = {
         email: "E-mail atualizado",
-        password: "Código enviado para o e-mail da conta",
         suspend: "Usuário suspenso",
         reactivate: "Usuário reativado",
       };
       toast.push({
         title: titles[input.kind],
-        description:
-          input.kind === "password"
-            ? "As sessões foram revogadas e o código de redefinição foi enviado para o e-mail da conta."
-            : "A ação foi registrada na auditoria.",
+        description: "A ação foi registrada na auditoria.",
       });
       await invalidateUsers(input.user.id);
       actionMutation.reset();
       restoreDetailFocus();
     },
     onError: (caught) => setActionError(caught),
+  });
+
+  const passwordMutation = useMutation({
+    mutationFn: (input: { user: AdminUserSummary; password: string }) =>
+      api.setAdminUserPassword(input.user.id, { password: input.password }),
+    onSuccess: async (_result, input) => {
+      setPasswordTarget(null);
+      toast.push({
+        title: "Senha definida",
+        description: "As sessões do usuário foram encerradas. Avise a pessoa para trocá-la no app.",
+      });
+      await invalidateUsers(input.user.id);
+      passwordMutation.reset();
+      restoreDetailFocus();
+    },
   });
 
   const revokeMutation = useMutation({
@@ -432,7 +447,7 @@ export function AdminUsersPage() {
       <PageHeader
         eyebrow="JOGA y ADMINISTRAÇÃO"
         title="Usuários"
-        description="Busca paginada, detalhe auditável e ações administrativas com motivo. Nenhuma senha é exibida ou armazenada no navegador."
+        description="Busca paginada, detalhe auditável e ações administrativas com motivo. A senha digitada pela administração fica apenas em memória durante o envio e nunca é exibida depois."
       />
 
       <section className="card admin-users">
@@ -657,9 +672,9 @@ export function AdminUsersPage() {
               <button
                 type="button"
                 className="button button--small"
-                onClick={() => openAction("password", detail)}
+                onClick={() => openPasswordDialog(detail)}
               >
-                Redefinir senha
+                Definir nova senha
               </button>
               {detail.status === "suspended" ? (
                 <button
@@ -691,7 +706,8 @@ export function AdminUsersPage() {
                 Revogar sessões
               </button>
               <p className="admin-actions__note">
-                Toda ação de escrita exige motivo e fica registrada na auditoria da conta.
+                Ações administrativas ficam registradas na auditoria da conta. Alterar e-mail,
+                suspender e revogar sessões também exigem motivo.
               </p>
             </div>
 
@@ -942,6 +958,23 @@ export function AdminUsersPage() {
           />
         ) : null}
       </ReasonDialog>
+
+      <AdminUserPasswordDialog
+        key={`${passwordTarget?.id ?? "closed"}-${passwordDialogNonce}`}
+        open={Boolean(passwordTarget)}
+        user={passwordTarget}
+        busy={passwordMutation.isPending}
+        error={passwordMutation.error}
+        onClose={() => {
+          if (passwordMutation.isPending) return;
+          setPasswordTarget(null);
+          passwordMutation.reset();
+        }}
+        onSubmit={(password) => {
+          if (!passwordTarget) return;
+          passwordMutation.mutate({ user: passwordTarget, password });
+        }}
+      />
 
       <ConfirmDialog
         open={Boolean(revokeTarget)}
