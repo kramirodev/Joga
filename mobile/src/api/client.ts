@@ -39,7 +39,11 @@ import type {
   ModerationReport,
   LobbyKeys,
   ClosedLobbyCreatePayload,
-  ClosedLobbySummary,
+  ClosedLobbyDetail,
+  ClosedLobbyJoinRequest,
+  ClosedLobbyList,
+  ClosedLobbyListQuery,
+  ClosedLobbySuggestion,
   HonorResult,
   MyClanRequest,
   MyRating,
@@ -705,6 +709,18 @@ export const api = {
         token,
       });
     },
+    lobbySuggestions(
+      token: string,
+      query: {
+        format_id?: string;
+        mode?: 'casual' | 'ranked';
+        starts_after?: string;
+        starts_before?: string;
+        limit?: number;
+      } = {},
+    ) {
+      return call<ClosedLobbySuggestion[]>(`/matchmaking/lobby-suggestions${qs(query)}`, { token });
+    },
   },
 
   matches: {
@@ -788,12 +804,70 @@ export const api = {
   },
 
   closedLobbies: {
+    list(token: string, query: ClosedLobbyListQuery = {}) {
+      return call<ClosedLobbyList>(`/closed-lobbies${qs(query)}`, { token });
+    },
+    get(token: string, lobbyId: string) {
+      return call<ClosedLobbyDetail>(`/closed-lobbies/${encodeURIComponent(lobbyId)}`, { token });
+    },
     create(token: string, payload: ClosedLobbyCreatePayload) {
-      return call<ClosedLobbySummary>('/closed-lobbies', {
+      return call<ClosedLobbyDetail>('/closed-lobbies', {
         method: 'POST',
         body: payload,
         token,
       });
+    },
+    join(token: string, lobbyId: string) {
+      return call<ClosedLobbyDetail>(`/closed-lobbies/${encodeURIComponent(lobbyId)}/join`, {
+        method: 'POST',
+        token,
+      });
+    },
+    leave(token: string, lobbyId: string) {
+      return call<ClosedLobbyDetail>(`/closed-lobbies/${encodeURIComponent(lobbyId)}/leave`, {
+        method: 'POST',
+        token,
+      });
+    },
+    cancel(token: string, lobbyId: string) {
+      return call<ClosedLobbyDetail>(`/closed-lobbies/${encodeURIComponent(lobbyId)}/cancel`, {
+        method: 'POST',
+        token,
+      });
+    },
+    joinRequests(
+      token: string,
+      lobbyId: string,
+      status?: 'PENDING' | 'APPROVED' | 'DECLINED' | 'CANCELLED',
+    ) {
+      return call<ClosedLobbyJoinRequest[]>(
+        `/closed-lobbies/${encodeURIComponent(lobbyId)}/join-requests${qs({ status })}`,
+        { token },
+      );
+    },
+    requestJoin(token: string, lobbyId: string) {
+      return call<ClosedLobbyJoinRequest>(
+        `/closed-lobbies/${encodeURIComponent(lobbyId)}/join-requests`,
+        { method: 'POST', token },
+      );
+    },
+    cancelJoinRequest(token: string, lobbyId: string, requestId: string) {
+      return call<void>(
+        `/closed-lobbies/${encodeURIComponent(lobbyId)}/join-requests/${encodeURIComponent(requestId)}`,
+        { method: 'DELETE', token },
+      );
+    },
+    approveJoinRequest(token: string, lobbyId: string, requestId: string) {
+      return call<ClosedLobbyDetail>(
+        `/closed-lobbies/${encodeURIComponent(lobbyId)}/join-requests/${encodeURIComponent(requestId)}/approve`,
+        { method: 'POST', token },
+      );
+    },
+    declineJoinRequest(token: string, lobbyId: string, requestId: string) {
+      return call<ClosedLobbyJoinRequest>(
+        `/closed-lobbies/${encodeURIComponent(lobbyId)}/join-requests/${encodeURIComponent(requestId)}/decline`,
+        { method: 'POST', token },
+      );
     },
   },
 

@@ -1215,10 +1215,95 @@ export type ClosedLobbyCreatePayload = {
   queue_join_mode: 'CLOSED' | 'AUTO' | 'APPROVAL';
 };
 
+export type ClosedLobbyPerson = {
+  user_id: string;
+  display_name: string | null;
+  tag: string;
+  avatar_url: string | null;
+};
+
+export type ClosedLobbySport = {
+  id: string;
+  slug: string;
+  name: string;
+};
+
+export type ClosedLobbyFormat = {
+  id: string;
+  slug: string;
+  name: string;
+  team_size: number;
+  total_participants: number;
+};
+
+export type ClosedLobbyStatus =
+  'OPEN' | 'FULL' | 'COURT_PENDING' | 'CONFIRMED' | 'CANCELLED' | string;
+
+export type ClosedLobbyQueueJoinMode = 'CLOSED' | 'AUTO' | 'APPROVAL' | string;
+
 export type ClosedLobbySummary = {
   id: string;
-  queue_join_mode?: string;
-  starts_at?: string;
+  type: 'closed';
+  court_type: 'PUBLIC' | 'PRIVATE' | string;
+  payment_split: 'OWNER_100' | 'OWNER_50' | 'ALL' | string;
+  status: ClosedLobbyStatus;
+  queue_join_mode: ClosedLobbyQueueJoinMode;
+  level: string;
+  scheduled_start_at: string;
+  scheduled_end_at: string;
+  duration_minutes: number;
+  min_players: number;
+  max_players: number;
+  participant_count: number;
+  spots_left: number;
+  tickets_required_min: number | null;
+  sport: ClosedLobbySport;
+  format: ClosedLobbyFormat;
+  owner: ClosedLobbyPerson;
+};
+
+export type ClosedLobbyDetail = ClosedLobbySummary & {
+  participants: ClosedLobbyPerson[];
+  viewer: { is_owner: boolean; is_member: boolean };
+  tickets_balance: number;
+};
+
+export type ClosedLobbyList = {
+  items: ClosedLobbySummary[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
+export type ClosedLobbyListQuery = {
+  sport_id?: string;
+  format_id?: string;
+  court_type?: 'PUBLIC' | 'PRIVATE';
+  level?: 'beginner' | 'intermediate' | 'advanced';
+  queue_join_mode?: 'CLOSED' | 'AUTO' | 'APPROVAL';
+  starts_after?: string;
+  starts_before?: string;
+  limit?: number;
+  offset?: number;
+};
+
+/** Resposta de `/matchmaking/lobby-suggestions`: resumo + estado do jogador. */
+export type ClosedLobbySuggestion = ClosedLobbySummary & {
+  is_member: boolean;
+  has_pending_request: boolean;
+  can_auto_join: boolean;
+  can_request_join: boolean;
+};
+
+export type ClosedLobbyJoinRequest = {
+  id: string;
+  lobby_id: string;
+  user_id: string;
+  status: 'PENDING' | 'APPROVED' | 'DECLINED' | 'CANCELLED' | string;
+  created_at: string;
+  decided_at: string | null;
+  decided_by: string | null;
+  person: ClosedLobbyPerson;
 };
 
 export type Substitute = {
