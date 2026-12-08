@@ -1,5 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState, type FormEvent } from "react";
+import { useSearchParams } from "react-router-dom";
 
 import { EmptyState, ErrorNotice, InfoNotice, SkeletonList } from "../../components/Feedback";
 import { SelectField, TextareaField, TextField } from "../../components/ui/Field";
@@ -84,14 +85,31 @@ function monthBounds(): { from: string; to: string } {
   };
 }
 
+function parsePage(value: string | null): number {
+  const page = Number(value);
+  return Number.isInteger(page) && page > 0 ? page : 1;
+}
+
+function statusFromParam(
+  value: string | null,
+  options: Array<{ value: string | null }>,
+): string | null {
+  if (!value) return null;
+  return options.some((option) => option.value === value) ? value : null;
+}
+
 export function FinancialPanel({ organization }: { organization: Organization }) {
   const queryClient = useQueryClient();
   const toast = useToast();
-  const [receivableStatus, setReceivableStatus] = useState<string | null>(null);
-  const [receivableOffset, setReceivableOffset] = useState(0);
-  const [statementOffset, setStatementOffset] = useState(0);
-  const [disputeStatus, setDisputeStatus] = useState<string | null>(null);
-  const [disputeOffset, setDisputeOffset] = useState(0);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const receivableStatus = statusFromParam(searchParams.get("receivableStatus"), RECEIVABLE_STATUS);
+  const receivablePage = parsePage(searchParams.get("receivablePage"));
+  const receivableOffset = (receivablePage - 1) * PAGE_SIZE;
+  const statementPage = parsePage(searchParams.get("statementPage"));
+  const statementOffset = (statementPage - 1) * PAGE_SIZE;
+  const disputeStatus = statusFromParam(searchParams.get("disputeStatus"), DISPUTE_STATUS);
+  const disputePage = parsePage(searchParams.get("disputePage"));
+  const disputeOffset = (disputePage - 1) * PAGE_SIZE;
   const [detailBookingId, setDetailBookingId] = useState<string | null>(null);
 
   const [cnpjInput, setCnpjInput] = useState("");
@@ -109,6 +127,10 @@ export function FinancialPanel({ organization }: { organization: Organization })
 
   const canManage = organization.role === "OWNER" || organization.role === "ADMIN";
   const { from: monthFrom, to: monthTo } = useMemo(() => monthBounds(), []);
+  const monthLabel = useMemo(
+    () => new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric" }).format(new Date()),
+    [],
+  );
 
   const summaryQuery = useQuery({
     queryKey: queryKeys.financialSummary(organization.id),
@@ -182,6 +204,15 @@ export function FinancialPanel({ organization }: { organization: Organization })
       queryClient.invalidateQueries({ queryKey: queryKeys.audit(organization.id) }),
     ]);
   };
+
+  function updateFilters(updates: Record<string, string | null>) {
+    const params = new URLSearchParams(searchParams);
+    for (const [key, value] of Object.entries(updates)) {
+      if (value) params.set(key, value);
+      else params.delete(key);
+    }
+    setSearchParams(params);
+  }
 
   const payoutMutation = useMutation({
     mutationFn: (payload: { legal_document: string; pix_key_type: string; pix_key: string }) =>
@@ -289,16 +320,6 @@ export function FinancialPanel({ organization }: { organization: Organization })
           title="Financeiro"
           description="Repasses ao fornecedor, destino do PIX e extrato das reservas."
         />
-        <InfoNotice>
-          <p>
-            O valor do espaço é seu. A taxa de intermediação é cobrada pelo JOGA do jogador e não é
-            descontada do seu repasse. Não há transferência real nesta fase beta.
-          </p>
-          <p>
-            O repasse fica elegível em <strong>início da reserva + 2 h</strong>. Uma contestação
-            aberta suspende o repasse. A decisão é auditada pela equipe JOGA.
-          </p>
-        </InfoNotice>
 
         {error ? (
           <ErrorNotice
@@ -311,6 +332,51 @@ export function FinancialPanel({ organization }: { organization: Organization })
               void disputesQuery.refetch();
             }}
           />
+        ) : null}
+
+        {loading && !summary ? (
+          <SkeletonList rows={2} label="Carregando resumo financeiro..." />
+        ) : summary ? (
+          <>
+            <h3>Resumo financeiro</h3>
+            <div className="financial-summary">
+              <div>
+                <span>Sua receita no mês</span>
+                <strong>
+                  {commissionMonthQuery.error
+                    ? "—"
+                    : commissionMonthQuery.isPending
+                      ? "…"
+                      : formatMoney(commissionMonthQuery.data?.totals.venue_price_cents ?? 0)}
+                </strong>
+                <small>Valor do espaço confirmado em {monthLabel}</small>
+              </div>
+              <div>
+                <span>A receber</span>
+                <strong>{formatMoney(summary.pending_release_cents)}</strong>
+              </div>
+              <div>
+                <span>Repassado</span>
+                <strong>{formatMoney(summary.released_cents)}</strong>
+              </div>
+              <div>
+                <span>Reembolsado</span>
+                <strong>{formatMoney(summary.refunded_cents)}</strong>
+              </div>
+              <div>
+                <span>Em contestação</span>
+                <strong>{formatMoney(summary.disputed_cents)}</strong>
+              </div>
+              <div>
+                <span>Repasse com falha</span>
+                <strong>{formatMoney(summary.failed_cents)}</strong>
+              </div>
+            </div>
+            <p className="hint">
+              O total pago pelo jogador inclui a taxa de intermediação do JOGA e não é receita da
+              quadra. O repasse da quadra é sempre o valor do espaço.
+            </p>
+          </>
         ) : null}
 
         <h3>Destino do repasse</h3>
@@ -330,6 +396,17 @@ export function FinancialPanel({ organization }: { organization: Organization })
                 }`
               : "Nenhuma chave Pix cadastrada"}
           </small>
+          {!organization.payout_ready && canManage ? (
+            <button
+              type="button"
+              className="button button--small button--ghost"
+              onClick={() =>
+                document.getElementById("payout-settings")?.scrollIntoView({ block: "start" })
+              }
+            >
+              Configurar agora
+            </button>
+          ) : null}
         </div>
         <p className="muted">
           A reserva paga só é aberta com CNPJ e chave Pix de titularidade do estabelecimento ativos.
@@ -337,9 +414,22 @@ export function FinancialPanel({ organization }: { organization: Organization })
           destino.
         </p>
 
+        <InfoNotice>
+          <p>
+            O valor do espaço é seu. A taxa de intermediação é cobrada pelo JOGA do jogador e não é
+            descontada do seu repasse. Não há transferência real nesta fase beta.
+          </p>
+          <p>
+            O repasse fica elegível em <strong>início da reserva + 2 h</strong>. Uma contestação
+            aberta suspende o repasse. A decisão é auditada pela equipe JOGA.
+          </p>
+        </InfoNotice>
+      </div>
+
+      <div className="card" id="payout-settings">
+        <h3>Configurar destino de repasse</h3>
         {canManage ? (
           <form className="form form--inline" onSubmit={savePayout} noValidate>
-            <h3>Configurar repasse</h3>
             <div className="form-row">
               <TextField
                 id="payout-document"
@@ -447,56 +537,6 @@ export function FinancialPanel({ organization }: { organization: Organization })
 
       <div className="card">
         <SectionHeading
-          title="Resumo financeiro"
-          description="Valores calculados pelo servidor a partir do ledger em reais."
-        />
-        {loading && !summary ? (
-          <SkeletonList rows={1} label="Carregando resumo financeiro..." />
-        ) : summary ? (
-          <>
-            <div className="financial-summary">
-              <div>
-                <span>Sua receita no mês</span>
-                <strong>
-                  {commissionMonthQuery.error
-                    ? "—"
-                    : commissionMonthQuery.isPending
-                      ? "…"
-                      : formatMoney(commissionMonthQuery.data?.totals.venue_price_cents ?? 0)}
-                </strong>
-                <small>Valor do espaço confirmado no mês</small>
-              </div>
-              <div>
-                <span>A receber</span>
-                <strong>{formatMoney(summary.pending_release_cents)}</strong>
-              </div>
-              <div>
-                <span>Repassado</span>
-                <strong>{formatMoney(summary.released_cents)}</strong>
-              </div>
-              <div>
-                <span>Reembolsado</span>
-                <strong>{formatMoney(summary.refunded_cents)}</strong>
-              </div>
-              <div>
-                <span>Em contestação</span>
-                <strong>{formatMoney(summary.disputed_cents)}</strong>
-              </div>
-              <div>
-                <span>Repasse com falha</span>
-                <strong>{formatMoney(summary.failed_cents)}</strong>
-              </div>
-            </div>
-            <p className="hint">
-              O total pago pelo jogador inclui a taxa de intermediação do JOGA e não é receita da
-              quadra. O repasse da quadra é sempre o valor do espaço.
-            </p>
-          </>
-        ) : null}
-      </div>
-
-      <div className="card">
-        <SectionHeading
           title="Repasses ao fornecedor"
           description="O valor exibido é devido ao estabelecimento. A liquidação é simulada no ledger; não há transferência real."
         />
@@ -509,10 +549,9 @@ export function FinancialPanel({ organization }: { organization: Organization })
                 receivableStatus === option.value ? "segmented__item is-active" : "segmented__item"
               }
               aria-pressed={receivableStatus === option.value}
-              onClick={() => {
-                setReceivableStatus(option.value);
-                setReceivableOffset(0);
-              }}
+              onClick={() =>
+                updateFilters({ receivableStatus: option.value, receivablePage: null })
+              }
             >
               {option.label}
             </button>
@@ -608,7 +647,11 @@ export function FinancialPanel({ organization }: { organization: Organization })
           total={receivablesTotal}
           limit={PAGE_SIZE}
           offset={receivableOffset}
-          onChange={setReceivableOffset}
+          onChange={(offset) =>
+            updateFilters({
+              receivablePage: offset === 0 ? null : String(offset / PAGE_SIZE + 1),
+            })
+          }
           disabled={receivablesQuery.isFetching}
         />
       </div>
@@ -627,10 +670,7 @@ export function FinancialPanel({ organization }: { organization: Organization })
                 disputeStatus === option.value ? "segmented__item is-active" : "segmented__item"
               }
               aria-pressed={disputeStatus === option.value}
-              onClick={() => {
-                setDisputeStatus(option.value);
-                setDisputeOffset(0);
-              }}
+              onClick={() => updateFilters({ disputeStatus: option.value, disputePage: null })}
             >
               {option.label}
             </button>
@@ -701,7 +741,11 @@ export function FinancialPanel({ organization }: { organization: Organization })
           total={disputesTotal}
           limit={PAGE_SIZE}
           offset={disputeOffset}
-          onChange={setDisputeOffset}
+          onChange={(offset) =>
+            updateFilters({
+              disputePage: offset === 0 ? null : String(offset / PAGE_SIZE + 1),
+            })
+          }
           disabled={disputesQuery.isFetching}
         />
       </div>
@@ -770,7 +814,11 @@ export function FinancialPanel({ organization }: { organization: Organization })
           total={statementTotal}
           limit={PAGE_SIZE}
           offset={statementOffset}
-          onChange={setStatementOffset}
+          onChange={(offset) =>
+            updateFilters({
+              statementPage: offset === 0 ? null : String(offset / PAGE_SIZE + 1),
+            })
+          }
           disabled={statementQuery.isFetching}
         />
       </div>

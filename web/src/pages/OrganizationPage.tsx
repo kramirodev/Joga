@@ -1,5 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 
 import { ErrorNotice, SkeletonList } from "../components/Feedback";
@@ -11,6 +11,7 @@ import { tabId, tabPanelId } from "../components/ui/tab-ids";
 import { useToast } from "../components/ui/toast-context";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth-context";
+import { BOOKING_STATUS_OPTIONS } from "../lib/booking-status";
 import {
   formatError,
   organizationStatusLabel,
@@ -41,9 +42,32 @@ import { VenuesPanel } from "./organization/VenuesPanel";
 
 type Tab = "overview" | "bookings" | "venues" | "members" | "financial" | "audit";
 const TABS: Tab[] = ["overview", "bookings", "venues", "members", "financial", "audit"];
+const BOOKING_PAGE_SIZE = 50;
 
 function canReadAudit(role: Organization["role"]): boolean {
   return role === "OWNER" || role === "ADMIN";
+}
+
+function parsePage(value: string | null): number {
+  const page = Number(value);
+  return Number.isInteger(page) && page > 0 ? page : 1;
+}
+
+function parseIsoDate(value: string | null): string | null {
+  if (!value) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+
+function bookingParamsFrom(searchParams: URLSearchParams): BookingListParams {
+  const status = searchParams.get("status");
+  return {
+    status: status && BOOKING_STATUS_OPTIONS.includes(status) ? status : null,
+    from: parseIsoDate(searchParams.get("from")),
+    to: parseIsoDate(searchParams.get("to")),
+    limit: BOOKING_PAGE_SIZE,
+    offset: (parsePage(searchParams.get("page")) - 1) * BOOKING_PAGE_SIZE,
+  };
 }
 
 export function OrganizationPage() {
@@ -59,10 +83,7 @@ export function OrganizationPage() {
   const [verifyOpen, setVerifyOpen] = useState(false);
   const [verifyDraft, setVerifyDraft] = useState({ cnpj: "", cpf: "" });
   const [verifyErrors, setVerifyErrors] = useState<Record<string, string>>({});
-  const [bookingParams, setBookingParams] = useState<BookingListParams>({
-    limit: 50,
-    offset: 0,
-  });
+  const bookingParams = useMemo(() => bookingParamsFrom(searchParams), [searchParams]);
 
   const organizationQuery = useQuery({
     queryKey: queryKeys.organization(organizationId),
@@ -183,13 +204,17 @@ export function OrganizationPage() {
   }
 
   function changeBookingParams(next: BookingListParams) {
-    setBookingParams({
-      status: next.status ?? null,
-      from: next.from ?? null,
-      to: next.to ?? null,
-      limit: next.limit ?? 50,
-      offset: next.offset ?? 0,
-    });
+    const params = new URLSearchParams(searchParams);
+    if (next.status) params.set("status", next.status);
+    else params.delete("status");
+    if (next.from) params.set("from", next.from);
+    else params.delete("from");
+    if (next.to) params.set("to", next.to);
+    else params.delete("to");
+    const page = Math.floor((next.offset ?? 0) / BOOKING_PAGE_SIZE) + 1;
+    if (page > 1) params.set("page", String(page));
+    else params.delete("page");
+    setSearchParams(params);
   }
 
   function beginRename() {

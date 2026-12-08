@@ -107,6 +107,12 @@ export function AppHeader() {
   const showGovernance = showModerationLink || canAdmin;
   const organizationId = organizationIdFrom(location.pathname);
   const organizationTab = new URLSearchParams(location.search).get("tab");
+
+  function organizationHref(tab: string) {
+    const params = new URLSearchParams(location.search);
+    params.set("tab", tab);
+    return `/organizations/${organizationId}?${params.toString()}`;
+  }
   const pendingRequests = usePendingBookingRequests(organizationId);
   const pendingCount = pendingRequests.isError ? 0 : (pendingRequests.data?.total ?? 0);
   const pendingLabel =
@@ -177,7 +183,7 @@ export function AppHeader() {
                     <span>Painel</span>
                   </NavLink>
                   <NavLink
-                    to={`/organizations/${organizationId}?tab=bookings`}
+                    to={organizationHref("bookings")}
                     className={
                       organizationTab === "bookings" ? "app-nav__link is-active" : "app-nav__link"
                     }
@@ -191,7 +197,7 @@ export function AppHeader() {
                     ) : null}
                   </NavLink>
                   <NavLink
-                    to={`/organizations/${organizationId}?tab=financial`}
+                    to={organizationHref("financial")}
                     className={
                       organizationTab === "financial" ? "app-nav__link is-active" : "app-nav__link"
                     }
