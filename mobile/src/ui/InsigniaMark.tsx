@@ -1,31 +1,37 @@
 import { Image } from 'react-native';
 import type { ReactNode } from 'react';
 
-import { insigniaKeyForBadge, INSIGNIA_ART } from './tierArt';
+import { insigniaKeyForArtRef, insigniaKeyForBadge, INSIGNIA_ART } from './tierArt';
 
 /**
- * Insígnia nova quando o código/nome existe no manifest; `null` mantém o
- * fallback atual (ícone/pílula) sem inventar arte.
+ * Arte da insígnia a partir do `art_ref` do servidor (ou do código/nome,
+ * quando a tela só tem o badge antigo). Quando nenhuma arte local corresponde,
+ * devolve o fallback sem inventar imagem. Bloqueadas usam a mesma arte em
+ * opacidade baixa.
  */
 export function InsigniaMark({
   code,
   name,
+  artRef,
   size = 24,
+  locked = false,
   fallback = null,
 }: {
   code?: string | null;
   name?: string | null;
+  artRef?: string | null;
   size?: number;
+  locked?: boolean;
   fallback?: ReactNode;
 }) {
-  const key = insigniaKeyForBadge(code ?? name);
+  const key = insigniaKeyForArtRef(artRef) ?? insigniaKeyForBadge(code ?? name);
   if (!key) {
     return fallback;
   }
   return (
     <Image
       source={INSIGNIA_ART[key]}
-      style={{ width: size, height: size }}
+      style={{ width: size, height: size, opacity: locked ? 0.3 : 1 }}
       resizeMode="contain"
       accessibilityIgnoresInvertColors
     />
