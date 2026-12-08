@@ -75,7 +75,7 @@ DEFAULT_PRODUCTS: tuple[ProductDefinition, ...] = (
     ProductDefinition(
         code="passe_temporada",
         kind="season_pass",
-        label="Passe de temporada",
+        label="Passe de Elite",
         months=3,
         tickets_per_month=None,
         tickets_included=6,
