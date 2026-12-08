@@ -15,11 +15,13 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import create_engine, func, select, text
+from sqlalchemy import create_engine, select, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.infrastructure.database.base import Base
+from app.modules.analytics.events import REFERRAL_CREDIT_GRANTED, REFERRAL_QUALIFIED
+from app.modules.analytics.models import AnalyticsEvent
 from app.modules.identity.models import User
 from app.modules.lobby_keys.models import LobbyKey
 from app.modules.matches.models import Match, MatchParticipant
@@ -156,7 +158,23 @@ def test_concurrent_qualification_credits_once(
     with session_factory() as session:
         invite = session.get(ReferralInvite, invite_id)
         assert invite is not None and invite.status == "QUALIFIED"
-        keys = session.scalar(
-            select(func.count()).select_from(LobbyKey).where(LobbyKey.source == "referral")
+        assert invite.qualified_match_id == match_id
+        keys = list(
+            session.scalars(
+                select(LobbyKey).where(LobbyKey.source == "referral").order_by(LobbyKey.source_ref)
+            )
         )
-        assert keys == 2
+        assert len(keys) == 2
+        assert [key.source_ref for key in keys] == [
+            f"referral:{invite_id}:invitee",
+            f"referral:{invite_id}:referrer",
+        ]
+        names = list(
+            session.scalars(
+                select(AnalyticsEvent.event_name).where(
+                    AnalyticsEvent.event_name.in_((REFERRAL_QUALIFIED, REFERRAL_CREDIT_GRANTED))
+                )
+            )
+        )
+        assert names.count(REFERRAL_QUALIFIED) == 1
+        assert names.count(REFERRAL_CREDIT_GRANTED) == 2

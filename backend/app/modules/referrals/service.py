@@ -411,6 +411,22 @@ def _over_limit(
     return False
 
 
+def _lock_invite(session: Session, invite_id: uuid.UUID) -> ReferralInvite | None:
+    """Trava a linha do convite e devolve o estado já commitado.
+
+    ``populate_existing`` é obrigatório: sem ele a sessão poderia reutilizar a
+    instância em memória (``PENDING``) mesmo depois de outra transação ter
+    qualificado/creditado o mesmo convite.
+    """
+
+    return session.scalar(
+        select(ReferralInvite)
+        .where(ReferralInvite.id == invite_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+
+
 def _grant_side(
     session: Session,
     *,
@@ -422,7 +438,7 @@ def _grant_side(
 ) -> LobbyKey | None:
     source_ref = f"referral:{invite.id}:{side}"
     existing = session.scalar(
-        select(LobbyKey).where(
+        select(LobbyKey.id).where(
             LobbyKey.source == "referral",
             LobbyKey.source_ref == source_ref,
         )
@@ -441,7 +457,18 @@ def _grant_side(
                 now=moment,
             )
     except IntegrityError:
-        return None
+        # Corrida entre dois créditos do mesmo convite/lado: o índice único
+        # parcial de ``lobby_keys(source_ref)`` decidiu. Só engole se a chave
+        # realmente existe; qualquer outra violação sobe.
+        existing = session.scalar(
+            select(LobbyKey.id).where(
+                LobbyKey.source == "referral",
+                LobbyKey.source_ref == source_ref,
+            )
+        )
+        if existing is not None:
+            return None
+        raise
     _emit(
         session,
         event_name="referral_credit_granted",
@@ -463,17 +490,14 @@ def _qualify_one(
     match: Match,
     *,
     moment: datetime,
-) -> None:
-    locked = session.get(
-        ReferralInvite,
-        invite.id,
-        with_for_update=True,
-        populate_existing=True,
-    )
+) -> bool:
+    """Qualifica um convite sob lock; retorna ``True`` só na transição real."""
+
+    locked = _lock_invite(session, invite.id)
     if locked is None or locked.status != "PENDING":
-        return
+        return False
     if match.state != "FINALIZED" or match.finalized_at is None:
-        return
+        return False
     participant = session.scalar(
         select(MatchParticipant).where(
             MatchParticipant.match_id == match.id,
@@ -482,19 +506,19 @@ def _qualify_one(
         )
     )
     if participant is None:
-        return
+        return False
 
     finalized_at = ensure_utc(match.finalized_at)
     if finalized_at > ensure_utc(locked.expires_at):
         locked.status = "EXPIRED"
         session.flush()
         _emit_invite_expired(session, locked, moment)
-        return
+        return False
 
     invitee = session.get(User, locked.invitee_user_id)
     if invitee is None or invitee.status != "active":
         # Suspenso/banido no crédito: reavalia enquanto a janela estiver aberta.
-        return
+        return False
 
     # A linha do convidante serializa contagem e crédito, inclusive quando o
     # código dele já foi rotacionado entre dois convites.
@@ -514,7 +538,7 @@ def _qualify_one(
         locked.status = "REJECTED"
         locked.reason_code = "referral_limit"
         session.flush()
-        return
+        return False
 
     locked.status = "QUALIFIED"
     locked.qualified_at = finalized_at
@@ -535,7 +559,7 @@ def _qualify_one(
     )
 
     if season is None:
-        return
+        return True
     _grant_side(
         session,
         invite=locked,
@@ -553,6 +577,7 @@ def _qualify_one(
             season=season,
             moment=finalized_at,
         )
+    return True
 
 
 def _emit_invite_expired(
@@ -597,9 +622,7 @@ def qualify_for_finalized_match(
     ).all()
     qualified = 0
     for invite in invites:
-        before = invite.status
-        _qualify_one(session, invite, match, moment=moment)
-        if before != invite.status and invite.status == "QUALIFIED":
+        if _qualify_one(session, invite, match, moment=moment):
             qualified += 1
     return qualified
 
@@ -657,37 +680,37 @@ def grant_qualified_without_keys(session: Session, *, now: datetime | None = Non
     except SeasonNotFound:
         return 0
     invites = session.scalars(
-        select(ReferralInvite).where(
+        select(ReferralInvite)
+        .where(
             ReferralInvite.status == "QUALIFIED",
             ReferralInvite.season_id.is_(None),
         )
+        .order_by(ReferralInvite.qualified_at.asc(), ReferralInvite.id.asc())
     ).all()
     granted = 0
     for invite in invites:
-        locked = session.get(
-            ReferralInvite,
-            invite.id,
-            with_for_update=True,
-            populate_existing=True,
-        )
-        if locked is None or locked.status != "QUALIFIED":
+        locked = _lock_invite(session, invite.id)
+        if locked is None or locked.status != "QUALIFIED" or locked.season_id is not None:
+            continue
+        invitee = session.get(User, locked.invitee_user_id)
+        if invitee is None or invitee.status != "active":
+            # Sem temporada + convidado suspenso: mantém pendente de crédito
+            # para a próxima reconciliação, em vez de gravar season_id sem chave.
             continue
         locked.season_id = season.id
         session.flush()
-        invitee = session.get(User, locked.invitee_user_id)
-        if invitee is not None and invitee.status == "active":
-            if (
-                _grant_side(
-                    session,
-                    invite=locked,
-                    side="invitee",
-                    user_id=locked.invitee_user_id,
-                    season=season,
-                    moment=moment,
-                )
-                is not None
-            ):
-                granted += 1
+        if (
+            _grant_side(
+                session,
+                invite=locked,
+                side="invitee",
+                user_id=locked.invitee_user_id,
+                season=season,
+                moment=moment,
+            )
+            is not None
+        ):
+            granted += 1
         referrer = session.get(User, locked.referrer_user_id)
         if referrer is not None and referrer.status == "active":
             if (
