@@ -225,7 +225,8 @@ def test_payment_fees_migration_is_additive_and_reversible(
 
     command.downgrade(config, PREVIOUS_REVISION)
     connection.commit()
-    assert connection.scalar(text("SELECT to_regclass('payment_fees')")) is None
+    assert connection.scalar(text("SELECT version_num FROM alembic_version")) == PREVIOUS_REVISION
+    assert _columns(connection, "payment_fees") == set()
 
     command.upgrade(config, "head")
     connection.commit()
