@@ -386,6 +386,7 @@ pre {
   display: flex;
   align-items: center;
   gap: 0.5rem;
+  min-height: 2.75rem;
   padding: 0.25rem 0.5rem 0;
   color: var(--ink);
 }
@@ -447,6 +448,7 @@ pre {
   display: flex;
   align-items: center;
   gap: 0.625rem;
+  min-height: 2.75rem;
   padding: 0.5rem 0.75rem;
   border-radius: var(--radius-sm);
   color: var(--ink-muted);
@@ -552,6 +554,22 @@ pre {
   align-items: center;
   gap: 0.5rem;
   margin-left: auto;
+}
+
+/* Alvos de toque do header ≥ 44 px em qualquer largura; antes só o breakpoint
+   de 760 px aumentava os botões e a faixa 761–980 px ficava com 36 px. */
+.app-header__actions .button,
+.app-header__actions .icon-button {
+  min-height: 2.75rem;
+}
+
+.app-header__actions .button--compact {
+  min-width: 2.75rem;
+}
+
+.app-header__actions .icon-button {
+  width: 2.75rem;
+  height: 2.75rem;
 }
 
 .app-header__pill {
@@ -4681,13 +4699,18 @@ pre {
     flex-direction: row;
     flex-wrap: nowrap;
     gap: 0.2rem;
+    /* espaço para o anel de foco (2 px + offset 2 px) não ser cortado pelo
+       scroll horizontal */
+    margin: -4px;
     margin-top: 0;
+    padding: 4px;
     overflow-x: auto;
     scrollbar-width: thin;
     -webkit-overflow-scrolling: touch;
   }
 
   .app-nav__group {
+    flex: 0 0 auto;
     flex-direction: row;
     flex-wrap: nowrap;
     gap: 0.2rem;
@@ -4743,7 +4766,7 @@ pre {
   /* A barra fixa não deve cobrir o alvo de âncoras internas do painel. */
   .card[id],
   details.card {
-    scroll-margin-top: 5.5rem;
+    scroll-margin-top: 8rem;
   }
 }
 
