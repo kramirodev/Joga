@@ -17,14 +17,9 @@ import { api, ApiError, describeApiError } from '../api/client';
 import { subscribeLobby, subscribeRealtime } from '../api/realtime';
 import { cache, CACHE_TTL, userCacheKey } from '../cache';
 import { useEntryPerf } from '../perf/useEntryPerf';
-import type {
-  MatchSummary,
-  PublicPlayer,
-  VisualIdentity,
-  VisualItem,
-  AvatarMetadata,
-} from '../api/types';
+import type { MatchSummary, PublicPlayer, VisualIdentity, VisualItem } from '../api/types';
 import { useApp } from '../state/app';
+import { avatarUrlForUser } from '../state/avatar';
 import { eloFromProgress } from '../state/elo';
 import { useNav, useTheme } from '../state/context';
 import {
@@ -751,7 +746,7 @@ function teams(match: MatchSummary | null) {
 function LobbyDetail() {
   const nav = useNav();
   const { palette } = useTheme();
-  const { matches, session } = useApp();
+  const { matches, session, avatar } = useApp();
   const [match, setMatch] = useState<MatchSummary | null>(null);
   const matchId = typeof nav.params.matchId === 'string' ? nav.params.matchId : null;
   useEffect(() => {
@@ -831,7 +826,12 @@ function LobbyDetail() {
                 name: item.display_name ?? `Jogador ${index + 1}`,
                 role: item.level,
                 identity: identityFromSeed(item.user_id),
-                avatarUrl: item.avatar_url,
+                avatarUrl: avatarUrlForUser({
+                  userId: item.user_id,
+                  avatarUrl: item.avatar_url,
+                  selfUserId: session?.userId,
+                  selfAvatarUrl: avatar?.avatar_url,
+                }),
               }))}
             />
             <TeamCard
@@ -841,7 +841,12 @@ function LobbyDetail() {
                 name: item.display_name ?? `Jogador ${index + 1}`,
                 role: item.level,
                 identity: identityFromSeed(item.user_id),
-                avatarUrl: item.avatar_url,
+                avatarUrl: avatarUrlForUser({
+                  userId: item.user_id,
+                  avatarUrl: item.avatar_url,
+                  selfUserId: session?.userId,
+                  selfAvatarUrl: avatar?.avatar_url,
+                }),
               }))}
             />
           </>
@@ -948,7 +953,7 @@ function LobbyT1() {
 function LobbyChat() {
   const nav = useNav();
   const { palette } = useTheme();
-  const { session, matches, visualCatalog, loadVisual, seasonPass } = useApp();
+  const { session, matches, visualCatalog, loadVisual, seasonPass, avatar } = useApp();
   const lobbyId =
     typeof nav.params.lobbyId === 'string' ? nav.params.lobbyId : matches[0]?.lobby_id;
   const [messages, setMessages] = useState<
@@ -981,13 +986,18 @@ function LobbyChat() {
           body: message.body,
           time: timeOnly(message.created_at),
           mine: message.sender_id === session.userId,
-          avatarUrl: message.sender_avatar_url ?? null,
+          avatarUrl: avatarUrlForUser({
+            userId: message.sender_id,
+            avatarUrl: message.sender_avatar_url,
+            selfUserId: session.userId,
+            selfAvatarUrl: avatar?.avatar_url,
+          }),
         })),
       );
     } catch {
       // Mantém o histórico já carregado; o polling/WebSocket tenta de novo.
     }
-  }, [lobbyId, session]);
+  }, [lobbyId, session, avatar?.avatar_url]);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadMessages();
@@ -1036,6 +1046,7 @@ function LobbyChat() {
         body,
         time: timeOnly(new Date()),
         mine: true,
+        avatarUrl: avatar?.avatar_url ?? null,
       },
     ]);
     return true;
@@ -2093,35 +2104,17 @@ function ProfileMe() {
     visual,
     wallet,
     hydrated,
-    session,
     visualCatalog,
+    avatar,
+    setAvatar,
   } = useApp();
   const { width } = useWindowDimensions();
   const identitySize = width < 360 ? 112 : 136;
   const [shareOpen, setShareOpen] = useState(false);
   const [avatarOpen, setAvatarOpen] = useState(false);
-  const [avatarMeta, setAvatarMeta] = useState<AvatarMetadata | null>(null);
   const captureTarget = useRef<ComponentRef<typeof View>>(null);
   const storyTarget = useRef<ComponentRef<typeof View>>(null);
   const formatId = primaryFormatId;
-  useEffect(() => {
-    const token = session?.accessToken;
-    if (!token) {
-      return;
-    }
-    let active = true;
-    api.avatar
-      .get(token)
-      .then((next) => {
-        if (active) {
-          setAvatarMeta(next);
-        }
-      })
-      .catch(() => undefined);
-    return () => {
-      active = false;
-    };
-  }, [session?.accessToken]);
   useEffect(() => {
     if (formatId) {
       loadRating(formatId).catch(() => undefined);
@@ -2254,7 +2247,7 @@ function ProfileMe() {
     seasonCountdown: seasonCountdown?.short ?? null,
     visual,
     catalog: visualCatalog,
-    avatarUrl: avatarMeta?.avatar_url,
+    avatarUrl: avatar?.avatar_url,
   };
   return (
     <>
@@ -2305,7 +2298,7 @@ function ProfileMe() {
               onPress={() => setAvatarOpen(true)}
               accessibilityRole="button"
               accessibilityLabel={
-                avatarMeta?.avatar_url ? 'Editar foto do perfil' : 'Editar ícone do perfil'
+                avatar?.avatar_url ? 'Editar foto do perfil' : 'Editar ícone do perfil'
               }
               style={{
                 width: identitySize,
@@ -2314,12 +2307,13 @@ function ProfileMe() {
                 justifyContent: 'center',
               }}
             >
-              {avatarMeta?.avatar_url ? (
+              {avatar?.avatar_url ? (
                 <PlayerAvatar
                   size={identitySize}
-                  avatarUrl={avatarMeta.avatar_url}
+                  avatarUrl={avatar.avatar_url}
                   identity={visual}
                   catalog={visualCatalog}
+                  emblemTier={qualifier}
                 />
               ) : (
                 <IdentityBadge
@@ -2707,9 +2701,9 @@ function ProfileMe() {
       />
       <AvatarSheet
         visible={avatarOpen}
-        avatar={avatarMeta}
+        avatar={avatar}
         onClose={() => setAvatarOpen(false)}
-        onChanged={setAvatarMeta}
+        onChanged={setAvatar}
       />
     </>
   );
@@ -2732,6 +2726,7 @@ function ProfileOther() {
     badges,
     primaryFormatId,
     visualCatalog,
+    avatar,
   } = useApp();
   const token = session?.accessToken ?? null;
   const userId = typeof nav.params.userId === 'string' ? nav.params.userId : '';
@@ -2740,7 +2735,6 @@ function ProfileOther() {
   // O olhinho abre o próprio perfil; a rota também serve o perfil de terceiros.
   const isSelf = nav.params.self === true || (!!userId && userId === session?.userId);
   const [player, setPlayer] = useState<PublicPlayer | null>(null);
-  const [selfAvatarUrl, setSelfAvatarUrl] = useState<string | null>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>(isSelf ? 'ready' : 'loading');
   const [errorCode, setErrorCode] = useState('');
   const [relation, setRelation] = useState<string | null>(isSelf ? 'none' : null);
@@ -2776,24 +2770,6 @@ function ProfileOther() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadPlayer();
   }, [loadPlayer]);
-
-  useEffect(() => {
-    if (!isSelf || !token) {
-      return;
-    }
-    let active = true;
-    api.avatar
-      .get(token)
-      .then((value) => {
-        if (active) {
-          setSelfAvatarUrl(value.avatar_url ?? null);
-        }
-      })
-      .catch(() => undefined);
-    return () => {
-      active = false;
-    };
-  }, [isSelf, token]);
 
   const reloadSocial = useCallback(() => {
     void loadSocial().catch(() => undefined);
@@ -2871,7 +2847,7 @@ function ProfileOther() {
     isSelf,
     visual: isSelf ? visual : publicCard.visual,
     catalog: visualCatalog,
-    avatarUrl: isSelf ? selfAvatarUrl : (player?.avatar_url ?? null),
+    avatarUrl: isSelf ? (avatar?.avatar_url ?? null) : (player?.avatar_url ?? null),
   };
   // O cartão do perfil usa a arte escolhida em "Card do perfil" (cardThemeId),
   // nunca o tema claro/escuro do app. O olhinho é a prévia do próprio cartão.
@@ -3046,7 +3022,7 @@ function ProfileOther() {
 function ProfileEdit() {
   const nav = useNav();
   const { palette } = useTheme();
-  const { profile, session, loadProfile, email, visual } = useApp();
+  const { profile, session, loadProfile, email, visual, visualCatalog, avatar } = useApp();
   const [name, setName] = useState(profile?.display_name ?? '');
   const [bio, setBio] = useState(profile?.bio ?? '');
   const [busy, setBusy] = useState(false);
@@ -3082,13 +3058,22 @@ function ProfileEdit() {
           hitSlop={8}
           style={({ pressed }) => ({ opacity: pressed ? 0.82 : 1 })}
         >
-          <IdentityBadge size={86} identity={visual} palette={palette} />
+          <PlayerAvatar
+            size={86}
+            avatarUrl={avatar?.avatar_url}
+            identity={visual}
+            catalog={visualCatalog}
+          />
         </Pressable>
         <View style={{ flex: 1 }}>
           <Txt variant="h3">Identidade</Txt>
-          <Txt variant="tiny">Ícone, moldura e destaque do catálogo · sem upload</Txt>
+          <Txt variant="tiny">
+            {avatar?.avatar_url
+              ? 'Sua foto do perfil · toque para trocar'
+              : 'Ícone, moldura e destaque do catálogo · toque para trocar'}
+          </Txt>
           <Txt variant="tiny" style={{ marginTop: 6 }}>
-            Toque no ícone para trocar.
+            A foto enviada aparece no lugar do ícone no perfil e nas listas.
           </Txt>
         </View>
       </Row>

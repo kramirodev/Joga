@@ -86,11 +86,14 @@ import type {
   Wallet,
 } from './types';
 
+import { File } from 'expo-file-system';
+
 import { APP_BUILD, APP_VERSION, CLIENT_NAME, CLIENT_PLATFORM } from './version';
 import { isExplicitSessionRevocation } from './refreshPolicy';
 import { retryTokenAfterRefresh } from './tokenRetry';
 import { cache } from '../cache';
 import { recordRequest } from '../perf/metrics';
+import { avatarFormData } from '../state/avatar';
 
 // Configure pela variável de ambiente EXPO_PUBLIC_API_URL.
 // Sem a variável, usa o backend local via `adb reverse tcp:8000 tcp:8000`.
@@ -1475,17 +1478,17 @@ export const api = {
     },
     /** Multipart `file`; o servidor recorta, modera e grava. */
     upload(token: string, file: AvatarUploadFile) {
-      // O multipart do React Native só lê arquivo local `file://`. Um
-      // `content://` de provedor externo falha antes do POST; barramos aqui
-      // para a tela tratar como arquivo ilegível em vez de "sem conexão".
+      // O `expo/fetch` só converte partes `Blob`/`File`. Um `content://` de
+      // provedor externo não vira `File` local; barramos aqui para a tela
+      // tratar como arquivo ilegível em vez de "sem conexão".
       if (!file.uri.startsWith('file://')) {
         return Promise.reject(new ApiError(0, 'invalid_avatar_image'));
       }
-      const form = new FormData();
-      // O tipo global é o FormData do DOM; no React Native o valor aceito é
-      // `{uri, name, type}` e o fetch nativo lê o arquivo.
+      let form: FormData;
       try {
-        form.append('file', { uri: file.uri, name: file.name, type: file.type } as unknown as Blob);
+        // A `File` do expo-file-system implementa `Blob` e expõe `bytes()`,
+        // que é o que o `expo/fetch` consome no multipart.
+        form = avatarFormData(file, (uri) => new File(uri));
       } catch {
         return Promise.reject(new ApiError(0, 'invalid_avatar_image'));
       }

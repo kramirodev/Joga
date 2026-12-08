@@ -38,6 +38,23 @@ function readableInk(background: string, palette: Palette): string {
   return luminance > 0.62 ? identityContrast.dark : identityContrast.light;
 }
 
+/**
+ * Cor da moldura legada do ícone (frame_color da identidade). A foto enviada
+ * usa a mesma moldura do `IdentityBadge` para o perfil não perder o elo.
+ */
+export function identityFrameColor(
+  identity: Partial<VisualIdentity> | null | undefined,
+  catalog: VisualCatalog | undefined,
+  palette: Palette,
+): string {
+  const source = catalog ?? LOCAL_VISUAL_CATALOG;
+  const current = { ...DEFAULT_IDENTITY, ...(identity ?? {}) };
+  const frame = visualItem(source, current.frame_key);
+  return frame?.asset_ref
+    ? itemColor(source, current.frame_key, palette.lineStrong)
+    : palette.surface2;
+}
+
 export function IdentityBadge({
   size = 48,
   identity,
@@ -91,10 +108,7 @@ export function IdentityBadge({
   }
   const current = { ...DEFAULT_IDENTITY, ...(identity ?? {}) };
   const icon = iconNameFor(catalog, current.icon_key, 'user');
-  const frame = visualItem(catalog, current.frame_key);
-  const frameColor = frame?.asset_ref
-    ? itemColor(catalog, current.frame_key, palette.lineStrong)
-    : palette.surface2;
+  const frameColor = identityFrameColor(identity, catalog, palette);
   const accent = itemColor(catalog, current.accent_key, palette.surface2);
   const ink = readableInk(accent, palette);
   const padding = Math.max(2, Math.round(size * 0.045));

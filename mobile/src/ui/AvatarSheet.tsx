@@ -19,6 +19,7 @@ import {
   avatarUploadDiagnostic,
   avatarUploadErrorCode,
   avatarUploadFile,
+  avatarUploadMetadata,
 } from '../state/avatar';
 import { useNav, useTheme } from '../state/context';
 import { BottomSheetFrame } from './BottomSheetFrame';
@@ -267,16 +268,7 @@ export function AvatarSheet({
         throw new ApiError(0, 'invalid_avatar_image');
       }
       const uploaded = await api.avatar.upload(token, picked.file);
-      onChanged({
-        source: uploaded.source,
-        // A rota de conteúdo é a mesma após a troca; a versão evita a imagem
-        // antiga em cache no aparelho.
-        avatar_url: `${uploaded.avatar_url}?v=${Date.now()}`,
-        width: uploaded.width,
-        height: uploaded.height,
-        size_bytes: uploaded.size_bytes,
-        updated_at: new Date().toISOString(),
-      });
+      onChanged(avatarUploadMetadata(uploaded));
       logAvatarDiagnostic({
         originalUri: picked.originalUri,
         normalizedUri: picked.file.uri,
@@ -287,7 +279,7 @@ export function AvatarSheet({
       setPicked(null);
       setSuccess(true);
       clearRetryWait();
-      nav.toast('Foto do perfil atualizada.');
+      nav.toast('Foto atualizada.');
     } catch (cause) {
       const hint = {
         retryAfterSeconds: cause instanceof ApiError ? cause.retryAfterSeconds : undefined,
@@ -416,8 +408,8 @@ export function AvatarSheet({
       <View style={{ gap: 8 }}>
         <Txt variant="h3">Enviar uma foto</Txt>
         <Text style={{ fontSize: 12.5, lineHeight: 18, color: palette.muted }}>
-          Escolha uma foto da galeria ou tire uma agora. O recorte é quadrado 1:1 e a moderação
-          automática aprova a imagem antes de publicar.
+          Escolha uma foto da galeria ou tire uma agora. O recorte é quadrado 1:1 e a foto aparece
+          no perfil quando for aprovada.
         </Text>
 
         {cooldownBlocked ? (
@@ -497,7 +489,7 @@ export function AvatarSheet({
         {success && !error ? (
           <View accessibilityLiveRegion="polite">
             <Notice tone="green" icon="check">
-              Foto atualizada. A moderação aprovou a imagem.
+              Foto aprovada.
             </Notice>
           </View>
         ) : null}
