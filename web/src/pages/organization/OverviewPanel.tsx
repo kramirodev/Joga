@@ -35,6 +35,7 @@ function moneyOrDash(cents: number | undefined, loading: boolean, failed: boolea
 }
 
 type OverviewTab = "bookings" | "venues" | "financial";
+type OverviewTabParams = Record<string, string>;
 
 /**
  * KPI acionável da visão geral.
@@ -92,15 +93,16 @@ export function OverviewPanel({
   organization: Organization;
   canVerify: boolean;
   onVerify: () => void;
-  onOpenTab: (tab: OverviewTab) => void;
+  onOpenTab: (tab: OverviewTab, params?: OverviewTabParams) => void;
 }) {
-  const { windowStart, windowEnd, monthStart, monthEnd } = useMemo(() => {
+  const { windowStart, windowEnd, monthStart, monthEnd, monthLabel } = useMemo(() => {
     const current = new Date();
     return {
       windowStart: current.toISOString(),
       windowEnd: new Date(current.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString(),
       monthStart: startOfMonthIso(current),
       monthEnd: endOfMonthIso(current),
+      monthLabel: new Intl.DateTimeFormat("pt-BR", { month: "long" }).format(current),
     };
   }, []);
 
@@ -147,8 +149,13 @@ export function OverviewPanel({
   const verified = organization.verification_status === "verified";
   const payoutPending = organization.payout_ready === false;
   const cnpjPending = !verified;
+  const failedReleaseCents = summary?.failed_cents ?? 0;
+  const failedReleasePending = failedReleaseCents > 0;
   const attentionCount =
-    (pendingTotal > 0 ? 1 : 0) + (payoutPending ? 1 : 0) + (cnpjPending ? 1 : 0);
+    (pendingTotal > 0 ? 1 : 0) +
+    (failedReleasePending ? 1 : 0) +
+    (payoutPending ? 1 : 0) +
+    (cnpjPending ? 1 : 0);
   // O polling de solicitações tem atualização própria (30 s) e não alimenta o
   // frescor: o horário não deve mudar nem anunciar refetch a cada ciclo.
   const updatedAt = latestUpdateAt(
@@ -182,7 +189,7 @@ export function OverviewPanel({
             context="Reservas aguardando a sua resposta"
             action="Abrir reservas"
             disabled={pendingRequests.isPending}
-            onOpen={() => onOpenTab("bookings")}
+            onOpen={() => onOpenTab("bookings", { status: "REQUESTED" })}
           />
 
           <KpiCard
@@ -192,12 +199,18 @@ export function OverviewPanel({
             context="Compromissos já confirmados"
             action="Ver agenda"
             disabled={upcomingQuery.isPending}
-            onOpen={() => onOpenTab("bookings")}
+            onOpen={() =>
+              onOpenTab("bookings", {
+                status: "CONFIRMED",
+                from: windowStart,
+                to: windowEnd,
+              })
+            }
           />
 
           <KpiCard
             id="kpi-revenue"
-            label="Sua receita no mês"
+            label={`Valor do espaço confirmado em ${monthLabel}`}
             value={
               commissionQuery.error
                 ? "—"
@@ -220,9 +233,9 @@ export function OverviewPanel({
               !!summaryQuery.error,
             )}
             context="Saldo ainda não repassado; contestações suspendem a liberação"
-            action="Abrir financeiro"
+            action="Ver datas de liberação"
             disabled={summaryQuery.isPending}
-            onOpen={() => onOpenTab("financial")}
+            onOpen={() => onOpenTab("financial", { receivableStatus: "PENDING" })}
           />
         </div>
         <DataFreshness updatedAt={updatedAt} fetching={fetching} />
@@ -237,7 +250,7 @@ export function OverviewPanel({
               : "Nada pendente agora."
           }
         />
-        {pendingRequests.isPending && summaryQuery.isPending ? (
+        {pendingRequests.isPending || summaryQuery.isPending ? (
           <SkeletonList rows={2} label="Verificando pendências..." />
         ) : attentionCount === 0 ? (
           <p className="overview-empty">
@@ -264,9 +277,30 @@ export function OverviewPanel({
                 <button
                   type="button"
                   className="button button--small button--ghost"
-                  onClick={() => onOpenTab("bookings")}
+                  onClick={() => onOpenTab("bookings", { status: "REQUESTED" })}
                 >
                   Responder
+                </button>
+              </li>
+            ) : null}
+            {failedReleasePending ? (
+              <li>
+                <span
+                  className="attention-list__mark attention-list__mark--warn"
+                  aria-hidden="true"
+                >
+                  !
+                </span>
+                <span>
+                  <strong>{formatMoney(failedReleaseCents)} em repasse com falha</strong>
+                  <small>Exige conferência antes de uma nova tentativa de repasse.</small>
+                </span>
+                <button
+                  type="button"
+                  className="button button--small button--ghost"
+                  onClick={() => onOpenTab("financial", { receivableStatus: "FAILED" })}
+                >
+                  Conferir no financeiro
                 </button>
               </li>
             ) : null}
@@ -490,6 +524,15 @@ export function OverviewPanel({
             <p className="hint">
               O saldo em contestação continua contado nos repasses a liberar até a decisão da equipe
               JOGA.
+            </p>
+            <p className="overview-links">
+              <button
+                type="button"
+                className="button button--link"
+                onClick={() => onOpenTab("financial", { disputeStatus: "OPEN" })}
+              >
+                Ver contestações
+              </button>
             </p>
           </>
         )}

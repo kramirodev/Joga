@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { ToastProvider } from "../../components/ui/Toast";
-import { formatDateRange, formatMoney } from "../../lib/format";
+import { formatDateRange, formatDeadline, formatMoney } from "../../lib/format";
 import type { Booking, Organization } from "../../types";
 import { BookingsPanel } from "./BookingsPanel";
 
@@ -216,5 +216,89 @@ describe("BookingsPanel — ações destrutivas mostram qual reserva", () => {
     expect(within(dialog).getByText(/Quadra Central · Quadra 1/)).toBeInTheDocument();
     expect(within(dialog).getByText(money(4000))).toBeInTheDocument();
     expect(within(dialog).getByText(/1 cobrança\(s\) paga\(s\)/)).toBeInTheDocument();
+  });
+});
+
+describe("BookingsPanel — prazo na linha", () => {
+  function deadlineText(label: string, at: string, timeZone?: string | null) {
+    return `${label} ${formatDeadline(at, timeZone)}`;
+  }
+
+  it("mostra o prazo de resposta na linha da solicitação", () => {
+    const requested: Booking = { ...booking, status: "REQUESTED" };
+    renderPanel(requested);
+
+    expect(
+      screen.getByText(
+        deadlineText("Responder até", requested.response_due_at!, requested.timezone),
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Detalhes da reserva/)).toBeInTheDocument();
+  });
+
+  it("mostra o prazo de pagamento quando a reserva aguarda pagamento", () => {
+    const paying: Booking = {
+      ...booking,
+      status: "PAYMENT_PENDING",
+      response_due_at: null,
+      payment_due_at: "2026-12-15T18:45:00Z",
+    };
+    renderPanel(paying);
+
+    expect(
+      screen.getByText(deadlineText("Pagamento até", paying.payment_due_at!, paying.timezone)),
+    ).toBeInTheDocument();
+  });
+
+  it("mostra a expiração do bloqueio quando o bloqueio está confirmado", () => {
+    const held: Booking = {
+      ...booking,
+      status: "HOLD_CONFIRMED",
+      response_due_at: null,
+      hold_expires_at: "2026-12-15T18:20:00Z",
+    };
+    renderPanel(held);
+
+    expect(
+      screen.getByText(deadlineText("Bloqueio expira", held.hold_expires_at!, held.timezone)),
+    ).toBeInTheDocument();
+  });
+
+  it("usa o prazo do timer quando o campo dedicado vem nulo", () => {
+    const requested: Booking = {
+      ...booking,
+      status: "REQUESTED",
+      response_due_at: null,
+      timers: [
+        {
+          timer_type: "T2",
+          status: "RUNNING",
+          started_at: "2026-12-01T12:00:00Z",
+          deadline_at: "2026-12-01T12:30:00Z",
+          ended_at: null,
+        },
+      ],
+    };
+    renderPanel(requested);
+
+    expect(
+      screen.getByText(deadlineText("Responder até", "2026-12-01T12:30:00Z", requested.timezone)),
+    ).toBeInTheDocument();
+  });
+
+  it("não inventa prazo quando nenhum campo ou timer existe", () => {
+    const requested: Booking = {
+      ...booking,
+      status: "REQUESTED",
+      response_due_at: null,
+      payment_due_at: null,
+      hold_expires_at: null,
+      timers: [],
+    };
+    renderPanel(requested);
+
+    expect(screen.queryByText(/Responder até/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Pagamento até/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Bloqueio expira/)).not.toBeInTheDocument();
   });
 });
