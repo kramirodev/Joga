@@ -9,7 +9,7 @@ import { IdentityBadge } from './IdentityBadge';
 import { InsigniaMark } from './InsigniaMark';
 import { Text } from './text';
 import { ThemeArt } from './themeArtView';
-import { themeById } from './themes';
+import { isSolidCardTheme, themeById } from './themes';
 import { ELO_ART, eloKeyForTier, INSIGNIA_ART } from './tierArt';
 import { TierEmblem } from './TierEmblem';
 
@@ -62,9 +62,13 @@ export function ProfileCard({
   /** Toque no emblema/avatar; a imagem compartilhável não recebe ação. */
   onPressAvatar?: () => void;
 }) {
-  const { cardThemeId } = useTheme();
+  const { cardThemeId, palette: appPalette, dark: appDark } = useTheme();
+  // Sem arte: nada de imagem/gradiente; o card usa o fundo sólido do tema do
+  // app (a mesma paleta da tela), mantendo o layout e o contraste.
+  const solid = isSolidCardTheme(themeId ?? cardThemeId);
   const theme = themeById(themeId ?? cardThemeId);
-  const palette = theme.palette;
+  const palette = solid ? appPalette : theme.palette;
+  const dark = solid ? appDark : theme.dark;
   const window = useWindowDimensions();
   const cardWidth = width ?? window.width - 32;
   const cardHeight = height ?? Math.round(cardWidth * (5 / 4));
@@ -81,11 +85,11 @@ export function ProfileCard({
   const eloSub = Math.max(6.5, cardWidth * 0.019);
   const streakSize = Math.round(cardWidth * 0.092);
   const streakLabel = Math.max(6.5, cardWidth * 0.019);
-  const artText = theme.dark ? palette.onInk : palette.ink;
-  const artMuted = theme.dark ? palette.softOnInk : palette.muted;
-  const artDivider = theme.dark ? palette.lineOnInk : palette.line;
+  const artText = dark ? palette.onInk : palette.ink;
+  const artMuted = dark ? palette.softOnInk : palette.muted;
+  const artDivider = dark ? palette.lineOnInk : palette.line;
   const artShadow = {
-    textShadowColor: theme.dark ? 'rgba(0, 0, 0, 0.82)' : 'rgba(255, 255, 255, 0.92)',
+    textShadowColor: dark ? 'rgba(0, 0, 0, 0.82)' : 'rgba(255, 255, 255, 0.92)',
     textShadowOffset: { width: 0, height: 1 },
     textShadowRadius: 6,
   };
@@ -165,64 +169,68 @@ export function ProfileCard({
         overflow: 'hidden',
       }}
     >
-      <View
-        pointerEvents="none"
-        accessibilityElementsHidden
-        importantForAccessibility="no-hide-descendants"
-        style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}
-      >
-        <ThemeArt art={theme.art} />
-      </View>
-      {/* Gradiente preto atual: arte visível no topo, contraste crescente no
-          totem inferior onde ficam nome, insígnias e números. */}
-      <View
-        pointerEvents="none"
-        style={{
-          position: 'absolute',
-          left: 0,
-          right: 0,
-          bottom: 0,
-          height: '62%',
-          backgroundColor: palette.bg,
-          opacity: theme.dark ? 0.12 : 0.08,
-        }}
-      />
-      <View
-        pointerEvents="none"
-        style={{
-          position: 'absolute',
-          left: 0,
-          right: 0,
-          bottom: 0,
-          height: '48%',
-          backgroundColor: palette.bg,
-          opacity: theme.dark ? 0.24 : 0.2,
-        }}
-      />
-      <View
-        pointerEvents="none"
-        style={{
-          position: 'absolute',
-          left: 0,
-          right: 0,
-          bottom: 0,
-          height: '34%',
-          backgroundColor: palette.bg,
-          opacity: theme.dark ? 0.42 : 0.36,
-        }}
-      />
-      <View
-        pointerEvents="none"
-        style={{
-          position: 'absolute',
-          left: 0,
-          right: 0,
-          bottom: 0,
-          height: '18%',
-          backgroundColor: palette.bg,
-          opacity: theme.dark ? 0.66 : 0.56,
-        }}
-      />
+      {solid ? null : (
+        <>
+          <View
+            pointerEvents="none"
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+            style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}
+          >
+            <ThemeArt art={theme.art} />
+          </View>
+          {/* Gradiente preto atual: arte visível no topo, contraste crescente no
+              totem inferior onde ficam nome, insígnias e números. */}
+          <View
+            pointerEvents="none"
+            style={{
+              position: 'absolute',
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: '62%',
+              backgroundColor: palette.bg,
+              opacity: dark ? 0.12 : 0.08,
+            }}
+          />
+          <View
+            pointerEvents="none"
+            style={{
+              position: 'absolute',
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: '48%',
+              backgroundColor: palette.bg,
+              opacity: dark ? 0.24 : 0.2,
+            }}
+          />
+          <View
+            pointerEvents="none"
+            style={{
+              position: 'absolute',
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: '34%',
+              backgroundColor: palette.bg,
+              opacity: dark ? 0.42 : 0.36,
+            }}
+          />
+          <View
+            pointerEvents="none"
+            style={{
+              position: 'absolute',
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: '18%',
+              backgroundColor: palette.bg,
+              opacity: dark ? 0.66 : 0.56,
+            }}
+          />
+        </>
+      )}
 
       <View style={{ height: cardHeight, padding: pad, justifyContent: 'space-between' }}>
         <View
