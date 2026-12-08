@@ -298,7 +298,7 @@ function Home() {
           opacity: pressed ? 0.85 : 1,
         })}
       >
-        <Icon name="lock" size={14} color={palette.limeDeep} />
+        <Icon name="key" size={14} color={palette.limeDeep} />
         <Text
           numberOfLines={1}
           style={{ fontSize: 12, lineHeight: 14, fontWeight: '800', color: palette.ink }}
