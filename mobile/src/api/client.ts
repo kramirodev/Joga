@@ -57,6 +57,7 @@ import type {
   PasskeyOptions,
   Passport,
   PlayerSearchResult,
+  PostalCode,
   Presence,
   Profile,
   Progress,
@@ -557,6 +558,19 @@ export const api = {
     revokeDevice(token: string, deviceId: string) {
       return call<void>(`/auth/devices/${encodeURIComponent(deviceId)}`, {
         method: 'DELETE',
+        token,
+      });
+    },
+  },
+
+  // Consulta de CEP usada no cadastro de quadras e na busca de região do
+  // Passe de Elite. O servidor autentica, aplica rate limit e devolve os
+  // endereços já normalizados; o app nunca consulta o provedor por conta própria.
+  geo: {
+    postalCode(token: string, postalCode: string, number?: string | null) {
+      const digits = postalCode.replace(/\D/g, '');
+      const suffix = number?.trim() ? qs({ number: number.trim() }) : '';
+      return call<PostalCode>(`/geo/postal-codes/${encodeURIComponent(digits)}${suffix}`, {
         token,
       });
     },

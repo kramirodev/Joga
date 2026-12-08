@@ -111,6 +111,7 @@ import { AvatarSheet } from '../ui/AvatarSheet';
 import type { ScreenDef } from './types';
 import { QueueScreen, QueueSearch, SportsSearch } from './queue';
 import { LobbyKeysScreen, lobbyKeyBalance } from './keys';
+import { RegionCep } from './regionCep';
 import { Icon } from '../ui/icons';
 
 const TICKET_PURCHASE_DISABLED_TEXT =
@@ -3598,32 +3599,9 @@ function Region() {
   const { palette } = useTheme();
   const { profile, session, setProfile, loadProfile, seasonPass } = useApp();
   const [radius, setRadius] = useState(profile?.region?.radius_km ?? 8);
-  const [cep, setCep] = useState('');
   const [busy, setBusy] = useState(false);
-  const [cepBusy, setCepBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const cepEnabled = seasonPass?.active === true;
-  const saveCep = async () => {
-    const digits = cep.replace(/\D/g, '');
-    if (digits.length !== 8) {
-      setError('Informe um CEP com 8 dígitos.');
-      return;
-    }
-    if (!session) {
-      return;
-    }
-    setCepBusy(true);
-    setError(null);
-    try {
-      const updated = await api.profile.setRegionCep(session.accessToken, digits, radius);
-      setProfile(updated);
-      nav.toast('Busca por CEP ativada.');
-    } catch {
-      setError('Não foi possível buscar esse CEP agora.');
-    } finally {
-      setCepBusy(false);
-    }
-  };
   const locate = async () => {
     setBusy(true);
     setError(null);
@@ -3690,25 +3668,37 @@ function Region() {
               Busque quadras em outra região pelo CEP. O raio continua sendo o seu.
             </Txt>
             <View style={{ marginTop: 10 }}>
-              <Field label="CEP">
-                <Input
-                  value={cep}
-                  onChangeText={setCep}
-                  keyboardType="number-pad"
-                  maxLength={9}
-                  placeholder="00000-000"
-                />
-              </Field>
-            </View>
-            <View style={{ marginTop: 10 }}>
-              <Btn tone="primary" onPress={saveCep} disabled={cepBusy}>
-                {cepBusy ? 'Buscando…' : 'Buscar por CEP'}
+              <Btn tone="primary" icon="search" go="region-cep">
+                Buscar por CEP
               </Btn>
             </View>
           </>
         ) : (
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 10 }}>
-            <IconBtn icon="search" label="Buscar CEP" go="region-cep-locked" />
+          <Pressable
+            onPress={() => nav.go('region-cep')}
+            accessibilityRole="button"
+            accessibilityLabel="Buscar CEP. Disponível no Passe de Elite."
+            style={({ pressed }) => ({
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 10,
+              marginTop: 10,
+              minHeight: 48,
+              opacity: pressed ? 0.8 : 1,
+            })}
+          >
+            <View
+              style={{
+                width: 42,
+                height: 42,
+                borderRadius: 21,
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: palette.surface2,
+              }}
+            >
+              <Icon name="search" size={17} color={palette.limeDeep} />
+            </View>
             <View style={{ flex: 1 }}>
               <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
                 Declarar intenção em outro lugar
@@ -3718,7 +3708,7 @@ function Region() {
               </Text>
             </View>
             <Text style={{ color: palette.muted }}>▣</Text>
-          </View>
+          </Pressable>
         )}
       </Card>
       <Card>
@@ -3744,29 +3734,6 @@ function Region() {
       <Btn tone="primary" onPress={save} disabled={busy}>
         {busy ? 'Salvando…' : 'Salvar região'}
       </Btn>
-    </Page>
-  );
-}
-
-function RegionCepLocked() {
-  const nav = useNav();
-  return (
-    <Page brandHeader title="Busca por CEP">
-      <StateScreen
-        icon="lock"
-        title="CEP é do Passe de Elite"
-        text="O plano gratuito usa a localização do aparelho. O Passe de Elite libera a busca por outra região."
-        actions={
-          <>
-            <Btn tone="primary" onPress={() => nav.go('season-pass')}>
-              Conhecer o Passe de Elite
-            </Btn>
-            <Btn tone="ghost" go="region">
-              Usar localização
-            </Btn>
-          </>
-        }
-      />
     </Page>
   );
 }
@@ -3798,5 +3765,5 @@ export const coreScreens: ScreenDef[] = [
   { id: 'sports', tab: 'perfil', render: () => <Sports /> },
   { id: 'availability', tab: 'perfil', render: () => <Availability /> },
   { id: 'region', tab: 'perfil', render: () => <Region /> },
-  { id: 'region-cep-locked', tab: 'perfil', render: () => <RegionCepLocked /> },
+  { id: 'region-cep', tab: 'perfil', render: () => <RegionCep /> },
 ];
