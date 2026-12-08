@@ -4,7 +4,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 
 import { EmptyState, SkeletonList } from "../../components/Feedback";
 import { UsersIcon } from "../../components/ui/Icons";
-import { PageHeader, SectionHeading } from "../../components/ui/PageHeader";
+import { PageHeader, SectionHeading, Breadcrumbs } from "../../components/ui/PageHeader";
 import { api } from "../../lib/api";
 import {
   EMPTY_EVENT_FILTERS,
@@ -78,6 +78,7 @@ export function AdminObservabilityUserPage() {
   return (
     <>
       <PageHeader
+        className="admin-observability__header"
         eyebrow="JOGA y ADMINISTRAÇÃO"
         title="Atividade do usuário"
         description={
@@ -85,6 +86,15 @@ export function AdminObservabilityUserPage() {
             Cronologia das ações registradas para a conta{" "}
             <CopyableValue value={userId} label="identificador do usuário" />.
           </>
+        }
+        meta={
+          <Breadcrumbs
+            items={[
+              { label: "Monitoramento", to: "/admin/observability" },
+              { label: "Eventos", to: "/admin/observability/events" },
+              { label: "Atividade do usuário" },
+            ]}
+          />
         }
         actions={
           <div className="admin-actions admin-actions--inline">
@@ -102,7 +112,7 @@ export function AdminObservabilityUserPage() {
         }
       />
 
-      <section className="card">
+      <section className="card admin-observability">
         <SectionHeading
           title="Filtros"
           description="Restrinja a cronologia por período ou categoria."
@@ -159,7 +169,7 @@ export function AdminObservabilityUserPage() {
       </section>
 
       {activityQuery.isSuccess ? (
-        <section className="card">
+        <section className="card admin-observability">
           <ExportControls filters={{ ...activityFilters, userId }} />
         </section>
       ) : null}

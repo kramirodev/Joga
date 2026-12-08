@@ -10,8 +10,14 @@ import type {
   QueueMode,
   Sport,
 } from '../api/types';
+import { useEntryPerf } from '../perf/useEntryPerf';
 import { useApp } from '../state/app';
-import { BETA_COURT_NOTICE, betaCourtBlocked, betaCourtForSearch } from '../state/betaCourt';
+import {
+  BETA_COURT_MODAL_ID,
+  BETA_COURT_NOTICE,
+  betaCourtBlocked,
+  betaCourtForSearch,
+} from '../state/betaCourt';
 import { eloFromProgress } from '../state/elo';
 import { useNav, useTheme } from '../state/context';
 import { shadowColor } from '../ui/theme';
@@ -229,17 +235,23 @@ function SportConfigCard({
       <View style={{ marginTop: 12, gap: 6 }}>
         <Txt variant="label">Quadra</Txt>
         <ChipRow>
-          {QUEUE_COURT_OPTIONS.map((option) => (
-            <Chip
-              key={option}
-              on={court === option}
-              disabled={courtDisabled}
-              accessibilityLabel={`Quadra de ${name}: ${courtLabel(option)}`}
-              onPress={() => onCourtChange(option)}
-            >
-              {courtLabel(option)}
-            </Chip>
-          ))}
+          {QUEUE_COURT_OPTIONS.map((option) => {
+            const blocked = betaCourtBlocked(option);
+            return (
+              <Chip
+                key={option}
+                on={court === option}
+                disabled={courtDisabled}
+                blocked={blocked}
+                accessibilityLabel={`Quadra de ${name}: ${courtLabel(option)}${
+                  blocked ? '. Indisponível nesta versão' : ''
+                }`}
+                onPress={() => onCourtChange(option)}
+              >
+                {courtLabel(option)}
+              </Chip>
+            );
+          })}
         </ChipRow>
         {divergentCourt ? (
           <Txt variant="tiny">Ao confirmar, as buscas deste esporte usam a mesma quadra.</Txt>
@@ -698,7 +710,7 @@ export function QueueScreen() {
   const chooseCourt = useCallback(
     (formatId: string, value: QueueCourtPreference) => {
       if (betaCourtBlocked(value)) {
-        nav.toast(BETA_COURT_NOTICE);
+        nav.openModal(BETA_COURT_MODAL_ID);
         return;
       }
       markTouched();
@@ -943,7 +955,7 @@ export function QueueScreen() {
         : 'ANY';
   const setGlobalCourt = (value: QueueCourtPreference) => {
     if (betaCourtBlocked(value)) {
-      nav.toast(BETA_COURT_NOTICE);
+      nav.openModal(BETA_COURT_MODAL_ID);
       return;
     }
     markTouched();
@@ -1130,14 +1142,21 @@ export function QueueScreen() {
                   { value: 'PRIVATE_ONLY' as const, label: 'Particular' },
                   { value: 'ANY' as const, label: 'Tanto faz' },
                 ].map((option) => {
-                  const active = globalCourt === option.value;
+                  const blocked = betaCourtBlocked(option.value);
+                  const active = !blocked && globalCourt === option.value;
                   return (
                     <Pressable
                       key={option.value}
                       onPress={() => setGlobalCourt(option.value)}
                       disabled={selection.formats.length === 0}
                       accessibilityRole="button"
-                      accessibilityState={{ selected: active }}
+                      accessibilityLabel={`Preferência de quadra: ${option.label}${
+                        blocked ? '. Indisponível nesta versão' : ''
+                      }`}
+                      accessibilityState={{
+                        selected: active,
+                        disabled: selection.formats.length === 0 || blocked,
+                      }}
                       style={({ pressed }) => ({
                         flex: 1,
                         minHeight: 38,
@@ -1145,7 +1164,10 @@ export function QueueScreen() {
                         backgroundColor: active ? palette.surface : 'transparent',
                         alignItems: 'center',
                         justifyContent: 'center',
-                        opacity: selection.formats.length === 0 ? 0.5 : pressed ? 0.8 : 1,
+                        flexDirection: 'row',
+                        gap: 4,
+                        opacity:
+                          selection.formats.length === 0 || blocked ? 0.5 : pressed ? 0.8 : 1,
                         shadowColor,
                         shadowOpacity: active && !dark ? 0.06 : 0,
                         shadowRadius: 6,
@@ -1153,7 +1175,9 @@ export function QueueScreen() {
                       })}
                     >
                       <Text
+                        numberOfLines={1}
                         style={{
+                          flexShrink: 1,
                           fontSize: 12,
                           lineHeight: 16,
                           fontWeight: active ? '800' : '500',
@@ -1162,6 +1186,7 @@ export function QueueScreen() {
                       >
                         {option.label}
                       </Text>
+                      {blocked ? <Icon name="lock" size={12} color={palette.muted} /> : null}
                     </Pressable>
                   );
                 })}
@@ -1902,6 +1927,7 @@ export function QueueSearch() {
     queueReconnecting,
     queueNotice,
     clearQueueNotice,
+    cacheFailed,
   } = useApp();
   const [now, setNow] = useState(() => new Date());
   const [busy, setBusy] = useState(false);
@@ -1909,6 +1935,7 @@ export function QueueSearch() {
   const [error, setError] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(() => queue.length === 0 && !matchedEntry);
   const routed = useRef<string | null>(null);
+  useEntryPerf('queue', !syncing);
 
   const oldest = oldestCreatedAt(queue);
   const tick = useCallback(() => setNow(new Date()), []);
@@ -1989,7 +2016,7 @@ export function QueueSearch() {
   const reload = async () => {
     setError(null);
     try {
-      await loadQueue();
+      await loadQueue({ force: true });
     } catch (cause) {
       const code = cause instanceof ApiError ? cause.code : 'network_unavailable';
       setError(queueFailureMessage(code));
@@ -2162,6 +2189,11 @@ export function QueueSearch() {
           {error}
         </Notice>
       ) : null}
+      {cacheFailed.queue ? (
+        <Notice tone="orange" icon="wifi-off">
+          Mostrando a fila salva neste aparelho. Reconectando para confirmar o estado no servidor.
+        </Notice>
+      ) : null}
       <Btn tone="primary" onPress={() => nav.go('queue', { from: 'queue-search' })}>
         Alterar busca
       </Btn>
@@ -2187,8 +2219,8 @@ export function QueueSearch() {
           Cancelar todas as buscas
         </Btn>
       )}
-      {queueNotice || error ? (
-        <Btn small tone="ghost" onPress={() => (queueNotice ? clearQueueNotice() : reload())}>
+      {queueNotice || error || cacheFailed.queue ? (
+        <Btn small tone="ghost" onPress={() => (queueNotice ? clearQueueNotice() : void reload())}>
           {queueNotice ? 'Dispensar aviso' : 'Reler fila'}
         </Btn>
       ) : null}

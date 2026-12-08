@@ -15,6 +15,8 @@ import {
   financeEventLabel,
   financeFilterKey,
   financeSourceLabel,
+  financeValueKind,
+  financeValueKindLabel,
 } from "../../lib/finance";
 import { formatDate, requestIdOf, shortId } from "../../lib/format";
 import { isoToLocalInput, localInputToIso } from "../../lib/observability";
@@ -46,10 +48,11 @@ function saveFile(file: FinanceExportFile) {
 
 function FinanceTable({ events }: { events: FinanceEvent[] }) {
   return (
-    <div className="admin-table-wrap">
-      <table className="admin-table finance-table">
+    <div className="admin-table-wrap admin-table-wrap--finance">
+      <table className="admin-table admin-table--finance finance-table">
         <caption className="sr-only">
-          Eventos do extrato financeiro, do mais recente para o mais antigo
+          Eventos do extrato financeiro, do mais recente para o mais antigo. Valores de GMV e de
+          repasses aparecem como eventos separados.
         </caption>
         <thead>
           <tr>
@@ -57,45 +60,63 @@ function FinanceTable({ events }: { events: FinanceEvent[] }) {
             <th scope="col">Quando</th>
             <th scope="col">Referência</th>
             <th scope="col" className="finance-table__amount">
-              Valor
+              Valor do evento
             </th>
             <th scope="col">Moeda</th>
             <th scope="col">Origem</th>
           </tr>
         </thead>
         <tbody>
-          {events.map((event) => (
-            <tr key={event.id}>
-              <th scope="row" data-label="Evento">
-                <span className="admin-table__cell">
-                  <strong>{financeEventLabel(event.event_type)}</strong>
-                  <small className="mono">{event.event_type}</small>
-                </span>
-              </th>
-              <td data-label="Quando">{formatDate(event.occurred_at)}</td>
-              <td data-label="Referência">
-                {event.ref_type || event.ref_id ? (
+          {events.map((event) => {
+            const valueKind = financeValueKind(event.event_type);
+            return (
+              <tr key={event.id}>
+                <th scope="row" data-label="Evento">
                   <span className="admin-table__cell">
-                    <strong className="mono">{event.ref_type ?? "—"}</strong>
-                    {event.ref_id ? (
-                      <small className="mono" title={event.ref_id}>
-                        {shortId(event.ref_id)}
+                    <strong>{financeEventLabel(event.event_type)}</strong>
+                    <small className="mono">{event.event_type}</small>
+                  </span>
+                </th>
+                <td data-label="Quando">{formatDate(event.occurred_at)}</td>
+                <td data-label="Referência">
+                  {event.ref_type || event.ref_id ? (
+                    <span className="admin-table__cell">
+                      <strong className="mono">{event.ref_type ?? "—"}</strong>
+                      {event.ref_id ? (
+                        <small className="mono" title={event.ref_id}>
+                          {shortId(event.ref_id)}
+                        </small>
+                      ) : null}
+                    </span>
+                  ) : (
+                    <span className="muted">—</span>
+                  )}
+                </td>
+                <td className="finance-table__amount" data-label="Valor do evento">
+                  <span className="admin-table__cell finance-table__amount-cell">
+                    <strong className="finance-table__money">
+                      {financeAmountLabel(event.amount_cents, event.currency)}
+                    </strong>
+                    {valueKind ? (
+                      <small>
+                        <span
+                          className={`badge ${
+                            valueKind === "gmv" ? "badge--info" : "badge--muted"
+                          }`}
+                        >
+                          {financeValueKindLabel(valueKind)}
+                        </span>
                       </small>
                     ) : null}
                   </span>
-                ) : (
-                  <span className="muted">—</span>
-                )}
-              </td>
-              <td className="finance-table__amount" data-label="Valor">
-                {financeAmountLabel(event.amount_cents, event.currency)}
-              </td>
-              <td data-label="Moeda">
-                <span className="mono">{event.currency}</span>
-              </td>
-              <td data-label="Origem">{financeSourceLabel(event.source)}</td>
-            </tr>
-          ))}
+                </td>
+                <td data-label="Moeda">
+                  <span className="mono">{event.currency}</span>
+                </td>
+                <td data-label="Origem">{financeSourceLabel(event.source)}</td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>
@@ -168,9 +189,10 @@ export function AdminFinancePage() {
   return (
     <>
       <PageHeader
+        className="admin-finance__header"
         eyebrow="JOGA y ADMINISTRAÇÃO"
         title="Financeiro da plataforma"
-        description="Extrato de eventos financeiros da plataforma. A receita de intermediação só é exibida quando houver agregado calculado pelo servidor."
+        description="Extrato de eventos financeiros da plataforma. GMV, repasses e receita da plataforma são leituras distintas: cada uma fica identificada no lançamento ou na legenda abaixo."
         actions={
           <>
             <DataFreshness
@@ -191,11 +213,41 @@ export function AdminFinancePage() {
         }
       />
 
-      <section className="card">
+      <section className="card admin-finance">
         <SectionHeading
           title="Extrato de eventos"
           description="Combine período e tipo de evento para encontrar lançamentos específicos."
         />
+
+        <dl className="finance-legend" aria-label="Como ler os valores">
+          <div className="finance-legend__item">
+            <dt>
+              <span className="badge badge--info">GMV</span>
+            </dt>
+            <dd>
+              Valor bruto de um pagamento aprovado. É marcado como GMV na linha do evento e não
+              inclui a comissão da plataforma.
+            </dd>
+          </div>
+          <div className="finance-legend__item">
+            <dt>
+              <span className="badge badge--muted">Repasse</span>
+            </dt>
+            <dd>
+              Valor liberado ao estabelecimento. Aparece como um evento próprio, separado do
+              pagamento que originou a reserva.
+            </dd>
+          </div>
+          <div className="finance-legend__item">
+            <dt>
+              <span className="finance-legend__term">Receita da plataforma</span>
+            </dt>
+            <dd>
+              Comissão calculada pelo servidor. Não é exibida como valor de evento e não deve ser
+              somada ao GMV nem aos repasses.
+            </dd>
+          </div>
+        </dl>
 
         <form
           className="filters-form"
@@ -291,7 +343,7 @@ export function AdminFinancePage() {
       </section>
 
       {eventsQuery.isSuccess ? (
-        <section className="card">
+        <section className="card admin-finance">
           <SectionHeading
             title="Exportar"
             description="O CSV é gerado pelo servidor com os filtros aplicados. O endpoint limita o download a 200 eventos."

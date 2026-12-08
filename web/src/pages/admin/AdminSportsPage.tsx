@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 
 import { EmptyState, ErrorNotice, InfoNotice, SkeletonList } from "../../components/Feedback";
 import { SelectField, TextareaField, TextField } from "../../components/ui/Field";
@@ -333,6 +333,7 @@ export function AdminSportsPage() {
   useDocumentTitle("Esportes");
   const queryClient = useQueryClient();
   const toast = useToast();
+  const catalogRef = useRef<HTMLElement>(null);
 
   const [formMode, setFormMode] = useState<"create" | "edit" | null>(null);
   const [editingSlug, setEditingSlug] = useState<string | null>(null);
@@ -439,6 +440,11 @@ export function AdminSportsPage() {
         description: "A alteração foi registrada na auditoria.",
       });
       await queryClient.invalidateQueries({ queryKey: queryKeys.adminSports });
+      // Se a linha perder o botão que abriu o diálogo, o foco cai no body;
+      // devolvemos para o catálogo para o teclado não perder o lugar.
+      requestAnimationFrame(() => {
+        if (document.activeElement === document.body) catalogRef.current?.focus();
+      });
     },
     onError: (caught) => setStatusError(caught),
   });
@@ -699,7 +705,12 @@ export function AdminSportsPage() {
         description="Catálogo estruturado, prévia de exibição, publicação com motivo e tabela de tickets com invariante protegido."
       />
 
-      <section className="card">
+      <section
+        className="card admin-sports"
+        ref={catalogRef}
+        tabIndex={-1}
+        aria-label="Catálogo de modalidades"
+      >
         <SectionHeading
           title="Catálogo de modalidades"
           description="Formatos definem equipe, participantes, duração, períodos, pontuação e posições."
@@ -735,7 +746,7 @@ export function AdminSportsPage() {
                   <span className="sport-row__icon" aria-hidden="true">
                     {iconGlyph(sport.icon_key)}
                   </span>
-                  <div>
+                  <div className="sport-row__text">
                     <strong>{sport.name}</strong>
                     <small className="mono">{sport.slug}</small>
                     <small>{sport.formats.length} formato(s)</small>
@@ -752,7 +763,10 @@ export function AdminSportsPage() {
                     <span className="badge badge--muted">+{sport.formats.length - 4}</span>
                   ) : null}
                 </div>
-                <span className={sport.active ? "badge badge--success" : "badge badge--muted"}>
+                <span
+                  className={`${sport.active ? "badge badge--success" : "badge badge--muted"} sport-row__status`}
+                >
+                  <span className="sr-only">Situação: </span>
                   {sport.active ? "Publicado" : "Desativado"}
                 </span>
                 <div className="sport-row__actions">
@@ -789,7 +803,7 @@ export function AdminSportsPage() {
       </section>
 
       {formMode ? (
-        <section className="grid grid--sidebar" id="sport-form">
+        <section className="grid grid--sidebar admin-sports" id="sport-form">
           <div className="card card--form">
             <SectionHeading
               title={formMode === "edit" ? `Editar ${draft.name || "esporte"}` : "Novo esporte"}
@@ -1172,7 +1186,7 @@ export function AdminSportsPage() {
         </section>
       ) : null}
 
-      <section className="card">
+      <section className="card admin-sports">
         <SectionHeading
           title="Preço e tickets"
           description="Seis faixas, k sugerido, invariante e preço por jogador. O override exige motivo."
@@ -1249,9 +1263,15 @@ export function AdminSportsPage() {
               <thead>
                 <tr>
                   <th scope="col">Faixa</th>
-                  <th scope="col">Teto</th>
-                  <th scope="col">k sugerido</th>
-                  <th scope="col">Por jogador</th>
+                  <th scope="col" className="num">
+                    Teto
+                  </th>
+                  <th scope="col" className="num">
+                    k sugerido
+                  </th>
+                  <th scope="col" className="num">
+                    Por jogador
+                  </th>
                   <th scope="col">Invariante</th>
                   <th scope="col">Ação</th>
                 </tr>
@@ -1263,9 +1283,9 @@ export function AdminSportsPage() {
                       <strong>{band.label}</strong>
                       <small className="mono">{band.code}</small>
                     </th>
-                    <td>{formatMoney(band.max_price_cents)}</td>
-                    <td>{band.tickets}</td>
-                    <td>{formatMoney(band.player_price_cents)}</td>
+                    <td className="num">{formatMoney(band.max_price_cents)}</td>
+                    <td className="num">{band.tickets}</td>
+                    <td className="num">{formatMoney(band.player_price_cents)}</td>
                     <td>
                       <span
                         className={
@@ -1305,8 +1325,8 @@ export function AdminSportsPage() {
         title={statusTarget?.action === "activate" ? "Publicar esporte" : "Desativar esporte"}
         description={
           statusTarget?.action === "activate"
-            ? "A modalidade volta a aparecer no catálogo quando o preço estiver configurado. O motivo é obrigatório."
-            : "A modalidade deixa de aparecer no catálogo. O histórico é preservado. O motivo é obrigatório."
+            ? "A modalidade volta a aparecer no catálogo do app quando o preço estiver configurado. O motivo é obrigatório e fica na auditoria."
+            : "A modalidade deixa de aparecer no catálogo do app; o histórico e os formatos são preservados. O motivo é obrigatório e fica na auditoria."
         }
         label="Motivo"
         value={statusReason}
@@ -1321,6 +1341,7 @@ export function AdminSportsPage() {
           statusTarget?.action === "activate" ? "Publicar esporte" : "Desativar esporte"
         }
         tone={statusTarget?.action === "deactivate" ? "danger" : "default"}
+        initialFocus={statusTarget?.action === "deactivate" ? "cancel" : "reason"}
         busy={statusMutation.isPending}
         onConfirm={confirmStatus}
         onClose={() => {

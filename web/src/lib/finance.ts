@@ -31,6 +31,25 @@ export function financeEventLabel(value: string): string {
   return EVENT_TYPE_LABELS.get(value) ?? value;
 }
 
+/**
+ * Natureza do valor quando o evento tem um significado financeiro inequívoco:
+ * `payment.approved` é venda bruta (GMV) e `venue.released` é repasse ao
+ * estabelecimento. Demais eventos mantêm o valor apenas como registro do
+ * evento, sem rótulo de GMV/repasse — a comissão da plataforma é calculada no
+ * servidor e não aparece neste extrato.
+ */
+export type FinanceValueKind = "gmv" | "transfer";
+
+export function financeValueKind(eventType: string): FinanceValueKind | null {
+  if (eventType === "payment.approved") return "gmv";
+  if (eventType === "venue.released") return "transfer";
+  return null;
+}
+
+export function financeValueKindLabel(kind: FinanceValueKind): string {
+  return kind === "gmv" ? "GMV" : "Repasse";
+}
+
 const SOURCE_LABELS: Record<string, string> = {
   api: "API",
   webhook: "Webhook",

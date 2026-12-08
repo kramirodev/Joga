@@ -104,7 +104,7 @@ def _seed_purchase_payment(connection: Connection) -> uuid.UUID:
     purchase_payment_id = uuid.uuid4()
     connection.execute(
         text("INSERT INTO users (id, tag, status) VALUES (:id, :tag, 'active')"),
-        {"id": user_id, "tag": f"#T{user_id.hex[:3].upper()}"},
+        {"id": user_id, "tag": f"#{user_id.hex[:4].upper()}"},
     )
     connection.execute(
         text(
@@ -225,7 +225,8 @@ def test_payment_fees_migration_is_additive_and_reversible(
 
     command.downgrade(config, PREVIOUS_REVISION)
     connection.commit()
-    assert connection.scalar(text("SELECT to_regclass('payment_fees')")) is None
+    assert connection.scalar(text("SELECT version_num FROM alembic_version")) == PREVIOUS_REVISION
+    assert _columns(connection, "payment_fees") == set()
 
     command.upgrade(config, "head")
     connection.commit()

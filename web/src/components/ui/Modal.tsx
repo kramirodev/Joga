@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 
 import { CloseIcon } from "./Icons";
 import { TextareaField } from "./Field";
+import { usePresence } from "./usePresence";
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -33,6 +34,7 @@ export function Modal({
   const dialogRef = useRef<HTMLDivElement>(null);
   const previouslyFocused = useRef<HTMLElement | null>(null);
   const onCloseRef = useRef(onClose);
+  const { mounted, closing } = usePresence(open);
 
   useEffect(() => {
     onCloseRef.current = onClose;
@@ -79,22 +81,25 @@ export function Modal({
     return () => {
       document.removeEventListener("keydown", handleKeyDown);
       document.body.classList.remove("modal-open");
-      previouslyFocused.current?.focus();
+      // A ação confirmada pode remover o próprio botão que abriu o diálogo.
+      if (previouslyFocused.current?.isConnected) previouslyFocused.current.focus();
     };
   }, [open]);
 
-  if (!open) return null;
+  if (!mounted) return null;
 
   return createPortal(
     <div
-      className="modal-overlay"
+      className={closing ? "modal-overlay is-closing" : "modal-overlay"}
+      aria-hidden={closing || undefined}
+      inert={closing || undefined}
       onMouseDown={(event) => {
         if (closeOnOverlay && event.target === event.currentTarget) onClose();
       }}
     >
       <div
         ref={dialogRef}
-        className={`modal modal--${size}`}
+        className={closing ? `modal modal--${size} is-closing` : `modal modal--${size}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
@@ -161,7 +166,13 @@ export function ConfirmDialog({
       size="sm"
       footer={
         <>
-          <button type="button" className="button button--ghost" onClick={onClose} disabled={busy}>
+          <button
+            type="button"
+            className="button button--ghost"
+            onClick={onClose}
+            disabled={busy}
+            data-autofocus
+          >
             {cancelLabel}
           </button>
           <button
@@ -201,6 +212,11 @@ interface ReasonDialogProps {
   busy?: boolean;
   /** Bloqueia a confirmação além do motivo (ex.: invariante de preço violado). */
   confirmDisabled?: boolean;
+  /**
+   * Em ação destrutiva, o foco começa em "Cancelar"; quem vai digitar o motivo
+   * usa Tab. O padrão continua sendo o campo de motivo.
+   */
+  initialFocus?: "reason" | "cancel";
   children?: ReactNode;
   onConfirm: () => void;
   onClose: () => void;
@@ -221,6 +237,7 @@ export function ReasonDialog({
   tone = "default",
   busy = false,
   confirmDisabled = false,
+  initialFocus = "reason",
   children,
   onConfirm,
   onClose,
@@ -243,7 +260,13 @@ export function ReasonDialog({
       size="md"
       footer={
         <>
-          <button type="button" className="button button--ghost" onClick={onClose} disabled={busy}>
+          <button
+            type="button"
+            className="button button--ghost"
+            onClick={onClose}
+            disabled={busy}
+            data-autofocus={initialFocus === "cancel" ? true : undefined}
+          >
             Cancelar
           </button>
           <button
@@ -275,7 +298,7 @@ export function ReasonDialog({
           minLength={minLength}
           required
           rows={4}
-          data-autofocus
+          data-autofocus={initialFocus === "reason" ? true : undefined}
         />
       </form>
     </Modal>

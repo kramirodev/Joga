@@ -369,3 +369,86 @@ export function courtFromLabel(value: string): 'PUBLIC_ONLY' | 'PRIVATE_ONLY' | 
   }
   return 'ANY';
 }
+
+/** Slots de horário do lobby: meia hora, sempre arredondando para cima. */
+export const TIME_SLOT_MINUTES = 30;
+
+/** `HH:MM` válido em 24 h; qualquer outro texto devolve `null`. */
+export function normalizeClock(value: string): string | null {
+  const cleaned = value.trim();
+  const match = /^(\d{1,2}):(\d{1,2})$/.exec(cleaned);
+  if (!match) {
+    return null;
+  }
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  if (hours > 23 || minutes > 59) {
+    return null;
+  }
+  return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
+}
+
+/**
+ * Arredonda um horário para o próximo slot de `step` minutos.
+ * `19:01` → `19:30`, `19:30` → `19:30`, `19:31` → `20:00`.
+ * Texto inválido ou que passaria da meia-noite devolve `null`.
+ */
+export function roundUpTimeSlot(value: string, step = TIME_SLOT_MINUTES): string | null {
+  const normalized = normalizeClock(value);
+  if (!normalized || step <= 0) {
+    return null;
+  }
+  const [hours, minutes] = normalized.split(':').map(Number);
+  const total = hours * 60 + minutes;
+  const rounded = Math.ceil(total / step) * step;
+  if (rounded >= 24 * 60) {
+    return null;
+  }
+  return `${String(Math.floor(rounded / 60)).padStart(2, '0')}:${String(rounded % 60).padStart(
+    2,
+    '0',
+  )}`;
+}
+
+/** Converte `AAAA-MM-DD` em data local ao meio-dia (nunca desloca pelo fuso). */
+export function dateKeyToLocalDate(key: string): Date | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key.trim());
+  if (!match) {
+    return null;
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(year, month - 1, day, 12, 0, 0, 0);
+  if (
+    Number.isNaN(date.getTime()) ||
+    date.getFullYear() !== year ||
+    date.getMonth() !== month - 1 ||
+    date.getDate() !== day
+  ) {
+    return null;
+  }
+  return date;
+}
+
+/** Data local → `AAAA-MM-DD` (o contrato do servidor). */
+export function localDateToKey(date: Date): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(
+    date.getDate(),
+  ).padStart(2, '0')}`;
+}
+
+/** "dezembro de 2026", usado no cabeçalho do calendário. */
+export function monthYearLabel(date: Date): string {
+  return `${MONTHS_FULL[date.getMonth()]} de ${date.getFullYear()}`;
+}
+
+/** Data completa curta para o campo: "Ter, 8 dez". */
+export function fieldDate(value: string): string {
+  const date = dateKeyToLocalDate(value);
+  if (!date) {
+    return value;
+  }
+  const weekday = WEEKDAYS[date.getDay()];
+  return `${weekday.charAt(0).toUpperCase()}${weekday.slice(1)}, ${date.getDate()} ${MONTHS[date.getMonth()]}`;
+}

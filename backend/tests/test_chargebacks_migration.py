@@ -10,6 +10,7 @@ import os
 import uuid
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 from alembic import command
@@ -192,7 +193,7 @@ def test_chargebacks_migration_is_additive_and_reversible(
     _insert_chargeback(connection, payment_id)
     connection.commit()
 
-    invalid_rows = [
+    invalid_rows: list[dict[str, Any]] = [
         {"status": "DECIDED"},
         {"amount_cents": -1},
     ]
@@ -233,8 +234,8 @@ def test_chargebacks_migration_is_additive_and_reversible(
     connection.commit()
     command.downgrade(config, PREVIOUS_REVISION)
     connection.commit()
-    assert connection.scalar(text("SELECT to_regclass('chargebacks')")) is None
     assert connection.scalar(text("SELECT version_num FROM alembic_version")) == PREVIOUS_REVISION
+    assert _columns(connection, "chargebacks") == set()
 
     connection.execute(
         text("INSERT INTO finance_events (id, event_type) VALUES (:id, 'chargeback.decided')"),

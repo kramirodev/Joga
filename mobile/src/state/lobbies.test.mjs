@@ -6,6 +6,7 @@ import {
   discoverableLobby,
   forgetLobbyForUser,
   lobbyCourtLabel,
+  lobbyCreateFailure,
   lobbyErrorCopy,
   lobbyFilterParams,
   lobbyModesForFilter,
@@ -135,6 +136,47 @@ test('erros de lobby viram texto curto sem código cru', () => {
   assert.match(lobbyErrorCopy('insufficient_tickets'), /ingressos/);
   assert.equal(lobbyErrorCopy('codigo_novo'), 'Não foi possível agora. Tente de novo.');
   assert.doesNotMatch(lobbyErrorCopy('codigo_novo'), /codigo_novo/);
+});
+
+test('criar lobby distingue indisponível, rede, validação e conflito', () => {
+  const unavailable = lobbyCreateFailure('', 404);
+  assert.equal(unavailable.kind, 'unavailable');
+  assert.equal(unavailable.retry, false);
+  assert.match(unavailable.message, /não está disponível nesta versão/i);
+
+  const offline = lobbyCreateFailure('network_unavailable', 0);
+  assert.equal(offline.kind, 'network');
+  assert.equal(offline.retry, true);
+  assert.match(offline.message, /conexão/i);
+
+  const validation = lobbyCreateFailure('invalid_start_time', 400);
+  assert.equal(validation.kind, 'validation');
+  assert.equal(validation.retry, true);
+  assert.match(validation.message, /30 min/);
+
+  const key = lobbyCreateFailure('lobby_key_required', 409);
+  assert.equal(key.kind, 'conflict');
+  assert.equal(key.retry, false);
+  assert.equal(key.cta, 'keys');
+  assert.match(key.message, /Chave de Lobby/);
+
+  const active = lobbyCreateFailure('active_lobby_exists', 409);
+  assert.equal(active.cta, 'lobbies');
+  assert.match(active.message, /já tem um lobby ativo/);
+
+  const unknown = lobbyCreateFailure('codigo_novo', 418);
+  assert.equal(unknown.kind, 'unknown');
+  assert.equal(unknown.retry, true);
+  assert.doesNotMatch(unknown.message, /codigo_novo/);
+  assert.match(unknown.message, /criar o lobby/i);
+});
+
+test('status 404 vira indisponível mesmo sem código conhecido', () => {
+  assert.equal(lobbyCreateFailure('request_failed', 404).kind, 'unavailable');
+  assert.equal(lobbyCreateFailure('request_failed', 405).kind, 'unavailable');
+  assert.equal(lobbyCreateFailure('request_failed', 501).kind, 'unavailable');
+  assert.equal(lobbyCreateFailure('request_failed', 422).kind, 'validation');
+  assert.equal(lobbyCreateFailure('request_failed', 500).kind, 'network');
 });
 
 test('memória de lobbies é por conta e não duplica ids', () => {

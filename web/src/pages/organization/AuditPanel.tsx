@@ -49,7 +49,7 @@ export function AuditPanel({ organizationId }: { organizationId: string }) {
   }, [events, search]);
 
   return (
-    <section className="card">
+    <section className="card audit-panel">
       <SectionHeading
         title="Auditoria"
         description="Trilha append-only das ações administrativas desta organização."
@@ -86,27 +86,41 @@ export function AuditPanel({ organizationId }: { organizationId: string }) {
             : "Ajuste a busca para encontrar outro evento."}
         </EmptyState>
       ) : (
-        <ul className="audit-list">
+        <ul className="audit-list" aria-label="Eventos de auditoria">
           {filtered.map((event) => (
             <li key={event.id} className="audit-row">
+              <span className="audit-row__marker" aria-hidden="true">
+                <ShieldIcon size={14} />
+              </span>
               <div className="audit-row__main">
-                <strong>{auditActionLabel(event.action)}</strong>
-                <small>
-                  {auditResourceLabel(event.resource_type)}
-                  {event.resource_id ? (
-                    <>
-                      {" "}
-                      · <span className="mono">#{shortId(event.resource_id)}</span>
-                    </>
-                  ) : null}
-                </small>
-                <small>
-                  Ator: {event.actor_user_id ? `#${shortId(event.actor_user_id)}` : "sistema"} ·{" "}
-                  {formatDate(event.created_at)}
-                </small>
+                <div className="audit-row__head">
+                  <strong>{auditActionLabel(event.action)}</strong>
+                  <time className="audit-row__time tabular-nums" dateTime={event.created_at}>
+                    {formatDate(event.created_at)}
+                  </time>
+                </div>
+                <p className="audit-row__line">
+                  <span className="audit-row__label">Alvo</span>
+                  <span>
+                    {auditResourceLabel(event.resource_type)}
+                    {event.resource_id ? (
+                      <span className="mono"> #{shortId(event.resource_id)}</span>
+                    ) : null}
+                  </span>
+                </p>
+                <p className="audit-row__line">
+                  <span className="audit-row__label">Ator</span>
+                  <span>
+                    {event.actor_user_id ? (
+                      <span className="mono">#{shortId(event.actor_user_id)}</span>
+                    ) : (
+                      "Sistema"
+                    )}
+                  </span>
+                </p>
               </div>
               {event.details ? (
-                <details>
+                <details className="audit-row__details">
                   <summary>Detalhes técnicos</summary>
                   <pre>{JSON.stringify(event.details, null, 2)}</pre>
                 </details>

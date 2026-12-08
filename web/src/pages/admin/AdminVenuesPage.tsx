@@ -333,7 +333,7 @@ export function AdminVenuesPage() {
       return;
     }
     if (first === "reason") {
-      document.querySelector<HTMLElement>("[data-autofocus]")?.focus();
+      document.querySelector<HTMLElement>(".modal textarea[data-autofocus]")?.focus();
       return;
     }
     document.getElementById(first)?.focus();
@@ -364,7 +364,7 @@ export function AdminVenuesPage() {
         description="Consulte as quadras de todas as organizações, suspenda ou reative com motivo e corrija dados cadastrais. As ações preservam reservas, histórico e valores."
       />
 
-      <section className="card">
+      <section className="card admin-venues">
         <SectionHeading
           title="Todas as quadras"
           description="A busca considera nome, cidade e endereço. A suspensão vale imediatamente para a descoberta e para novas reservas."
@@ -455,7 +455,7 @@ export function AdminVenuesPage() {
               : "Quando uma organização cadastrar uma quadra, ela aparece aqui para moderação."}
           </EmptyState>
         ) : (
-          <div className="admin-table-wrap">
+          <div className="admin-table-wrap admin-table-wrap--venues">
             <table className="admin-table admin-table--venues">
               <caption className="sr-only">
                 Quadras de todas as organizações, com status, visibilidade, espaços e ações de
@@ -484,12 +484,15 @@ export function AdminVenuesPage() {
                   return (
                     <tr key={venue.id}>
                       <th scope="row" data-label="Quadra">
-                        <span className="admin-table__cell">
+                        <span className="admin-table__cell admin-table__cell--venue">
                           <strong>{venue.name}</strong>
                           <small>
                             {venue.city ?? "Cidade não informada"}
                             {venue.state ? `/${venue.state}` : ""}
                           </small>
+                          {venue.address_line ? (
+                            <small className="admin-table__address">{venue.address_line}</small>
+                          ) : null}
                         </span>
                       </th>
                       <td data-label="Organização">
@@ -522,7 +525,9 @@ export function AdminVenuesPage() {
                         <span className="admin-table__cell">{spacesLabel(venue)}</span>
                       </td>
                       <td data-label="Criada em" className="admin-table__hide-medium">
-                        <span className="admin-table__cell">{formatDay(venue.created_at)}</span>
+                        <span className="admin-table__cell admin-table__date">
+                          {formatDay(venue.created_at)}
+                        </span>
                       </td>
                       <td data-label="Ações" className="admin-table__actions">
                         <div className="sport-row__actions">
@@ -601,6 +606,7 @@ export function AdminVenuesPage() {
         maxLength={500}
         confirmLabel={statusTarget?.action === "suspend" ? "Suspender quadra" : "Reativar quadra"}
         tone={statusTarget?.action === "suspend" ? "danger" : "default"}
+        initialFocus={statusTarget?.action === "suspend" ? "cancel" : "reason"}
         busy={statusMutation.isPending}
         onConfirm={confirmStatus}
         onClose={closeStatus}

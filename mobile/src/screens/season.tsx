@@ -3,8 +3,10 @@ import { Pressable, View } from 'react-native';
 
 import { api } from '../api/client';
 import type { TrackLevel } from '../api/types';
+import { useEntryPerf } from '../perf/useEntryPerf';
 import { useApp } from '../state/app';
 import { useNav, useTheme } from '../state/context';
+import { useNetworkSummary } from '../state/useNetworkSummary';
 import {
   Badge,
   Btn,
@@ -26,6 +28,7 @@ import {
 } from '../ui/kit';
 import { cents, dateOnly, number } from '../ui/datetime';
 import { catalogStatusLabel } from '../ui/catalog';
+import { networkPassState, networkSampleCopy, networkStrongestLead } from '../ui/networkSummary';
 import { Kicker, Muted, ScreenHero, SectionTitle } from '../ui/editorial';
 import { displayFamily } from '../ui/theme';
 import { Icon } from '../ui/icons';
@@ -49,6 +52,7 @@ function useSeasonData() {
   const [now] = useState(() => Date.now());
   const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
+  useEntryPerf('season', loaded);
   useEffect(() => {
     let active = true;
     loadSeason()
@@ -69,7 +73,7 @@ function useSeasonData() {
   const retry = () => {
     setLoaded(false);
     setFailed(false);
-    loadSeason()
+    loadSeason({ force: true })
       .catch(() => setFailed(true))
       .finally(() => setLoaded(true));
   };
@@ -111,9 +115,10 @@ function Season() {
     seasonPass,
     seasonPassUnavailable,
     loadSeasonPass,
-    network,
-    loadStats,
+    cacheFailed,
+    refreshCore,
   } = useApp();
+  const networkState = useNetworkSummary(7);
   useEffect(() => {
     if (seasonPassUnavailable && !billingCatalog) {
       loadBillingCatalog().catch(() => undefined);
@@ -124,11 +129,6 @@ function Season() {
       loadSeasonPass().catch(() => undefined);
     }
   }, [loadSeasonPass, seasonPass, seasonPassUnavailable]);
-  useEffect(() => {
-    if (!network) {
-      loadStats().catch(() => undefined);
-    }
-  }, [network, loadStats]);
   const seasonCode = progress?.season.code ?? '2026-Q4';
   if (!loaded) {
     return (
@@ -166,10 +166,36 @@ function Season() {
   };
   const seasonPassLoading = !seasonPass && !seasonPassUnavailable;
   const eliteAvailable = Boolean(seasonPass?.purchase_available && seasonPass?.offer);
-  const networkHasPass = seasonPass ? seasonPass.active : Boolean(network?.has_pass);
+  const networkSummary = networkState.summary;
+  const networkPass = networkSummary ? networkPassState(networkSummary.pass_only) : null;
+  const networkStrongest = networkSummary ? networkStrongestLead(networkSummary) : null;
+  const networkLine = networkSummary
+    ? `${networkSampleCopy(networkSummary)}${
+        networkStrongest ? ` Onde é mais forte: ${networkStrongest}.` : ''
+      }`
+    : networkState.failed
+      ? 'Não foi possível carregar a rede agora.'
+      : 'Consultando a rede…';
+  const networkEliteLine =
+    networkPass === 'pass_required'
+      ? 'Quadras e horários são grátis. Densidade e ocupação são do Passe de Elite.'
+      : networkPass === 'insufficient_sample'
+        ? 'Amostra insuficiente nesta janela. A liberação volta quando a rede atingir o mínimo.'
+        : 'Quadras, densidade e ocupação em faixas — nenhum jogador é identificado.';
   return (
     <Page brandHeader rightNode={<Muted>{`${days} dias restantes`}</Muted>}>
       <View style={{ paddingTop: 4, gap: 18 }}>
+        {cacheFailed.season || cacheFailed.seasonPass || cacheFailed.network ? (
+          <View style={{ gap: 8 }}>
+            <Notice tone="orange" icon="wifi-off">
+              Mostrando a temporada salva neste aparelho. A atualização falhou; o progresso no
+              servidor não foi alterado.
+            </Notice>
+            <Btn small block={false} tone="ghost" onPress={() => void refreshCore({ force: true })}>
+              Tentar atualizar
+            </Btn>
+          </View>
+        ) : null}
         <View style={{ gap: 2 }}>
           <View
             style={{
@@ -401,18 +427,10 @@ function Season() {
             SISTEMA REDE
           </Text>
           <Text style={{ marginTop: 6, fontSize: 13, lineHeight: 18, color: palette.softOnInk }}>
-            {network
-              ? network.sample_size > 0
-                ? `${network.sample_size} partidas na amostra de ${network.window_days} dias.${
-                    network.peak_band ? ` Pico de movimento: ${network.peak_band}.` : ''
-                  }`
-                : 'Sem amostra suficiente para mostrar o movimento da rede.'
-              : 'Aguardando a amostra da rede.'}
+            {networkLine}
           </Text>
           <Text style={{ marginTop: 10, fontSize: 12.5, lineHeight: 17, color: palette.softOnInk }}>
-            {network && !networkHasPass
-              ? 'Quadras mais usadas são grátis. Mapa, densidade e ocupação são do Passe de Elite.'
-              : 'Quadras, densidade e ocupação em faixas — nenhum jogador é identificado.'}
+            {networkEliteLine}
           </Text>
           <Text
             style={{

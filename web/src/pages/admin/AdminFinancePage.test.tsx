@@ -157,6 +157,37 @@ describe("AdminFinancePage", () => {
     expect(call?.search.get("offset")).toBe("0");
   });
 
+  it("separa GMV, repasse e receita da plataforma", async () => {
+    stubFetch((url) => {
+      if (url.pathname === "/api/v1/admin/finance/events") {
+        return jsonResponse(listResponse(url, [firstEvent, secondEvent], 2));
+      }
+      return jsonResponse({ detail: { code: "not_found" } }, 404);
+    });
+    renderPage();
+
+    const table = await screen.findByRole("table");
+    expect(
+      within(table).getByRole("columnheader", { name: "Valor do evento" }),
+    ).toBeInTheDocument();
+
+    const gmv = within(table).getByText("GMV");
+    const transfer = within(table).getByText("Repasse");
+    expect(gmv).toHaveClass("badge--info");
+    expect(transfer).toHaveClass("badge--muted");
+
+    expect(screen.getByText(/Comissão calculada pelo servidor/)).toBeInTheDocument();
+    expect(within(table).getByText("Pagamento aprovado").closest("th")).toHaveAttribute(
+      "data-label",
+      "Evento",
+    );
+    expect(
+      within(table)
+        .getByText(/129,90/)
+        .closest("span"),
+    ).toHaveClass("finance-table__amount-cell");
+  });
+
   it("aplica filtros de período e tipo de evento", async () => {
     const fetchMock = stubFetch((url) => {
       if (url.pathname === "/api/v1/admin/finance/events") {

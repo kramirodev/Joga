@@ -3,11 +3,14 @@ import { View } from 'react-native';
 
 import { api, ApiError } from '../api/client';
 import type { LobbyKeyLedgerEntry, LobbyKeys } from '../api/types';
+import { cache, CACHE_TTL, userCacheKey } from '../cache';
+import { useEntryPerf } from '../perf/useEntryPerf';
 import { useApp } from '../state/app';
 import { useNav, useTheme } from '../state/context';
 import { shortDateTime, dateOnly } from '../ui/datetime';
 import { ScreenHero, SectionTitle } from '../ui/editorial';
 import { Icon } from '../ui/icons';
+import { ReferralBlock } from './referral';
 import {
   Badge,
   Btn,
@@ -26,6 +29,16 @@ import { Text } from '../ui/text';
 import { displayFamily } from '../ui/theme';
 
 type LedgerFilter = 'all' | 'gained' | 'used';
+
+/** Rota ainda ausente no backend: a tela não inventa saldo nem erro técnico. */
+function isMissingKeysError(error: unknown): boolean {
+  if (!(error instanceof ApiError)) {
+    return false;
+  }
+  return (
+    error.status === 404 || error.code === 'not_found' || error.code === 'lobby_keys_unavailable'
+  );
+}
 
 export function lobbyKeyBalance(data: LobbyKeys | null): number | null {
   if (!data) {
@@ -150,36 +163,51 @@ export function LobbyKeysScreen() {
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>(
     session ? 'loading' : 'ready',
   );
+  const [stale, setStale] = useState(false);
   const [retry, setRetry] = useState(0);
   const [filter, setFilter] = useState<LedgerFilter>('all');
+  useEntryPerf('lobby-keys', status !== 'loading');
 
   useEffect(() => {
     if (!session) {
       return;
     }
+    const key = userCacheKey('lobbyKeys', session.userId);
+    if (!key) {
+      return;
+    }
     let active = true;
-    api.lobbyKeys
-      .get(session.accessToken)
-      .then((value) => {
-        if (active) {
-          setData(value);
-          setStatus('ready');
-        }
+    const apply = (value: LobbyKeys | null) => {
+      if (!active) {
+        return;
+      }
+      setData(value);
+      setStatus('ready');
+      setStale(false);
+    };
+    cache
+      .load(key, () => api.lobbyKeys.get(session.accessToken), {
+        ttlMs: CACHE_TTL.keys,
+        onUpdate: (value) => apply(value),
+        onRevalidateError: (error) => {
+          if (!active) {
+            return;
+          }
+          if (isMissingKeysError(error)) {
+            apply(null);
+            return;
+          }
+          // Mantém o extrato salvo e sinaliza que a atualização falhou.
+          setStale(true);
+        },
       })
+      .then((result) => apply(result.data))
       .catch((error) => {
         if (!active) {
           return;
         }
-        const code = error instanceof ApiError ? error.code : '';
-        const notFound =
-          (error instanceof ApiError && error.status === 404) ||
-          code === 'not_found' ||
-          code === 'lobby_keys_unavailable';
-        if (notFound) {
-          // Rota ainda ausente no backend: a tela segue no estado normal, com
-          // saldo "—" e extrato vazio, sem explicar o contrato ao jogador.
-          setData(null);
-          setStatus('ready');
+        if (isMissingKeysError(error)) {
+          apply(null);
           return;
         }
         setStatus('error');
@@ -207,6 +235,9 @@ export function LobbyKeysScreen() {
     setStatus('loading');
     setRetry((value) => value + 1);
   }, []);
+  const retryCached = useCallback(() => {
+    setRetry((value) => value + 1);
+  }, []);
 
   if (status === 'loading') {
     return (
@@ -232,6 +263,15 @@ export function LobbyKeysScreen() {
           {expiresAt ? `Expira em ${dateOnly(expiresAt)}` : 'Expira no fim da temporada'}
         </Txt>
       </Row>
+
+      {stale && data ? (
+        <View style={{ gap: 8 }}>
+          <Notice tone="orange" icon="wifi-off">
+            Mostrando o extrato salvo neste aparelho. Não foi possível atualizar agora.
+          </Notice>
+          <TextBtn onPress={retryCached}>Tentar atualizar</TextBtn>
+        </View>
+      ) : null}
 
       {status === 'error' ? (
         <View style={{ gap: 8 }}>
@@ -304,25 +344,12 @@ export function LobbyKeysScreen() {
             </View>
             <TextBtn onPress={() => nav.go('season-track')}>Ver trilha</TextBtn>
           </Row>
-          <View
-            style={{
-              marginTop: 12,
-              paddingTop: 12,
-              borderTopWidth: 1,
-              borderTopColor: palette.line,
-            }}
-          >
-            <Row between gap={12} style={{ alignItems: 'flex-start' }}>
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <Txt variant="label">Indicação: +1 chave por indicação válida</Txt>
-                <Txt variant="tiny" style={{ marginTop: 3 }}>
-                  Liberada quando o amigo convidado concluir a primeira partida real.
-                </Txt>
-              </View>
-              <TextBtn onPress={() => nav.go('add-friend')}>Indicar</TextBtn>
-            </Row>
-          </View>
         </Card>
+      </View>
+
+      <View style={{ gap: 10 }}>
+        <SectionTitle>Indicação</SectionTitle>
+        <ReferralBlock key={session?.userId ?? 'anon'} />
       </View>
 
       <View style={{ gap: 10 }}>

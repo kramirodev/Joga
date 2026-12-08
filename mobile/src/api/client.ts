@@ -49,6 +49,8 @@ import type {
   MyClanRequest,
   MyRating,
   Network,
+  NetworkSummary,
+  NetworkWindowDays,
   Notification,
   PassReceipt,
   PassSubscription,
@@ -57,6 +59,7 @@ import type {
   PasskeyOptions,
   Passport,
   PlayerSearchResult,
+  PostalCode,
   Presence,
   Profile,
   Progress,
@@ -65,6 +68,7 @@ import type {
   QueueSelectionPayload,
   QueueStateResponse,
   Ranking,
+  ReferralOverview,
   ResultView,
   SeasonPassState,
   Sport,
@@ -85,6 +89,8 @@ import type {
 import { APP_BUILD, APP_VERSION, CLIENT_NAME, CLIENT_PLATFORM } from './version';
 import { isExplicitSessionRevocation } from './refreshPolicy';
 import { retryTokenAfterRefresh } from './tokenRetry';
+import { cache } from '../cache';
+import { recordRequest } from '../perf/metrics';
 
 // Configure pela variável de ambiente EXPO_PUBLIC_API_URL.
 // Sem a variável, usa o backend local via `adb reverse tcp:8000 tcp:8000`.
@@ -133,6 +139,16 @@ export function describeApiError(error: unknown): string {
 }
 
 const REQUEST_TIMEOUT_MS = 15_000;
+
+/**
+ * Depois de uma escrita bem-sucedida o snapshot salvo pode ser anterior à
+ * mutação. Limpar o cache força a próxima leitura a esperar o servidor (em vez
+ * de mostrar o dado velho por até o TTL). Presença e autenticação não alteram
+ * dados de tela e ficam de fora.
+ */
+function isCacheNeutralMutation(path: string): boolean {
+  return path.includes('/presence/') || path.startsWith('/auth/');
+}
 
 /**
  * Resultado explícito do refresh. `unavailable` cobre rede/timeout/5xx/429 e
@@ -206,14 +222,28 @@ async function call<T>(path: string, init: Init = {}, allowRefresh = true): Prom
   let response: Response;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), init.timeoutMs ?? REQUEST_TIMEOUT_MS);
+  const method = init.method ?? 'GET';
+  const startedAt = Date.now();
   try {
     response = await fetch(`${API_BASE_URL}${path}`, {
-      method: init.method ?? 'GET',
+      method,
       headers,
       body: form ?? (init.body === undefined ? undefined : JSON.stringify(init.body)),
       signal: controller.signal,
     });
+    recordRequest({
+      method,
+      path,
+      durationMs: Date.now() - startedAt,
+      ok: response.ok,
+    });
   } catch (error) {
+    recordRequest({
+      method,
+      path,
+      durationMs: Date.now() - startedAt,
+      ok: false,
+    });
     if (error instanceof Error && error.name === 'AbortError') {
       throw new ApiError(0, 'request_timeout');
     }
@@ -284,6 +314,12 @@ async function call<T>(path: string, init: Init = {}, allowRefresh = true): Prom
         unauthorizedHandled = true;
       }
     }
+  }
+
+  if (response.ok && method !== 'GET' && !isCacheNeutralMutation(path)) {
+    // A escrita pode ter mudado qualquer recurso visível; a próxima leitura
+    // encontra cache vazio e espera o servidor, em vez de repetir o snapshot.
+    void cache.clearAll();
   }
 
   if (response.status === 204) {
@@ -427,7 +463,10 @@ export const api = {
       password: string,
       displayName: string | null,
       device?: { name: string; platform: string },
+      referral?: { code?: string | null; installationId?: string | null },
     ) {
+      const code = referral?.code?.trim();
+      const installationId = referral?.installationId?.trim();
       return call<Tokens>('/auth/email/register', {
         method: 'POST',
         body: {
@@ -436,7 +475,11 @@ export const api = {
           password,
           ...(displayName?.trim() ? { display_name: displayName.trim() } : {}),
           ...(device ? { device_name: device.name, platform: device.platform } : {}),
+          // O convite é opcional; um código vazio não entra no payload.
+          ...(code ? { referral_code: code } : {}),
+          ...(installationId ? { installation_id: installationId } : {}),
         },
+        headers: installationId ? { 'X-Installation-Id': installationId } : undefined,
       });
     },
     emailPasswordLogin(
@@ -562,6 +605,19 @@ export const api = {
     },
   },
 
+  // Consulta de CEP usada no cadastro de quadras e na busca de região do
+  // Passe de Elite. O servidor autentica, aplica rate limit e devolve os
+  // endereços já normalizados; o app nunca consulta o provedor por conta própria.
+  geo: {
+    postalCode(token: string, postalCode: string, number?: string | null) {
+      const digits = postalCode.replace(/\D/g, '');
+      const suffix = number?.trim() ? qs({ number: number.trim() }) : '';
+      return call<PostalCode>(`/geo/postal-codes/${encodeURIComponent(digits)}${suffix}`, {
+        token,
+      });
+    },
+  },
+
   profile: {
     catalog() {
       return call<{ sports: Sport[] }>('/sports');
@@ -595,7 +651,7 @@ export const api = {
         token,
       });
     },
-    /** Tema do cartão público; `null` volta ao padrão do app. */
+    /** Card do perfil público; `null` volta ao card padrão. */
     updateTheme(token: string, themeId: string | null) {
       return call<{ theme_id: string | null }>('/me/theme', {
         method: 'PUT',
@@ -794,6 +850,13 @@ export const api = {
         token,
       });
     },
+    /**
+     * Libera um espaço do perfil. O servidor responde 204 mesmo se o espaço já
+     * estiver vazio; 404 `slot_not_found` só para espaço fora de 1..3.
+     */
+    unequipBadge(token: string, slot: number) {
+      return call<void>(`/me/progress/badges/equip/${slot}`, { method: 'DELETE', token });
+    },
     missions(token: string) {
       return call<{ week_start: string; missions: Mission[] }>('/me/progress/missions', { token });
     },
@@ -808,6 +871,19 @@ export const api = {
   lobbyKeys: {
     get(token: string) {
       return call<LobbyKeys>('/me/lobby-keys', { token });
+    },
+  },
+
+  /**
+   * Indicação por código. O install id é opaco (UUID no SecureStore) e só
+   * ajuda o servidor na checagem de autoindicação; nunca identifica hardware.
+   */
+  referral: {
+    get(token: string, installationId?: string | null) {
+      return call<ReferralOverview>('/me/referral', {
+        token,
+        headers: installationId ? { 'X-Installation-Id': installationId } : undefined,
+      });
     },
   },
 
@@ -1050,6 +1126,23 @@ export const api = {
   seasonPass: {
     state(token: string) {
       return call<SeasonPassState>('/me/season-pass', { token });
+    },
+  },
+
+  /**
+   * Resumo agregado da rede. `pass_only` é decidido no servidor: `available`
+   * vem antes de qualquer número e listas `null` significam "não liberado".
+   */
+  network: {
+    summary(
+      token: string,
+      input: { region?: string; windowDays: NetworkWindowDays } = { windowDays: 7 },
+    ) {
+      const region = input.region?.trim();
+      return call<NetworkSummary>(
+        `/network/summary${qs({ region: region || undefined, window_days: input.windowDays })}`,
+        { token },
+      );
     },
   },
 

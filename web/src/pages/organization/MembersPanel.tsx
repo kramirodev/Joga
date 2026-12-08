@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { EmptyState, ErrorNotice, SkeletonList } from "../../components/Feedback";
@@ -25,6 +25,18 @@ function assignableRoles(role: Role): Role[] {
   return role === "OWNER" ? ["OWNER", "ADMIN", "OPERATOR"] : ["OPERATOR"];
 }
 
+/**
+ * O que cada papel pode fazer, em linguagem de produto.
+ *
+ * A tela nunca mostra o identificador técnico da permissão: o vínculo é
+ * descrito pelo efeito que o papel tem na organização.
+ */
+const ROLE_HINTS: Record<Role, string> = {
+  OWNER: "Controla a organização, os membros e o destino do repasse.",
+  ADMIN: "Gerencia operadores, estabelecimentos, quadras e reservas.",
+  OPERATOR: "Opera reservas e quadras, sem alterar papéis ou o repasse.",
+};
+
 function MemberRow({
   member,
   organizationId,
@@ -33,6 +45,7 @@ function MemberRow({
   onChanged,
   onNotice,
   onError,
+  onRemoved,
 }: {
   member: Member;
   organizationId: string;
@@ -41,6 +54,7 @@ function MemberRow({
   onChanged: () => Promise<void>;
   onNotice: (title: string) => void;
   onError: (error: unknown) => void;
+  onRemoved: () => void;
 }) {
   const navigate = useNavigate();
   const [role, setRole] = useState<Role>(member.role);
@@ -48,6 +62,7 @@ function MemberRow({
   const manageable = actorRole === "OWNER" || (actorRole === "ADMIN" && member.role === "OPERATOR");
   const isSelf = member.user_id === currentUserId;
   const displayName = member.display_name || "Membro sem nome";
+  const roleHint = ROLE_HINTS[member.role];
 
   const changeRole = useMutation({
     mutationFn: (nextRole: Role) => api.changeMemberRole(organizationId, member.user_id, nextRole),
@@ -69,6 +84,7 @@ function MemberRow({
       }
       await onChanged();
       onNotice("Membro removido.");
+      onRemoved();
     },
     onError,
   });
@@ -104,7 +120,7 @@ function MemberRow({
             value={role}
             onChange={(event) => setRole(event.target.value as Role)}
             disabled={busy}
-            hint={undefined}
+            hint={roleHint}
           >
             {assignableRoles(actorRole).map((option) => (
               <option key={option} value={option}>
@@ -113,15 +129,18 @@ function MemberRow({
             ))}
           </SelectField>
         ) : (
-          <span className={`badge badge--${member.role.toLowerCase()}`}>
-            {roleLabel(member.role)}
-          </span>
+          <>
+            <span className={`badge badge--${member.role.toLowerCase()}`}>
+              {roleLabel(member.role)}
+            </span>
+            {roleHint ? <small className="member-row__role-note">{roleHint}</small> : null}
+          </>
         )}
         {isSelf ? <span className="badge badge--muted">você</span> : null}
       </div>
 
       {manageable ? (
-        <div className="member-row__actions">
+        <div className="member-row__actions" role="group" aria-label={`Ações de ${displayName}`}>
           <button
             type="button"
             className="button button--small"
@@ -183,12 +202,33 @@ export function MembersPanel({
 }) {
   const queryClient = useQueryClient();
   const toast = useToast();
+  const sectionRef = useRef<HTMLElement>(null);
+  const [focusRequest, setFocusRequest] = useState(0);
   const [newMemberId, setNewMemberId] = useState("");
   const [newMemberRole, setNewMemberRole] = useState<Role>("OPERATOR");
   const [idError, setIdError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<unknown>(null);
   const canManageMembers = organization.role !== "OPERATOR";
   const roles = assignableRoles(organization.role);
+
+  /**
+   * A linha removida leva embora o botão que abriu o diálogo. Sem um destino
+   * estável, o foco cairia no body; devolvemos para a região de membros.
+   *
+   * O foco é aplicado em um efeito (depois do commit), não em
+   * `requestAnimationFrame`: assim ele roda depois da limpeza do `Modal`, que
+   * devolve o foco ao gatilho. Com rAF a ordem dependia de quem chegava
+   * primeiro e o botão ainda montado (refetch pendente) recuperava o foco.
+   */
+  useEffect(() => {
+    if (focusRequest === 0) return;
+    const section = sectionRef.current;
+    if (section?.isConnected) section.focus();
+  }, [focusRequest]);
+
+  function restoreFocus() {
+    setFocusRequest((count) => count + 1);
+  }
 
   const invalidate = async () => {
     await Promise.all([
@@ -228,7 +268,12 @@ export function MembersPanel({
   const hasError = error ?? actionError;
 
   return (
-    <section className="stack">
+    <section
+      className="stack members-panel"
+      ref={sectionRef}
+      tabIndex={-1}
+      aria-label="Membros e permissões"
+    >
       <div className="card">
         <SectionHeading
           title="Membros e permissões"
@@ -264,6 +309,7 @@ export function MembersPanel({
                 actorRole={organization.role}
                 currentUserId={currentUserId}
                 onChanged={invalidate}
+                onRemoved={restoreFocus}
                 onNotice={(title) => toast.push({ title })}
                 onError={(caught) => {
                   setActionError(caught);

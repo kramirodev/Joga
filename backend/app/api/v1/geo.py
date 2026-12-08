@@ -21,7 +21,9 @@ from app.modules.geo.service import (
     PostalCodeResolver,
     PostalCodeService,
 )
+from app.modules.identity.clock import utcnow
 from app.modules.identity.sessions import AuthenticatedSession
+from app.modules.passes.service import active_pass_entitlement
 from app.modules.profile.cep import BrasilApiCepResolver
 from app.modules.ratelimit.service import RateLimitExceeded
 from app.modules.ratelimit.service import enforce as enforce_rate_limit
@@ -92,6 +94,12 @@ def resolve_postal_code(
     service: Annotated[PostalCodeService, Depends(get_postal_code_service)],
     number: Annotated[str | None, Query(max_length=20)] = None,
 ) -> PostalCodeResponse:
+    # CEP é benefício do Passe de Elite (assinatura ou passe de temporada).
+    # A checagem vem antes do rate limit de propósito: quem não tem passe não
+    # gasta cota nem chega ao provedor externo.
+    if not active_pass_entitlement(session, current.user_id, utcnow()).active:
+        raise _error("pass_required", status.HTTP_403_FORBIDDEN)
+
     try:
         enforce_rate_limit(
             session,

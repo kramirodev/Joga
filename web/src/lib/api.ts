@@ -41,6 +41,8 @@ import type {
   FinanceEventListResponse,
   FinanceExportFile,
   GeocodingPrecision,
+  InsightsOverviewFilters,
+  InsightsOverviewResponse,
   MarkAllReadResponse,
   Member,
   MemberListResponse,
@@ -485,6 +487,21 @@ function financeQuery(filters: FinanceEventFilters): URLSearchParams {
   if (filters.from) query.set("from", filters.from);
   if (filters.to) query.set("to", filters.to);
   if (filters.eventType) query.set("event_type", filters.eventType);
+  return query;
+}
+
+/**
+ * Query da visão geral de inteligência (`GET /admin/insights/overview`).
+ * Todos os filtros são opcionais no contrato; o servidor decide o período
+ * padrão quando `from`/`to` não são enviados.
+ */
+function insightsQuery(filters: InsightsOverviewFilters): URLSearchParams {
+  const query = new URLSearchParams();
+  if (filters.from) query.set("from", filters.from);
+  if (filters.to) query.set("to", filters.to);
+  if (filters.sport) query.set("sport", filters.sport);
+  if (filters.city) query.set("city", filters.city);
+  if (filters.mode) query.set("mode", filters.mode);
   return query;
 }
 
@@ -1671,5 +1688,20 @@ export const api = {
       blob: await response.blob(),
       filename: filename ?? "finance-events.csv",
     };
+  },
+
+  /**
+   * Visão geral de inteligência do produto. O endpoint é exclusivo de
+   * administração da plataforma e devolve os 12 cartões em uma única resposta;
+   * cartões sem fonte disponível vêm com `available: false` e `reason`.
+   */
+  getAdminInsightsOverview(
+    filters: InsightsOverviewFilters = {},
+  ): Promise<InsightsOverviewResponse> {
+    const query = insightsQuery(filters);
+    const suffix = query.toString();
+    return request<InsightsOverviewResponse>(
+      `/admin/insights/overview${suffix ? `?${suffix}` : ""}`,
+    );
   },
 };

@@ -13,7 +13,8 @@ import { tabId, tabPanelId } from "../../components/ui/tab-ids";
 import { useToast } from "../../components/ui/toast-context";
 import { adminErrorMessage, isForbidden } from "../../lib/admin";
 import { api } from "../../lib/api";
-import { formatError, formatMoney, requestIdOf } from "../../lib/format";
+import { formatCep } from "../../lib/cep";
+import { formatDay, formatError, formatMoney, requestIdOf } from "../../lib/format";
 import { queryKeys } from "../../lib/query";
 import { useDocumentTitle } from "../../lib/useDocumentTitle";
 import {
@@ -506,28 +507,23 @@ export function AdminVenueDetailPage() {
   const canReviewPhotos = photosQuery.data?.can_review ?? false;
 
   return (
-    <>
+    <div className="admin-venue-detail">
       <Breadcrumbs items={[{ label: "Quadras", to: "/admin/venues" }, { label: detail.name }]} />
 
       <PageHeader
         eyebrow="JOGA y ADMINISTRAÇÃO"
         title={detail.name}
         description={
-          <>
+          <span className="venue-detail__badges">
             <span
               className={detail.status === "active" ? "badge badge--success" : "badge badge--muted"}
             >
               {detail.status === "active" ? "Ativa" : "Inativa"}
-            </span>{" "}
-            <span className="badge badge--info">
-              {detail.organization_name || "Organização não informada"}
-            </span>{" "}
-            <span className="inline-meta">
-              <MapPinIcon size={15} />
-              {[detail.city, detail.state].filter(Boolean).join(" · ") || "Local não informado"}
-              {detail.address_line ? ` · ${detail.address_line}` : ""}
             </span>
-          </>
+            <span className={detail.is_public ? "badge badge--info" : "badge badge--muted"}>
+              {detail.is_public ? "Pública" : "Privada"}
+            </span>
+          </span>
         }
         actions={
           <Link className="button button--ghost" to="/admin/venues">
@@ -535,6 +531,52 @@ export function AdminVenueDetailPage() {
           </Link>
         }
       />
+
+      <dl className="admin-meta venue-detail__meta" aria-label="Dados da quadra">
+        <div className="venue-detail__meta-wide">
+          <dt>Endereço</dt>
+          <dd>{detail.address_line || "Endereço não informado"}</dd>
+        </div>
+        <div>
+          <dt>Organização</dt>
+          <dd>{detail.organization_name || "Organização não informada"}</dd>
+        </div>
+        <div>
+          <dt>Localização</dt>
+          <dd>
+            <MapPinIcon size={14} />
+            {[detail.city, detail.state].filter(Boolean).join(" · ") || "Local não informado"}
+          </dd>
+        </div>
+        <div>
+          <dt>CEP</dt>
+          <dd>{detail.postal_code ? formatCep(detail.postal_code) : "CEP não informado"}</dd>
+        </div>
+        <div>
+          <dt>Coordenadas</dt>
+          <dd>
+            {detail.latitude === null || detail.longitude === null
+              ? "Não informadas"
+              : `${detail.latitude}, ${detail.longitude}`}
+          </dd>
+        </div>
+        <div>
+          <dt>Espaços</dt>
+          <dd>
+            {detail.spaces_count === 0
+              ? "Nenhum espaço"
+              : `${detail.active_spaces_count} de ${detail.spaces_count} ${
+                  detail.spaces_count === 1 ? "espaço ativo" : "espaços ativos"
+                }`}
+          </dd>
+        </div>
+        <div>
+          <dt>Atualizada em</dt>
+          <dd>
+            <time dateTime={detail.updated_at}>{formatDay(detail.updated_at)}</time>
+          </dd>
+        </div>
+      </dl>
 
       <Tabs
         items={[
@@ -553,6 +595,7 @@ export function AdminVenueDetailPage() {
       />
 
       <div
+        key={tab}
         role="tabpanel"
         id={tabPanelId("admin-venue-detail", tab)}
         aria-labelledby={tabId("admin-venue-detail", tab)}
@@ -818,8 +861,8 @@ export function AdminVenueDetailPage() {
                           <span className="schedule-row__main">
                             <strong>{weekdayLabel(item.weekday)}</strong>
                             <small>
-                              {clock(item.start_time)}–{clock(item.end_time)} ·{" "}
-                              {formatMoney(item.price_cents)} · {item.slot_minutes} min
+                              {clock(item.start_time)} às {clock(item.end_time)} ·{" "}
+                              {formatMoney(item.price_cents)} · vaga de {item.slot_minutes} min
                             </small>
                           </span>
                           <div className="schedule-row__actions">
@@ -827,6 +870,9 @@ export function AdminVenueDetailPage() {
                               type="button"
                               className="button button--small"
                               onClick={() => openWindow(item)}
+                              aria-label={`Editar janela de ${weekdayLabel(item.weekday)}, das ${clock(
+                                item.start_time,
+                              )} às ${clock(item.end_time)}`}
                             >
                               Editar
                             </button>
@@ -838,6 +884,9 @@ export function AdminVenueDetailPage() {
                                 setWindowDeleteReason("");
                                 setWindowDeleteTarget(item);
                               }}
+                              aria-label={`Remover janela de ${weekdayLabel(
+                                item.weekday,
+                              )}, das ${clock(item.start_time)} às ${clock(item.end_time)}`}
                             >
                               Remover
                             </button>
@@ -870,6 +919,8 @@ export function AdminVenueDetailPage() {
                       requestId={requestIdOf(businessHoursQuery.error)}
                       onRetry={() => void businessHoursQuery.refetch()}
                     />
+                  ) : businessHoursQuery.isPending ? (
+                    <SkeletonList rows={2} label="Carregando expediente..." />
                   ) : businessHours.length === 0 ? (
                     <EmptyState title="Nenhum expediente" icon={<ClockIcon size={26} />}>
                       Cadastre os dias e horários de funcionamento.
@@ -881,7 +932,7 @@ export function AdminVenueDetailPage() {
                           <span className="schedule-row__main">
                             <strong>{weekdayLabel(item.weekday)}</strong>
                             <small>
-                              {clock(item.opens_at)}–{clock(item.closes_at)}
+                              {clock(item.opens_at)} às {clock(item.closes_at)}
                             </small>
                           </span>
                           <div className="schedule-row__actions">
@@ -889,6 +940,7 @@ export function AdminVenueDetailPage() {
                               type="button"
                               className="button button--small"
                               onClick={() => openHours(item)}
+                              aria-label={`Editar expediente de ${weekdayLabel(item.weekday)}`}
                             >
                               Editar
                             </button>
@@ -900,6 +952,7 @@ export function AdminVenueDetailPage() {
                                 setHoursDeleteReason("");
                                 setHoursDeleteTarget(item);
                               }}
+                              aria-label={`Remover expediente de ${weekdayLabel(item.weekday)}`}
                             >
                               Remover
                             </button>
@@ -1147,6 +1200,7 @@ export function AdminVenueDetailPage() {
         maxLength={500}
         confirmLabel="Remover janela"
         tone="danger"
+        initialFocus="cancel"
         busy={deleteWindowMutation.isPending}
         onConfirm={confirmDeleteWindow}
         onClose={() => {
@@ -1184,6 +1238,7 @@ export function AdminVenueDetailPage() {
         maxLength={500}
         confirmLabel="Remover expediente"
         tone="danger"
+        initialFocus="cancel"
         busy={deleteHoursMutation.isPending}
         onConfirm={confirmDeleteHours}
         onClose={() => {
@@ -1196,6 +1251,6 @@ export function AdminVenueDetailPage() {
           <ErrorNotice message={venueError(deleteHoursMutation.error)} />
         ) : null}
       </ReasonDialog>
-    </>
+    </div>
   );
 }

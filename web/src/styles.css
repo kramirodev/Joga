@@ -1,5 +1,5 @@
 /* ============================================================
-   JOGA — sistema visual editorial (painel web)
+   JOGA â€” sistema visual editorial (painel web)
    Tokens, tipografia e componentes base.
    Tema claro/escuro por prefers-color-scheme com override de
    teste em document.documentElement.dataset.theme.
@@ -52,7 +52,7 @@
   vertical-align: middle;
 }
 
-/* ---------- Tokens: tema claro (padrão) ---------- */
+/* ---------- Tokens: tema claro (padrÃ£o) ---------- */
 
 :root {
   color-scheme: light;
@@ -67,7 +67,7 @@
   --accent-text: #c62828;
   --on-accent: #ffffff;
 
-  /* aliases legados consumidos pelas páginas atuais */
+  /* aliases legados consumidos pelas pÃ¡ginas atuais */
   --bg: var(--surface);
   --bg-soft: var(--surface-soft);
   --surface-2: var(--surface-soft);
@@ -80,8 +80,8 @@
   --brand-strong: var(--accent-text);
   --brand-ink: var(--on-accent);
   --coral: var(--accent-text);
-  /* estados: sucesso/alerta usam tinta + ícone/rótulo (W4);
-     --error é o nome canônico de estado, --danger fica para ação destrutiva */
+  /* estados: sucesso/alerta usam tinta + Ã­cone/rÃ³tulo (W4);
+     --error Ã© o nome canÃ´nico de estado, --danger fica para aÃ§Ã£o destrutiva */
   --success: var(--ink);
   --warning: var(--ink);
   --error: var(--accent-text);
@@ -115,10 +115,17 @@
   --space-8: 2rem;
   --space-10: 2.5rem;
 
-  --duration-fast: 120ms;
-  --duration-base: 190ms;
-  --duration-slow: 300ms;
-  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  /* Movimento (DS §Motion): estado 100 ms, entrada 220 ms, saída 150 ms. */
+  --duration-state: 100ms;
+  --duration-enter: 220ms;
+  --duration-exit: 150ms;
+  --ease-state: ease-out;
+  --ease-enter: cubic-bezier(0.2, 0, 0, 1);
+  --ease-exit: cubic-bezier(0.3, 0, 1, 1);
+  /* Aliases consumidos pelo CSS atual; apontam para os tokens do DS. */
+  --duration-fast: var(--duration-state);
+  --duration-base: var(--duration-enter);
+  --ease: var(--ease-enter);
 
   font-family: var(--font-body);
   font-size: 16px;
@@ -207,7 +214,7 @@ body.drawer-open {
 a {
   color: var(--accent-text);
   text-decoration: none;
-  transition: color var(--duration-fast) var(--ease);
+  transition: color var(--duration-state) var(--ease-state);
 }
 
 a:hover {
@@ -335,7 +342,7 @@ pre {
   background: var(--ink);
   color: var(--surface);
   font-weight: 600;
-  transition: transform var(--duration-fast) var(--ease);
+  transition: transform var(--duration-state) var(--ease-state);
 }
 
 .skip-link:focus {
@@ -457,13 +464,19 @@ pre {
   line-height: 1.35;
   white-space: nowrap;
   transition:
-    background var(--duration-fast) var(--ease),
-    color var(--duration-fast) var(--ease);
+    background var(--duration-state) var(--ease-state),
+    color var(--duration-state) var(--ease-state),
+    transform var(--duration-state) var(--ease-state);
 }
 
 .app-nav__link:hover {
   background: var(--surface-soft);
   color: var(--ink);
+}
+
+/* Press: resposta curta e mecânica, inclusive na faixa móvel. */
+.app-nav__link:active {
+  transform: translateY(1px);
 }
 
 .app-nav__link.is-active {
@@ -556,8 +569,8 @@ pre {
   margin-left: auto;
 }
 
-/* Alvos de toque do header ≥ 44 px em qualquer largura; antes só o breakpoint
-   de 760 px aumentava os botões e a faixa 761–980 px ficava com 36 px. */
+/* Alvos de toque do header â‰¥ 44 px em qualquer largura; antes sÃ³ o breakpoint
+   de 760 px aumentava os botÃµes e a faixa 761â€“980 px ficava com 36 px. */
 .app-header__actions .button,
 .app-header__actions .icon-button {
   min-height: 2.75rem;
@@ -595,7 +608,7 @@ pre {
   min-width: 0;
   margin: 0 auto;
   padding: 2rem 2rem 3rem;
-  animation: page-in var(--duration-slow) var(--ease) both;
+  animation: page-in var(--duration-enter) var(--ease-enter) both;
 }
 
 .page:focus {
@@ -729,6 +742,11 @@ pre {
   background: var(--surface);
 }
 
+/* Formulários inline aparecem no fluxo: mesma entrada de painel do DS. */
+.card--form {
+  animation: panel-in var(--duration-enter) var(--ease-enter) both;
+}
+
 .grid {
   display: grid;
   gap: 1.25rem;
@@ -830,10 +848,10 @@ pre {
   text-align: center;
   white-space: nowrap;
   transition:
-    background var(--duration-fast) var(--ease),
-    border-color var(--duration-fast) var(--ease),
-    color var(--duration-fast) var(--ease),
-    transform var(--duration-fast) var(--ease);
+    background var(--duration-state) var(--ease-state),
+    border-color var(--duration-state) var(--ease-state),
+    color var(--duration-state) var(--ease-state),
+    transform var(--duration-state) var(--ease-state);
 }
 
 .button:hover:not(:disabled) {
@@ -975,13 +993,18 @@ pre {
   background: transparent;
   color: var(--ink-muted);
   transition:
-    background var(--duration-fast) var(--ease),
-    color var(--duration-fast) var(--ease);
+    background var(--duration-state) var(--ease-state),
+    color var(--duration-state) var(--ease-state),
+    transform var(--duration-state) var(--ease-state);
 }
 
 .icon-button:hover {
   background: var(--surface-soft);
   color: var(--ink);
+}
+
+.icon-button:active {
+  transform: scale(0.94);
 }
 
 .icon-button--small {
@@ -1128,9 +1151,8 @@ pre {
   color: var(--ink);
   font-size: 0.9rem;
   transition:
-    border-color var(--duration-fast) var(--ease),
-    box-shadow var(--duration-fast) var(--ease),
-    background var(--duration-fast) var(--ease);
+    border-color var(--duration-state) var(--ease-state),
+    background var(--duration-state) var(--ease-state);
 }
 
 .input::placeholder,
@@ -1332,12 +1354,17 @@ pre {
   font-weight: 500;
   white-space: nowrap;
   transition:
-    color var(--duration-fast) var(--ease),
-    border-color var(--duration-fast) var(--ease);
+    color var(--duration-state) var(--ease-state),
+    border-color var(--duration-state) var(--ease-state),
+    transform var(--duration-state) var(--ease-state);
 }
 
 .tab:hover {
   color: var(--ink);
+}
+
+.tab:active {
+  transform: translateY(1px);
 }
 
 .tab--active {
@@ -1367,7 +1394,7 @@ pre {
 
 .tab-panel {
   outline: none;
-  animation: panel-in var(--duration-base) var(--ease) both;
+  animation: panel-in var(--duration-enter) var(--ease-enter) both;
 }
 
 .segmented {
@@ -1397,12 +1424,17 @@ pre {
   font-size: 0.78rem;
   font-weight: 600;
   transition:
-    background var(--duration-fast) var(--ease),
-    color var(--duration-fast) var(--ease);
+    background var(--duration-state) var(--ease-state),
+    color var(--duration-state) var(--ease-state),
+    transform var(--duration-state) var(--ease-state);
 }
 
 .segmented__item:hover {
   color: var(--ink);
+}
+
+.segmented__item:active {
+  transform: translateY(1px);
 }
 
 .segmented__item.is-active {
@@ -1462,6 +1494,7 @@ pre {
   color: var(--ink);
   font-size: 0.84rem;
   line-height: 1.5;
+  animation: panel-in var(--duration-enter) var(--ease-enter) both;
 }
 
 .notice__icon {
@@ -1525,6 +1558,7 @@ pre {
   border: 1px dashed var(--divider);
   border-radius: var(--radius-md);
   background: var(--surface);
+  animation: panel-in var(--duration-enter) var(--ease-enter) both;
 }
 
 .state-block--empty h3 {
@@ -1590,16 +1624,22 @@ pre {
 }
 
 .skeleton {
+  position: relative;
   display: block;
+  overflow: hidden;
   border-radius: 6px;
-  background: linear-gradient(
-    90deg,
-    var(--surface-soft) 20%,
-    var(--divider) 40%,
-    var(--surface-soft) 60%
-  );
-  background-size: 220% 100%;
-  animation: skeleton-pulse 1.4s ease-in-out infinite;
+  background: var(--surface-soft);
+}
+
+/* O brilho do skeleton anda em `transform` (não em background-position),
+   mantendo o custo de pintura baixo durante o carregamento. */
+.skeleton::after {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent 0%, var(--divider) 50%, transparent 100%);
+  content: "";
+  transform: translateX(-100%);
+  animation: skeleton-sweep 1.4s ease-in-out infinite;
 }
 
 .skeleton--line {
@@ -1831,12 +1871,18 @@ pre {
   gap: 1rem;
   padding: 1rem 1.15rem;
   color: var(--ink);
-  transition: background var(--duration-fast) var(--ease);
+  transition:
+    background var(--duration-state) var(--ease-state),
+    transform var(--duration-state) var(--ease-state);
 }
 
 .orgs-card:hover {
   background: var(--surface-soft);
   color: var(--ink);
+}
+
+.orgs-card:active {
+  transform: translateY(1px);
 }
 
 .orgs-card__identity {
@@ -1881,8 +1927,8 @@ pre {
   flex: 0 0 auto;
   color: var(--ink-muted);
   transition:
-    color var(--duration-fast) var(--ease),
-    transform var(--duration-fast) var(--ease);
+    color var(--duration-state) var(--ease-state),
+    transform var(--duration-state) var(--ease-state);
 }
 
 .orgs-card:hover .orgs-card__arrow {
@@ -2055,14 +2101,19 @@ pre {
   color: var(--text);
   text-align: left;
   transition:
-    border-color var(--duration-fast) var(--ease),
-    background var(--duration-fast) var(--ease);
+    border-color var(--duration-state) var(--ease-state),
+    background var(--duration-state) var(--ease-state),
+    transform var(--duration-state) var(--ease-state);
 }
 
 .space-card:hover,
 .space-card--active {
   border-color: var(--brand);
   background: color-mix(in srgb, var(--accent) 5%, transparent);
+}
+
+.space-card:active {
+  transform: translateY(1px);
 }
 
 .space-card__main {
@@ -2481,7 +2532,7 @@ pre {
   line-height: 1.1;
 }
 
-/* A nota do cartão não é um valor: volta ao corpo pequeno e sem tabular. */
+/* A nota do cartÃ£o nÃ£o Ã© um valor: volta ao corpo pequeno e sem tabular. */
 .financial-summary dd.financial-summary__note {
   color: var(--muted);
   font-size: 0.7rem;
@@ -2638,13 +2689,18 @@ pre {
   color: var(--text);
   text-align: left;
   transition:
-    border-color var(--duration-fast) var(--ease),
-    background var(--duration-fast) var(--ease);
+    border-color var(--duration-state) var(--ease-state),
+    background var(--duration-state) var(--ease-state),
+    transform var(--duration-state) var(--ease-state);
 }
 
 .moderation-item:hover {
   border-color: var(--line-strong);
   background: color-mix(in srgb, var(--ink) 3%, transparent);
+}
+
+.moderation-item:active {
+  transform: translateY(1px);
 }
 
 .moderation-item--active {
@@ -2761,12 +2817,14 @@ pre {
 .modal-overlay {
   position: fixed;
   inset: 0;
-  z-index: 120;
+  /* Acima do drawer (130): um diÃ¡logo aberto a partir do detalhe precisa
+     cobrir o prÃ³prio drawer, inclusive no celular. */
+  z-index: 140;
   display: grid;
   place-items: center;
   padding: 1rem;
   background: rgb(0 0 0 / 55%);
-  animation: overlay-in var(--duration-base) var(--ease) both;
+  animation: overlay-in var(--duration-enter) var(--ease-enter) both;
 }
 
 .modal {
@@ -2779,7 +2837,18 @@ pre {
   border-radius: var(--radius-lg);
   background: var(--surface);
   box-shadow: var(--shadow-lg);
-  animation: modal-in var(--duration-base) var(--ease) both;
+  animation: modal-in var(--duration-enter) var(--ease-enter) both;
+}
+
+/* Saída em 150 ms: o portal permanece montado apenas durante o gesto de
+   fechar; `inert` + `aria-hidden` no componente evitam foco e leitura. */
+.modal-overlay.is-closing {
+  pointer-events: none;
+  animation: overlay-out var(--duration-exit) var(--ease-exit) both;
+}
+
+.modal.is-closing {
+  animation: modal-out var(--duration-exit) var(--ease-exit) both;
 }
 
 .modal--sm {
@@ -2840,8 +2909,8 @@ pre {
   font-size: 0.79rem;
 }
 
-/* No detalhe financeiro o resumo é uma lista de rótulo/valor: linhas de
-   recibo, com o valor alinhado à direita no desktop. */
+/* No detalhe financeiro o resumo Ã© uma lista de rÃ³tulo/valor: linhas de
+   recibo, com o valor alinhado Ã  direita no desktop. */
 dl.dialog-summary {
   gap: 0;
   padding: 0.25rem 0.85rem;
@@ -2902,14 +2971,14 @@ dl.dialog-summary dd.dialog-summary__amount {
   }
 }
 
-/* ---------- Drawer de notificações ---------- */
+/* ---------- Drawer de notificaÃ§Ãµes ---------- */
 
 .drawer-overlay {
   position: fixed;
   inset: 0;
   z-index: 130;
   background: rgb(0 0 0 / 45%);
-  animation: overlay-in var(--duration-base) var(--ease) both;
+  animation: overlay-in var(--duration-enter) var(--ease-enter) both;
 }
 
 .drawer {
@@ -2923,7 +2992,16 @@ dl.dialog-summary dd.dialog-summary__amount {
   border-left: 1px solid var(--line-subtle);
   background: var(--surface);
   box-shadow: var(--shadow-lg);
-  animation: drawer-in var(--duration-base) var(--ease) both;
+  animation: drawer-in var(--duration-enter) var(--ease-enter) both;
+}
+
+.drawer-overlay.is-closing {
+  pointer-events: none;
+  animation: overlay-out var(--duration-exit) var(--ease-exit) both;
+}
+
+.drawer.is-closing {
+  animation: drawer-out var(--duration-exit) var(--ease-exit) both;
 }
 
 @keyframes drawer-in {
@@ -2992,14 +3070,19 @@ dl.dialog-summary dd.dialog-summary__amount {
   padding: 0.3rem 0.7rem;
   cursor: pointer;
   transition:
-    background var(--duration-fast) var(--ease),
-    color var(--duration-fast) var(--ease),
-    border-color var(--duration-fast) var(--ease);
+    background var(--duration-state) var(--ease-state),
+    color var(--duration-state) var(--ease-state),
+    border-color var(--duration-state) var(--ease-state),
+    transform var(--duration-state) var(--ease-state);
 }
 
 .chip:hover {
   color: var(--text);
   border-color: var(--line-focus);
+}
+
+.chip:active {
+  transform: translateY(1px);
 }
 
 .chip--active {
@@ -3028,13 +3111,18 @@ dl.dialog-summary dd.dialog-summary__amount {
   text-align: left;
   cursor: pointer;
   transition:
-    border-color var(--duration-fast) var(--ease),
-    background var(--duration-fast) var(--ease);
+    border-color var(--duration-state) var(--ease-state),
+    background var(--duration-state) var(--ease-state),
+    transform var(--duration-state) var(--ease-state);
 }
 
 .notification-item:hover {
   border-color: var(--line-focus);
   background: var(--surface-3);
+}
+
+.notification-item:active {
+  transform: translateY(1px);
 }
 
 .notification-item--unread {
@@ -3127,7 +3215,7 @@ dl.dialog-summary dd.dialog-summary__amount {
   background: var(--surface-2);
   box-shadow: var(--shadow-md);
   pointer-events: auto;
-  animation: toast-in var(--duration-base) var(--ease) both;
+  animation: toast-in var(--duration-enter) var(--ease-enter) both;
 }
 
 .toast--success {
@@ -3225,7 +3313,7 @@ dl.dialog-summary dd.dialog-summary__amount {
   object-fit: cover;
 }
 
-/* A fotografia segue o tema efetivo: atributo explícito vence o sistema. */
+/* A fotografia segue o tema efetivo: atributo explÃ­cito vence o sistema. */
 .login-editorial__image--dark {
   display: none;
 }
@@ -3256,10 +3344,10 @@ dl.dialog-summary dd.dialog-summary__amount {
   display: block;
 }
 
-/* véu funcional: mantém contraste AA do texto sem apagar a fotografia.
-   Claro: base sólida só atrás do texto; o topo deixa a quadra aparecer.
-   Escuro: véu de `--surface` (mais fundo que `--surface-soft`), aberto no topo
-   e fechado na faixa de texto. A foto de arena já é escura; o véu não precisa
+/* vÃ©u funcional: mantÃ©m contraste AA do texto sem apagar a fotografia.
+   Claro: base sÃ³lida sÃ³ atrÃ¡s do texto; o topo deixa a quadra aparecer.
+   Escuro: vÃ©u de `--surface` (mais fundo que `--surface-soft`), aberto no topo
+   e fechado na faixa de texto. A foto de arena jÃ¡ Ã© escura; o vÃ©u nÃ£o precisa
    ser opaco. */
 .login-editorial__scrim {
   position: absolute;
@@ -3384,8 +3472,8 @@ dl.dialog-summary dd.dialog-summary__amount {
   text-wrap: pretty;
 }
 
-/* No escuro o véu é mais aberto para a foto respirar; a liderança passa a
-   tinta cheia para manter AA sobre as áreas claras da arena. */
+/* No escuro o vÃ©u Ã© mais aberto para a foto respirar; a lideranÃ§a passa a
+   tinta cheia para manter AA sobre as Ã¡reas claras da arena. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .login-editorial__lead {
     color: var(--ink);
@@ -3421,7 +3509,7 @@ dl.dialog-summary dd.dialog-summary__amount {
   gap: 1.1rem;
   width: 100%;
   max-width: 25.5rem;
-  animation: page-in var(--duration-slow) var(--ease) 60ms both;
+  animation: page-in var(--duration-enter) var(--ease-enter) 60ms both;
 }
 
 .login-access__heading h2 {
@@ -3470,7 +3558,7 @@ dl.dialog-summary dd.dialog-summary__amount {
   margin-top: 0;
 }
 
-/* Alvos de toque ≥ 44 px nas abas e nos links de texto do acesso. */
+/* Alvos de toque â‰¥ 44 px nas abas e nos links de texto do acesso. */
 .login-access .tabs {
   gap: 1.5rem;
 }
@@ -3486,7 +3574,7 @@ dl.dialog-summary dd.dialog-summary__amount {
   padding-block: 0.55rem;
 }
 
-/* Foco de teclado explícito no campo, além do anel de 1 px do `:focus`. */
+/* Foco de teclado explÃ­cito no campo, alÃ©m do anel de 1 px do `:focus`. */
 .login-access .input:focus-visible {
   border-color: var(--ink);
   outline: 2px solid var(--ink);
@@ -3569,7 +3657,7 @@ dl.dialog-summary dd.dialog-summary__amount {
   margin-top: 0.05rem;
 }
 
-/* ---------- Administração da plataforma ---------- */
+/* ---------- AdministraÃ§Ã£o da plataforma ---------- */
 
 .admin-list {
   display: flex;
@@ -4067,7 +4155,7 @@ dl.dialog-summary dd.dialog-summary__amount {
 .photo-card,
 .audit-row,
 .moderation-item {
-  animation: panel-in var(--duration-base) var(--ease) both;
+  animation: panel-in var(--duration-enter) var(--ease-enter) both;
 }
 
 @keyframes page-in {
@@ -4101,6 +4189,15 @@ dl.dialog-summary dd.dialog-summary__amount {
   }
 }
 
+@keyframes overlay-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
 @keyframes modal-in {
   from {
     opacity: 0;
@@ -4109,6 +4206,28 @@ dl.dialog-summary dd.dialog-summary__amount {
   to {
     opacity: 1;
     transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes modal-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(8px) scale(0.99);
+  }
+}
+
+@keyframes drawer-out {
+  from {
+    opacity: 1;
+    transform: translateX(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateX(24px);
   }
 }
 
@@ -4129,12 +4248,9 @@ dl.dialog-summary dd.dialog-summary__amount {
   }
 }
 
-@keyframes skeleton-pulse {
-  0% {
-    background-position: 120% 0;
-  }
-  100% {
-    background-position: -80% 0;
+@keyframes skeleton-sweep {
+  to {
+    transform: translateX(100%);
   }
 }
 
@@ -4503,15 +4619,15 @@ dl.dialog-summary dd.dialog-summary__amount {
 @media (hover: hover) {
   .card {
     transition:
-      border-color var(--duration-base) var(--ease),
-      transform var(--duration-base) var(--ease);
+      border-color var(--duration-state) var(--ease-state),
+      transform var(--duration-state) var(--ease-state);
   }
 
   .booking-card,
   .member-row,
   .venue-row,
   .schedule-row {
-    transition: border-color var(--duration-fast) var(--ease);
+    transition: border-color var(--duration-state) var(--ease-state);
   }
 
   .booking-card:hover,
@@ -4519,6 +4635,14 @@ dl.dialog-summary dd.dialog-summary__amount {
   .venue-row:hover,
   .schedule-row:hover {
     border-color: var(--line-strong);
+  }
+
+  /* Hover de linha é estado, não animação de rolagem: só a cor de fundo
+     resolve em 100 ms e nada é aplicado ao conteúdo da célula. */
+  .data-table tbody tr,
+  .admin-table tbody tr,
+  .pricing-table tbody tr {
+    transition: background-color var(--duration-state) var(--ease-state);
   }
 }
 
@@ -4530,14 +4654,22 @@ dl.dialog-summary dd.dialog-summary__amount {
   *,
   *::before,
   *::after {
+    animation-delay: 0ms !important;
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
+    transition-delay: 0ms !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+
+  /* O brilho do skeleton não é conteúdo: sem movimento, fica estático. */
+  .skeleton::after {
+    animation: none !important;
+    opacity: 0;
+  }
 }
 
-/* ---------- Tabela de quadras: larguras intermediárias e cartões ---------- */
+/* ---------- Tabela de quadras: larguras intermediÃ¡rias e cartÃµes ---------- */
 
 @media (max-width: 900px) {
   .filters-form--venues {
@@ -4782,7 +4914,7 @@ dl.dialog-summary dd.dialog-summary__amount {
   font-size: 19px;
 }
 
-/* Tabelas de preço seguem o mesmo desenho das tabelas operacionais. */
+/* Tabelas de preÃ§o seguem o mesmo desenho das tabelas operacionais. */
 .pricing-table th,
 .pricing-table td {
   padding: 0.8rem 0.75rem;
@@ -4813,8 +4945,8 @@ dl.dialog-summary dd.dialog-summary__amount {
     flex-direction: column;
   }
 
-  /* Barra superior compacta e fixa: marca, atalho de configurações e navegação
-     em uma faixa horizontal rolável, sem duas fileiras de links. */
+  /* Barra superior compacta e fixa: marca, atalho de configuraÃ§Ãµes e navegaÃ§Ã£o
+     em uma faixa horizontal rolÃ¡vel, sem duas fileiras de links. */
   .app-sidebar {
     position: sticky;
     top: 0;
@@ -4854,7 +4986,7 @@ dl.dialog-summary dd.dialog-summary__amount {
     flex-direction: row;
     flex-wrap: nowrap;
     gap: 0.2rem;
-    /* espaço para o anel de foco (2 px + offset 2 px) não ser cortado pelo
+    /* espaÃ§o para o anel de foco (2 px + offset 2 px) nÃ£o ser cortado pelo
        scroll horizontal */
     margin: -4px;
     margin-top: 0;
@@ -4918,7 +5050,7 @@ dl.dialog-summary dd.dialog-summary__amount {
     display: inline;
   }
 
-  /* A barra fixa não deve cobrir o alvo de âncoras internas do painel. */
+  /* A barra fixa nÃ£o deve cobrir o alvo de Ã¢ncoras internas do painel. */
   .card[id],
   details.card {
     scroll-margin-top: 8rem;
@@ -4958,7 +5090,7 @@ dl.dialog-summary dd.dialog-summary__amount {
   }
 }
 
-/* ---------- Visão geral da organização ---------- */
+/* ---------- VisÃ£o geral da organizaÃ§Ã£o ---------- */
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
@@ -4998,13 +5130,18 @@ dl.dialog-summary dd.dialog-summary__amount {
   text-align: left;
   cursor: pointer;
   transition:
-    border-color var(--duration-fast) var(--ease),
-    background var(--duration-fast) var(--ease);
+    border-color var(--duration-state) var(--ease-state),
+    background var(--duration-state) var(--ease-state),
+    transform var(--duration-state) var(--ease-state);
 }
 
 .kpi-card:hover:not(:disabled) {
   border-color: var(--line-strong);
   background: var(--surface-soft);
+}
+
+.kpi-card:active:not(:disabled) {
+  transform: translateY(1px);
 }
 
 .kpi-card:disabled {
@@ -5013,7 +5150,7 @@ dl.dialog-summary dd.dialog-summary__amount {
   cursor: default;
 }
 
-/* O cartão é acionável: o anel de foco não pode encostar no vizinho do grid. */
+/* O cartÃ£o Ã© acionÃ¡vel: o anel de foco nÃ£o pode encostar no vizinho do grid. */
 .kpi-card:focus-visible {
   outline-offset: 3px;
 }
@@ -5027,7 +5164,7 @@ dl.dialog-summary dd.dialog-summary__amount {
   text-transform: uppercase;
 }
 
-/* Número de impacto: maior que o corpo do cartão e sem animação de valor. */
+/* NÃºmero de impacto: maior que o corpo do cartÃ£o e sem animaÃ§Ã£o de valor. */
 .kpi-card__value {
   color: var(--ink);
   font-family: var(--font-body);
@@ -5044,7 +5181,7 @@ dl.dialog-summary dd.dialog-summary__amount {
   line-height: 1.45;
 }
 
-/* O grid estica os cartões na mesma linha: o chamado de ação fica no rodapé. */
+/* O grid estica os cartÃµes na mesma linha: o chamado de aÃ§Ã£o fica no rodapÃ©. */
 .kpi-card__action {
   margin-top: auto;
   padding-top: 0.55rem;
@@ -5257,10 +5394,10 @@ dl.dialog-summary dd.dialog-summary__amount {
   font-variant-numeric: tabular-nums;
 }
 
-/* ---------- Painel da organização: visão geral e reservas ---------- */
+/* ---------- Painel da organizaÃ§Ã£o: visÃ£o geral e reservas ---------- */
 
-/* Alvos de 44 px nas ações destas duas telas: os botões pequenos nascem com
-   34 px e, com mouse, ficavam abaixo do mínimo do sistema visual. */
+/* Alvos de 44 px nas aÃ§Ãµes destas duas telas: os botÃµes pequenos nascem com
+   34 px e, com mouse, ficavam abaixo do mÃ­nimo do sistema visual. */
 .overview .button--small,
 .bookings-panel .button--small {
   min-height: 2.75rem;
@@ -5282,7 +5419,7 @@ dl.dialog-summary dd.dialog-summary__amount {
   min-width: 11.5rem;
 }
 
-/* Data e horário em linhas próprias: o intervalo nunca quebra no meio. */
+/* Data e horÃ¡rio em linhas prÃ³prias: o intervalo nunca quebra no meio. */
 .booking-when__day,
 .booking-when__time {
   display: block;
@@ -5304,8 +5441,8 @@ dl.dialog-summary dd.dialog-summary__amount {
   padding-inline: 0.8rem;
 }
 
-/* O rótulo do status pode ocupar duas linhas na tabela: os estados longos
-   ("Aguardando o estabelecimento") não precisam de uma coluna larga. */
+/* O rÃ³tulo do status pode ocupar duas linhas na tabela: os estados longos
+   ("Aguardando o estabelecimento") nÃ£o precisam de uma coluna larga. */
 @media (max-width: 1180px) {
   .bookings-panel .bookings-table__status .badge {
     white-space: normal;
@@ -5345,7 +5482,7 @@ dl.dialog-summary dd.dialog-summary__amount {
 .bookings-table__details-row .booking-details > summary .material-symbols-outlined {
   margin-left: auto;
   font-size: 1.1rem;
-  transition: transform var(--duration-fast) var(--ease);
+  transition: transform var(--duration-state) var(--ease-state);
 }
 
 .bookings-table__details-row .booking-details[open] > summary {
@@ -5366,9 +5503,9 @@ dl.dialog-summary dd.dialog-summary__amount {
   }
 }
 
-/* Entre 1024 e 1180 px a tabela continua, mas com respiro menor: as ações
-   empilham, o padding lateral cai e o cabeçalho pode quebrar em duas linhas
-   para a tabela não rolar na horizontal. */
+/* Entre 1024 e 1180 px a tabela continua, mas com respiro menor: as aÃ§Ãµes
+   empilham, o padding lateral cai e o cabeÃ§alho pode quebrar em duas linhas
+   para a tabela nÃ£o rolar na horizontal. */
 @media (min-width: 1024px) and (max-width: 1180px) {
   .bookings-panel .data-table th,
   .bookings-panel .data-table td {
@@ -5389,8 +5526,8 @@ dl.dialog-summary dd.dialog-summary__amount {
   }
 }
 
-/* Entre 761 e 920 px os três campos ainda cabem em uma linha, mas o par de
-   botões não: as ações descem para a própria linha em vez de quebrar. */
+/* Entre 761 e 920 px os trÃªs campos ainda cabem em uma linha, mas o par de
+   botÃµes nÃ£o: as aÃ§Ãµes descem para a prÃ³pria linha em vez de quebrar. */
 @media (max-width: 920px) {
   .bookings-panel .filters-form__actions {
     grid-column: 1 / -1;
@@ -5398,8 +5535,8 @@ dl.dialog-summary dd.dialog-summary__amount {
   }
 }
 
-/* Abaixo de 1024 px cada reserva vira um cartão com os mesmos campos e ações:
-   data e situação no topo, estabelecimento, valor e ações empilhadas. */
+/* Abaixo de 1024 px cada reserva vira um cartÃ£o com os mesmos campos e aÃ§Ãµes:
+   data e situaÃ§Ã£o no topo, estabelecimento, valor e aÃ§Ãµes empilhadas. */
 @media (max-width: 1023px) {
   .bookings-table-wrap {
     overflow: visible;
@@ -5441,7 +5578,7 @@ dl.dialog-summary dd.dialog-summary__amount {
       "value value";
   }
 
-  /* O cartão e o rodapé de detalhes formam um bloco só. */
+  /* O cartÃ£o e o rodapÃ© de detalhes formam um bloco sÃ³. */
   .bookings-table:not(.bookings-table--compact) tr.bookings-table__row {
     margin-bottom: 0;
     border-bottom: 0;
@@ -5497,7 +5634,7 @@ dl.dialog-summary dd.dialog-summary__amount {
     grid-area: actions;
   }
 
-  /* Valor como linha de recibo: rótulo à esquerda, quantia à direita. */
+  /* Valor como linha de recibo: rÃ³tulo Ã  esquerda, quantia Ã  direita. */
   .bookings-table td.bookings-table__value {
     display: flex;
     flex-wrap: wrap;
@@ -5557,7 +5694,7 @@ dl.dialog-summary dd.dialog-summary__amount {
 }
 
 @media (max-width: 560px) {
-  /* Em telas estreitas a situação desce para a própria linha: o texto do
+  /* Em telas estreitas a situaÃ§Ã£o desce para a prÃ³pria linha: o texto do
      status nunca disputa largura com a data. */
   .bookings-table tr.bookings-table__row {
     grid-template-columns: minmax(0, 1fr);
@@ -5601,7 +5738,7 @@ dl.dialog-summary dd.dialog-summary__amount {
   }
 }
 
-/* ---------- Configurações / tema ---------- */
+/* ---------- ConfiguraÃ§Ãµes / tema ---------- */
 
 .app-sidebar__footer {
   display: flex;
@@ -5651,6 +5788,9 @@ dl.dialog-summary dd.dialog-summary__amount {
   background: var(--surface);
   color: var(--ink);
   cursor: pointer;
+  transition:
+    background var(--duration-state) var(--ease-state),
+    border-color var(--duration-state) var(--ease-state);
 }
 
 .theme-option:hover {
@@ -5704,27 +5844,27 @@ dl.dialog-summary dd.dialog-summary__amount {
   }
 }
 
-/* ---------- Painel financeiro da organização ---------- */
+/* ---------- Painel financeiro da organizaÃ§Ã£o ---------- */
 
-/* Ações e filtros desta tela precisam do alvo mínimo de 44 px também com mouse:
-   os botões pequenos nascem com 34 px e os segmentados com 34 px. */
+/* AÃ§Ãµes e filtros desta tela precisam do alvo mÃ­nimo de 44 px tambÃ©m com mouse:
+   os botÃµes pequenos nascem com 34 px e os segmentados com 34 px. */
 .financial-panel .button,
 .financial-panel .button--small,
 .financial-panel .segmented__item {
   min-height: 2.75rem;
 }
 
-/* Dinheiro nunca anima; o alinhamento à direita é o do recibo. */
+/* Dinheiro nunca anima; o alinhamento Ã  direita Ã© o do recibo. */
 .financial-panel .booking-card__price strong {
   font-variant-numeric: tabular-nums;
 }
 
-/* O atalho rola até o formulário; a faixa fixa do topo não pode cobrir o título. */
+/* O atalho rola atÃ© o formulÃ¡rio; a faixa fixa do topo nÃ£o pode cobrir o tÃ­tulo. */
 #payout-settings {
   scroll-margin-top: 8rem;
 }
 
-/* No diálogo financeiro, fechar e confirmar também respeitam 44 px. */
+/* No diÃ¡logo financeiro, fechar e confirmar tambÃ©m respeitam 44 px. */
 .modal__header .icon-button {
   flex: 0 0 auto;
   width: 2.75rem;
@@ -5737,8 +5877,8 @@ dl.dialog-summary dd.dialog-summary__amount {
 }
 
 @media (max-width: 920px) {
-  /* No cartão, o valor vira uma linha de recibo: rótulo à esquerda,
-     quantia à direita, em vez de um bloco solto abaixo do texto. */
+  /* No cartÃ£o, o valor vira uma linha de recibo: rÃ³tulo Ã  esquerda,
+     quantia Ã  direita, em vez de um bloco solto abaixo do texto. */
   .financial-panel .booking-card__price {
     display: flex;
     flex-wrap: nowrap;
@@ -5761,8 +5901,1356 @@ dl.dialog-summary dd.dialog-summary__amount {
 }
 
 @media (max-width: 560px) {
-  /* Rótulos longos e valores não disputam a mesma coluna no celular. */
+  /* RÃ³tulos longos e valores nÃ£o disputam a mesma coluna no celular. */
   .financial-panel .financial-summary {
     grid-template-columns: 1fr;
   }
+}
+
+/* ---------- Painel da organizaÃ§Ã£o: estabelecimentos, membros e auditoria ---------- */
+
+/* As trÃªs telas usam os mesmos alvos mÃ­nimos de 44 px das demais telas do
+   Wave-01. O botÃ£o pequeno nasce com 34 px e, com mouse, ficava abaixo disso. */
+.venues-panel .button--small,
+.members-panel .button--small,
+.audit-panel .button--small,
+.venue-spaces .button--small {
+  min-height: 2.75rem;
+  padding-inline: 0.9rem;
+}
+
+/* --- Estabelecimentos --- */
+
+.venues-panel .venue-row {
+  align-items: flex-start;
+}
+
+.venue-row__text {
+  min-width: 0;
+}
+
+/* Nome e situaÃ§Ã£o na mesma linha: o selo deixa de competir com os botÃµes. */
+.venue-row__title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.venue-row__title strong {
+  min-width: 0;
+}
+
+/* O Ã­cone do mapa nÃ£o se separa do endereÃ§o: o texto quebra dentro do span. */
+.venues-panel .venue-row small {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+
+.venues-panel .venue-row small > span {
+  min-width: 0;
+}
+
+.venues-panel .venue-row__actions {
+  flex: 0 0 auto;
+  justify-content: flex-end;
+}
+
+/* O CEP e a precisÃ£o sÃ£o nÃºmeros de comprimento fixo: alinham entre cartÃµes. */
+.venues-panel .venue-row small.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 760px) {
+  /* Cada estabelecimento vira um cartÃ£o: identidade em cima, aÃ§Ãµes embaixo,
+     em uma grade de duas colunas com alvo cheio. */
+  .venues-panel .venue-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.9rem;
+  }
+
+  .venues-panel .venue-row__actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    justify-content: stretch;
+  }
+
+  .venues-panel .venue-row__actions > * {
+    width: 100%;
+  }
+
+  /* "Quadras e agenda" nÃ£o cabe em uma linha na coluna estreita. */
+  .venues-panel .venue-row__actions .button {
+    padding-inline: 0.55rem;
+    white-space: normal;
+  }
+}
+
+@media (max-width: 430px) {
+  .venues-panel .venue-row__actions {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* --- Quadras e agenda do estabelecimento --- */
+
+.venue-spaces .space-card {
+  align-items: flex-start;
+}
+
+.venue-spaces .space-card__badges {
+  flex: 0 0 auto;
+}
+
+/* Dia, horÃ¡rio, preÃ§o, duraÃ§Ã£o e faixa em uma linha que quebra por bloco:
+   nenhum trecho de moeda Ã© cortado no meio em 390 px. */
+.schedule-row__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.1rem 0.55rem;
+}
+
+.schedule-row__meta > span + span::before {
+  margin-right: 0.5rem;
+  color: var(--subtle);
+  content: "Â·";
+}
+
+.schedule-row__price {
+  color: var(--ink);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.schedule-row__time {
+  font-variant-numeric: tabular-nums;
+}
+
+.venue-spaces .schedule-row__main {
+  flex: 1 1 auto;
+}
+
+/* A coluna do painel de quadras Ã© estreita em qualquer largura: as aÃ§Ãµes vÃ£o
+   para a linha de baixo e o texto ganha a largura toda do cartÃ£o. */
+.venue-spaces .schedule-row {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.55rem;
+}
+
+.venue-spaces .schedule-row__actions {
+  justify-content: flex-start;
+}
+
+/* --- Membros --- */
+
+.members-panel {
+  scroll-margin-top: 8rem;
+}
+
+/* Foco devolvido pelo JS depois de remover a linha: o anel nÃ£o cola na borda. */
+.members-panel:focus-visible {
+  outline-offset: 5px;
+}
+
+.members-panel .member-row {
+  align-items: start;
+}
+
+.member-row__role {
+  align-items: flex-start;
+}
+
+.member-row__role .field {
+  flex: 1 1 100%;
+}
+
+.member-row__role-note {
+  flex: 1 1 100%;
+  color: var(--ink-muted);
+  font-size: 0.72rem;
+  line-height: 1.4;
+}
+
+.members-panel .member-row__actions {
+  justify-content: flex-end;
+}
+
+@media (max-width: 760px) {
+  .members-panel .member-row__actions {
+    justify-content: stretch;
+  }
+
+  .members-panel .member-row__actions .button {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+}
+
+/* --- Auditoria --- */
+
+.audit-panel .audit-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  justify-content: initial;
+  gap: 0.75rem;
+  padding: 0.9rem 1rem;
+}
+
+/* O marcador fecha a leitura como trilha, sem desenhar uma nova arte. */
+.audit-row__marker {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 1.85rem;
+  height: 1.85rem;
+  margin-top: 0.1rem;
+  border: 1px solid var(--divider);
+  border-radius: 999px;
+  background: var(--surface-soft);
+  color: var(--ink-muted);
+}
+
+.audit-row__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.15rem 0.75rem;
+}
+
+.audit-row__head strong {
+  color: var(--ink);
+  font-size: 0.88rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.audit-row__time {
+  color: var(--ink-muted);
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
+
+.audit-row__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.15rem 0.4rem;
+  margin: 0.25rem 0 0;
+  color: var(--ink-muted);
+  font-size: 0.75rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.audit-row__label {
+  flex: 0 0 auto;
+  min-width: 2.2rem;
+  color: var(--subtle);
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.audit-row__details {
+  min-width: 8rem;
+}
+
+.audit-panel .audit-row__details summary {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  color: var(--ink-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.audit-row__details pre {
+  max-width: min(100%, 40rem);
+  max-height: 16rem;
+  overflow: auto;
+}
+
+@media (max-width: 760px) {
+  /* No celular o detalhe tÃ©cnico desce para baixo do texto, na coluna do
+     conteÃºdo, e o marcador segue alinhado ao tÃ­tulo. */
+  .audit-panel .audit-row {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .audit-row__details {
+    grid-column: 2;
+    min-width: 0;
+  }
+}
+
+@media (max-width: 560px) {
+  .audit-panel .audit-row {
+    padding: 0.8rem 0.85rem;
+  }
+
+  .audit-row__marker {
+    display: none;
+  }
+
+  .audit-panel .audit-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .audit-row__details {
+    grid-column: 1;
+  }
+}
+
+/* ---------- AdministraÃ§Ã£o: usuÃ¡rios e esportes ---------- */
+
+/* O botÃ£o nasce com 42 px e o pequeno com 34 px. Nestas duas telas toda aÃ§Ã£o
+   tem alvo de 44 px. O drawer de detalhe repete o escopo `admin-users` no
+   prÃ³prio conteÃºdo, porque Ã© renderizado em portal fora da pÃ¡gina. */
+.admin-users .button,
+.admin-sports .button {
+  min-height: 2.75rem;
+}
+
+/* --- UsuÃ¡rios: lista --- */
+
+/* Cada linha Ã© um cartÃ£o clicÃ¡vel: identidade Ã  esquerda, situaÃ§Ã£o Ã  direita.
+   No celular a grade mantÃ©m os dois no topo e o texto ganha a largura toda. */
+.admin-users .admin-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.35rem 0.85rem;
+  min-height: 2.75rem;
+  padding: 0.85rem 0.95rem;
+}
+
+.admin-users .admin-row__identity {
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.admin-users .admin-row__text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+/* Nome e tag pÃºblica formam um bloco que quebra junto, sem empurrar o status. */
+.admin-users .admin-row__name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.1rem 0.4rem;
+  font-size: 0.92rem;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.admin-users .admin-row__name .admin-tag {
+  margin-left: 0;
+  font-size: 0.74rem;
+}
+
+.admin-users .admin-row__detail {
+  color: var(--ink-muted);
+  font-size: 0.75rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.admin-users .admin-row__since {
+  font-size: 0.71rem;
+}
+
+.admin-users .admin-row__since time {
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-users .admin-row__status {
+  align-self: start;
+  justify-self: end;
+}
+
+@media (max-width: 560px) {
+  .admin-users .admin-row {
+    padding: 0.8rem 0.85rem;
+  }
+
+  .admin-users .admin-row__status {
+    padding-inline: 0.5rem;
+  }
+}
+
+/* --- UsuÃ¡rios: detalhe no drawer --- */
+
+/* O drawer Ã© renderizado em portal: o fechar do cabeÃ§alho e o rodapÃ© nÃ£o
+   herdam o escopo da pÃ¡gina, entÃ£o o alvo de 44 px Ã© garantido aqui. */
+.drawer__header .icon-button {
+  flex: 0 0 auto;
+  width: 2.75rem;
+  min-width: 2.75rem;
+  height: 2.75rem;
+}
+
+.admin-users .admin-detail__heading {
+  align-items: flex-start;
+  padding-bottom: 0.85rem;
+  margin-bottom: 0.9rem;
+  border-bottom: 1px solid var(--divider);
+}
+
+.admin-users .admin-detail__identity {
+  min-width: 0;
+}
+
+/* SituaÃ§Ã£o e verificaÃ§Ã£o do e-mail lado a lado: a leitura nÃ£o depende de
+   procurar "Sim/NÃ£o" no meio dos metadados. */
+.admin-users .admin-detail__badges {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.35rem;
+  margin-left: auto;
+}
+
+.admin-users .admin-detail__heading .badge {
+  margin-left: 0;
+}
+
+@media (max-width: 760px) {
+  .admin-users .admin-detail__badges {
+    flex: 1 1 100%;
+    justify-content: flex-start;
+    margin-left: 0;
+  }
+}
+
+/* O ID completo ocupa a linha inteira; CPF, datas e suspensÃ£o dividem a
+   grade em blocos iguais. */
+.admin-users .admin-meta__wide {
+  grid-column: 1 / -1;
+}
+
+.admin-users .admin-meta dd {
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-users .admin-actions {
+  align-items: center;
+}
+
+.admin-users .admin-actions__note {
+  flex: 1 1 100%;
+  margin: 0.1rem 0 0;
+  color: var(--ink-muted);
+  font-size: 0.73rem;
+  line-height: 1.45;
+}
+
+@media (max-width: 560px) {
+  /* Quatro aÃ§Ãµes empilhadas viram uma grade de dois alvos largos. */
+  .admin-users .admin-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+  }
+
+  .admin-users .admin-actions .button {
+    width: 100%;
+    padding-inline: 0.6rem;
+  }
+
+  .admin-users .admin-actions__note {
+    grid-column: 1 / -1;
+  }
+}
+
+/* --- UsuÃ¡rios: auditoria da conta --- */
+
+.admin-users .audit-row {
+  display: block;
+  padding: 0.8rem 0.9rem;
+}
+
+.admin-users .audit-row__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.15rem 0.75rem;
+}
+
+.admin-users .audit-row__head strong {
+  font-size: 0.85rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.admin-users .audit-row__time {
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-users .admin-audit__line {
+  font-size: 0.74rem;
+  line-height: 1.45;
+}
+
+/* --- Esportes: catÃ¡logo --- */
+
+/* Abrir o formulÃ¡rio rola atÃ© aqui; no celular a faixa fixa do topo nÃ£o pode
+   cobrir o tÃ­tulo do cartÃ£o. O seletor Ã© do prÃ³prio elemento: `#sport-form`
+   tambÃ©m carrega a classe de escopo. */
+#sport-form {
+  scroll-margin-top: 8rem;
+}
+
+.admin-sports .sport-row {
+  align-items: flex-start;
+  gap: 0.65rem 0.9rem;
+  padding: 0.9rem 1rem;
+}
+
+.admin-sports .sport-row__identity {
+  align-items: flex-start;
+}
+
+.admin-sports .sport-row__text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.05rem;
+  min-width: 0;
+}
+
+.admin-sports .sport-row__identity strong {
+  font-size: 0.95rem;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.admin-sports .sport-row__identity small {
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+/* O chip carrega nÃºmeros do formato: alinha entre linhas e pode quebrar em
+   vez de estourar a coluna no celular. */
+.admin-sports .sport-row__formats {
+  align-items: flex-start;
+  gap: 0.3rem;
+}
+
+.admin-sports .sport-row__formats .badge {
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-sports .sport-row__status {
+  flex: 0 0 auto;
+}
+
+/* O catÃ¡logo sai da linha Ãºnica cedo: em 768 px a soma de identidade,
+   formatos, situaÃ§Ã£o e aÃ§Ãµes nÃ£o cabe e a linha virava um bloco alto. */
+@media (max-width: 900px) {
+  /* Cada modalidade vira um cartÃ£o: nome com situaÃ§Ã£o no topo, formatos no
+     meio e as duas aÃ§Ãµes em alvos largos embaixo. */
+  .admin-sports .sport-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "identity status"
+      "formats formats"
+      "actions actions";
+    align-items: start;
+  }
+
+  .admin-sports .sport-row__identity {
+    grid-area: identity;
+    flex-basis: auto;
+    align-items: flex-start;
+  }
+
+  .admin-sports .sport-row__formats {
+    grid-area: formats;
+    flex-basis: auto;
+  }
+
+  .admin-sports .sport-row__formats .badge {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: left;
+  }
+
+  .admin-sports .sport-row__status {
+    grid-area: status;
+    justify-self: end;
+  }
+
+  .admin-sports .sport-row__actions {
+    grid-area: actions;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .admin-sports .sport-row__actions .button {
+    width: 100%;
+    padding-inline: 0.6rem;
+  }
+}
+
+/* --- Esportes: tabela de tickets --- */
+
+/* Dinheiro e k sÃ£o valores de comprimento variÃ¡vel: alinham Ã  direita em
+   colunas de dÃ­gitos de mesma largura. */
+.admin-sports .pricing-table {
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-sports .pricing-table .num {
+  text-align: right;
+}
+
+/* ---------- AdministraÃ§Ã£o: quadras (lista, detalhe e criaÃ§Ã£o) ---------- */
+
+/* O botÃ£o pequeno nasce com 34 px. Na moderaÃ§Ã£o de quadras toda aÃ§Ã£o tem
+   alvo de 44 px, tanto na lista quanto no detalhe. */
+.admin-venues .button,
+.admin-venue-detail .button {
+  min-height: 2.75rem;
+}
+
+/* Os botÃµes do corpo do diÃ¡logo (consultar CEP e ajuste manual) nÃ£o herdam
+   o escopo da pÃ¡gina, porque o modal Ã© renderizado em portal. */
+.admin-venue-create .button {
+  min-height: 2.75rem;
+}
+
+/* --- Lista: hierarquia da quadra e aÃ§Ãµes que nÃ£o espremem a tabela --- */
+
+.admin-venues .admin-table__cell--venue {
+  gap: 0.18rem;
+}
+
+/* Selos nÃ£o esticam na largura do cartÃ£o: o status mantÃ©m o tamanho do texto
+   e permanece alinhado Ã  esquerda quando a tabela vira lista. */
+.admin-table--venues .admin-table__cell {
+  align-items: flex-start;
+}
+
+/* O endereÃ§o Ã© a segunda linha de identificaÃ§Ã£o: quebra por palavra e
+   permanece legÃ­vel mesmo quando o nome da quadra Ã© longo. */
+.admin-venues .admin-table__address {
+  color: var(--ink-muted);
+}
+
+/* Sete colunas com 1rem de padding em cada lado gastavam largura demais e
+   quebravam a data em duas linhas. */
+@media (min-width: 901px) {
+  .admin-venues .admin-table th,
+  .admin-venues .admin-table td {
+    padding-inline: 0.75rem;
+  }
+}
+
+.admin-venues .admin-table__date {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-venues .admin-table__actions .sport-row__actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin-left: 0;
+}
+
+.admin-venues .admin-table__actions .button {
+  padding-inline: 0.7rem;
+}
+
+/* Com largura de sobra, as trÃªs aÃ§Ãµes ficam na mesma linha; abaixo disso,
+   quebram para nÃ£o espremer nome, status e endereÃ§o. */
+@media (min-width: 1101px) {
+  .admin-venues .admin-table__actions .sport-row__actions {
+    flex-wrap: nowrap;
+  }
+}
+
+/* Abaixo de 900 px a tabela vira uma lista de cartÃµes: as colunas de
+   espaÃ§o e data voltam a aparecer como rÃ³tulos, sem rolagem lateral. */
+@media (max-width: 900px) {
+  .admin-table-wrap--venues {
+    overflow: visible;
+    border: 0;
+    background: transparent;
+  }
+
+  .admin-table--venues {
+    display: block;
+    min-width: 0;
+  }
+
+  .admin-table--venues thead {
+    display: none;
+  }
+
+  .admin-table--venues tbody {
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+  }
+
+  .admin-table--venues tbody tr {
+    display: block;
+    padding: 0.9rem 1rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: color-mix(in srgb, var(--ink) 2.5%, transparent);
+  }
+
+  .admin-table--venues tbody tr:hover {
+    background: var(--surface-soft);
+  }
+
+  .admin-table--venues th,
+  .admin-table--venues td {
+    display: grid;
+    grid-template-columns: 7.2rem minmax(0, 1fr);
+    gap: 0.45rem;
+    padding: 0.3rem 0;
+    border: 0;
+    text-align: left;
+    white-space: normal;
+  }
+
+  .admin-table--venues th::before,
+  .admin-table--venues td::before {
+    content: attr(data-label);
+    color: var(--muted);
+    font-size: 0.66rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  .admin-table--venues th.admin-table__hide-medium,
+  .admin-table--venues td.admin-table__hide-medium {
+    display: grid;
+  }
+
+  .admin-table--venues .admin-table__actions {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.4rem;
+    padding-top: 0.55rem;
+  }
+
+  .admin-table--venues .admin-table__actions .sport-row__actions {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.45rem;
+    width: 100%;
+  }
+
+  .admin-table--venues .admin-table__actions .button {
+    width: 100%;
+  }
+}
+
+@media (max-width: 600px) {
+  .admin-table--venues .admin-table__actions .sport-row__actions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* TrÃªs aÃ§Ãµes em duas colunas: a Ãºltima ocupa a linha inteira. */
+  .admin-table--venues .admin-table__actions .sport-row__actions .button:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+}
+
+/* --- Detalhe: situaÃ§Ã£o no cabeÃ§alho e dados cadastrais em blocos --- */
+
+.venue-detail__badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.venue-detail__meta-wide {
+  grid-column: 1 / -1;
+}
+
+.venue-detail__meta dd {
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.venue-detail__meta dd svg {
+  margin-right: 0.3rem;
+  color: var(--muted);
+  vertical-align: -2px;
+}
+
+/* ---------- Administraï¿½ï¿½o: financeiro e monitoramento ---------- */
+
+/* Toda aï¿½ï¿½o dessas duas telas tem alvo de 44 px, inclusive o botï¿½o pequeno
+   do cabeï¿½alho e os controles de cï¿½pia/exportaï¿½ï¿½o. */
+.admin-finance .button,
+.admin-finance__header .button,
+.admin-observability .button,
+.admin-observability__header .button {
+  min-height: 2.75rem;
+}
+
+/* --- Financeiro: leitura de GMV, repasses e receita --- */
+
+.finance-legend {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 0.6rem;
+  margin: 0 0 1rem;
+}
+
+.finance-legend__item {
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--ink) 2%, transparent);
+}
+
+.finance-legend dt {
+  margin-bottom: 0.28rem;
+}
+
+.finance-legend dd {
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+
+.finance-legend__term {
+  color: var(--ink);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* Dinheiro ï¿½ dado estï¿½vel: dï¿½gitos de largura fixa e nenhuma animaï¿½ï¿½o. */
+.finance-table__amount,
+.finance-table__money {
+  font-variant-numeric: tabular-nums;
+}
+
+.finance-table__amount {
+  white-space: nowrap;
+}
+
+.finance-table__amount-cell {
+  align-items: flex-start;
+  gap: 0.32rem;
+}
+
+.finance-table__money {
+  font-size: 0.9rem;
+  font-weight: 700;
+  animation: none;
+  transition: none;
+}
+
+@media (min-width: 901px) {
+  .finance-table th.finance-table__amount,
+  .finance-table td.finance-table__amount {
+    text-align: right;
+  }
+
+  .finance-table .finance-table__amount-cell {
+    align-items: flex-end;
+  }
+}
+
+/* --- Monitoramento: lista de eventos legï¿½vel como cartï¿½es --- */
+
+.obs-event__summary strong {
+  line-height: 1.35;
+}
+
+/* Metadados JSON podem quebrar linha; o rastreamento tï¿½cnico preserva a
+   indentaï¿½ï¿½o e rola na horizontal, com foco de teclado no bloco. */
+.obs-pre {
+  line-height: 1.5;
+  tab-size: 2;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.obs-pre--stack {
+  white-space: pre;
+  overflow-wrap: normal;
+}
+
+.admin-observability .admin-meta dd {
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- Tabelas de financeiro e monitoramento viram cartï¿½es atï¿½ 900 px --- */
+
+@media (max-width: 900px) {
+  .admin-table-wrap--finance,
+  .admin-table-wrap--obs {
+    overflow: visible;
+    border: 0;
+    background: transparent;
+  }
+
+  .admin-table--finance,
+  .admin-table--obs {
+    display: block;
+    min-width: 0;
+  }
+
+  .admin-table--finance thead,
+  .admin-table--obs thead {
+    display: none;
+  }
+
+  .admin-table--finance tbody,
+  .admin-table--obs tbody {
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+  }
+
+  .admin-table--finance tbody tr,
+  .admin-table--obs tbody tr {
+    display: block;
+    padding: 0.85rem 1rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: color-mix(in srgb, var(--ink) 2.5%, transparent);
+  }
+
+  .admin-table--finance tbody tr:hover,
+  .admin-table--obs tbody tr:hover {
+    background: var(--surface-soft);
+  }
+
+  .admin-table--finance th,
+  .admin-table--finance td,
+  .admin-table--obs th,
+  .admin-table--obs td {
+    display: grid;
+    grid-template-columns: 7.2rem minmax(0, 1fr);
+    gap: 0.45rem;
+    padding: 0.3rem 0;
+    border: 0;
+    text-align: left;
+    white-space: normal;
+  }
+
+  .admin-table--finance th::before,
+  .admin-table--finance td::before,
+  .admin-table--obs th::before,
+  .admin-table--obs td::before {
+    content: attr(data-label);
+    color: var(--muted);
+    font-size: 0.66rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  .admin-table--finance .admin-table__actions,
+  .admin-table--obs .admin-table__actions {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.4rem;
+    padding-top: 0.55rem;
+  }
+
+  .admin-table--finance .admin-table__actions .button,
+  .admin-table--obs .admin-table__actions .button {
+    width: 100%;
+  }
+
+  .finance-table__amount {
+    white-space: normal;
+  }
+}
+
+/* ---------- AdministraÃ§Ã£o: visÃ£o geral de inteligÃªncia ---------- */
+
+/* AÃ§Ãµes da tela com alvo de 44 px, como no financeiro e no monitoramento. */
+.admin-insights .button,
+.admin-insights__header .button {
+  min-height: 2.75rem;
+}
+
+.insights-filters {
+  display: grid;
+  grid-template-columns:
+    minmax(11rem, 1fr) minmax(11rem, 1fr) minmax(9rem, 0.9fr)
+    minmax(9rem, 0.9fr) minmax(9.5rem, 0.8fr);
+  align-items: start;
+  gap: 0.38rem 0.65rem;
+}
+
+.insights-filters > .field {
+  min-width: 0;
+}
+
+.insights-filters__actions {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.45rem;
+  padding-top: 0.15rem;
+}
+
+.insights-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  gap: 0.75rem;
+}
+
+/* CartÃ£o de leitura: valor estÃ¡vel (tabular-nums) e sem animaÃ§Ã£o. */
+.insights-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0.95rem 1rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--ink) 2%, transparent);
+}
+
+.insights-card__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.insights-card__label {
+  margin: 0;
+  font-size: 0.83rem;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: 0;
+}
+
+.insights-card__top .badge {
+  flex: 0 0 auto;
+  font-size: 0.65rem;
+}
+
+.insights-card__value {
+  margin: 0.2rem 0 0;
+  overflow-wrap: anywhere;
+  font-size: clamp(1.7rem, 2.6vw, 2rem);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.04em;
+  line-height: 1.05;
+}
+
+.insights-card__value--pending {
+  font-size: 0.9rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  line-height: 1.35;
+  color: var(--ink-muted);
+}
+
+.insights-card__reason {
+  margin: 0.1rem 0 0;
+  color: var(--ink-muted);
+  font-size: 0.73rem;
+  line-height: 1.45;
+}
+
+.insights-card__definition {
+  margin: auto 0 0;
+  padding-top: 0.45rem;
+  border-top: 1px solid color-mix(in srgb, var(--divider) 70%, transparent);
+  color: var(--ink-muted);
+  font-size: 0.73rem;
+  line-height: 1.45;
+}
+
+/* Fonte sem instrumentaÃ§Ã£o: cartÃ£o apagado, sem nÃºmero, mas legÃ­vel. */
+.insights-card--unavailable {
+  border-style: dashed;
+  background: color-mix(in srgb, var(--surface-soft) 70%, transparent);
+}
+
+.insights-card--unavailable .insights-card__label {
+  color: var(--ink-muted);
+}
+
+@media (max-width: 1100px) {
+  .insights-filters {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .insights-filters__actions {
+    grid-column: 1 / -1;
+    padding-top: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  .insights-filters {
+    grid-template-columns: 1fr;
+  }
+
+  .insights-filters__actions .button {
+    flex: 1 1 auto;
+  }
+
+  .insights-card__value {
+    font-size: 1.85rem;
+  }
+}
+
+/* ---------- ModeraÃ§Ã£o: fila, detalhe, recursos e moderadores ---------- */
+
+/* Toda aÃ§Ã£o da tela tem alvo de 44 px tambÃ©m com mouse: os botÃµes pequenos
+   nascem com 34 px e o segmentado com 34 px. */
+.moderation-refresh,
+.moderation-queue .button,
+.moderation-queue .segmented__item,
+.moderation-queue .moderation-item,
+.moderation-detail .button,
+.moderation-appeals .button,
+.moderation-operators .button {
+  min-height: 2.75rem;
+}
+
+/* Em uma coluna, o cartÃ£o da fila precisa poder encolher: o segmentado rola
+   dentro dele em vez de alargar a pÃ¡gina. */
+.moderation-queue,
+.moderation-detail {
+  min-width: 0;
+}
+
+/* --- Fila: cartÃ£o com tÃ­tulo, metadados e severidade --- */
+
+.moderation-item {
+  align-items: flex-start;
+  gap: 0.9rem;
+  padding: 0.72rem 0.85rem;
+}
+
+.moderation-item > span:first-child {
+  flex: 1 1 auto;
+  gap: 0.24rem;
+}
+
+.moderation-item strong {
+  font-size: 0.92rem;
+  line-height: 1.3;
+}
+
+.moderation-item small {
+  font-size: 0.74rem;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+
+.moderation-item .badge {
+  flex: 0 0 auto;
+  margin-top: 0.1rem;
+}
+
+/* --- Detalhe: status, severidade e datas antes do contexto --- */
+
+.moderation-detail__badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.moderation-description {
+  margin: 0.85rem 0;
+  padding: 0.8rem 0.95rem;
+  font-size: 0.92rem;
+  line-height: 1.6;
+}
+
+.moderation-meta {
+  gap: 0.85rem 1rem;
+  margin: 1rem 0 1.1rem;
+}
+
+.moderation-meta dd {
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+
+.moderation-meta dd.mono {
+  font-size: 0.76rem;
+}
+
+.moderation-meta__date {
+  font-variant-numeric: tabular-nums;
+}
+
+.moderation-context {
+  max-height: 20rem;
+  margin-bottom: 1.1rem;
+}
+
+.moderation-context li {
+  padding: 0.6rem 0.75rem;
+}
+
+.moderation-context p {
+  font-size: 0.86rem;
+  line-height: 1.55;
+}
+
+/* DecisÃ£o jÃ¡ registrada: fica visÃ­vel no detalhe, com o motivo auditado. */
+.moderation-decision-note {
+  margin: 0 0 1.1rem;
+  padding: 0.8rem 0.95rem;
+  border: 1px solid var(--divider);
+  border-radius: var(--radius-sm);
+  background: var(--surface-soft);
+}
+
+.moderation-decision-note h3 {
+  color: var(--ink-muted);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.moderation-decision-note p {
+  margin-top: 0.3rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+/* --- Recursos e moderadores: texto Ã  esquerda, aÃ§Ãµes Ã  direita --- */
+
+.moderation-appeal {
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 0.65rem 1rem;
+  padding: 0.85rem 1rem;
+}
+
+.moderation-appeal > span {
+  gap: 0.28rem;
+  min-width: 0;
+}
+
+.moderation-appeal strong {
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+
+.moderation-appeal small {
+  font-size: 0.73rem;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+
+.moderation-appeal__actions {
+  flex: 0 0 auto;
+}
+
+@media (min-width: 761px) {
+  .moderation-appeal > span {
+    flex: 1 1 16rem;
+  }
+}
+
+@media (max-width: 760px) {
+  .moderation-appeal__actions {
+    width: 100%;
+  }
+}
+
+/* Em 390 px os trÃªs nÃºmeros da fila continuam lado a lado, sem empurrar
+   a lista de denÃºncias para baixo. */
+@media (max-width: 520px) {
+  .moderation-stats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.5rem;
+  }
+
+  .moderation-stats .stat-card {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.3rem;
+    padding: 0.6rem 0.65rem;
+  }
+
+  .moderation-stats .stat-card__icon {
+    width: 1.9rem;
+    height: 1.9rem;
+  }
+
+  .moderation-stats .stat-card strong {
+    font-size: 1.2rem;
+  }
+
+  .moderation-stats .stat-card div span {
+    font-size: 0.7rem;
+  }
+}
+
+/* ---------- ConfiguraÃ§Ãµes: aparÃªncia e conta ---------- */
+
+/* A opÃ§Ã£o inteira Ã© o alvo; o foco jÃ¡ Ã© desenhado no cartÃ£o pelo focus-within. */
+.theme-option {
+  min-height: 5rem;
+  justify-content: flex-start;
+  padding: 1rem 1.05rem;
+}
+
+.theme-option.is-selected .material-symbols-outlined {
+  color: var(--accent-text);
+}
+
+.theme-option__hint {
+  font-size: 0.76rem;
+  line-height: 1.45;
+}
+
+/* A explicaÃ§Ã£o do tema respira depois dos cartÃµes de opÃ§Ã£o. */
+.theme-fieldset + .hint {
+  margin-top: 0.85rem;
+}
+
+/* "Alterar senha" Ã© uma aÃ§Ã£o de verdade: alvo de 44 px e quebra limpa. */
+.settings-account {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.15rem 0.5rem;
+  line-height: 1.5;
+}
+
+.settings-account .button {
+  min-height: 2.75rem;
+  padding: 0 0.15rem;
+  font-size: 0.85rem;
 }

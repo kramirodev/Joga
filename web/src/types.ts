@@ -1109,3 +1109,53 @@ export interface FinanceExportFile {
   blob: Blob;
   filename: string;
 }
+
+/** Fonte de um cartão do painel de inteligência. */
+export type InsightsSource = "postgres" | "posthog";
+
+/** Unidade de apresentação do valor de um cartão. */
+export type InsightsUnit = "count" | "percent" | "cents" | "seconds";
+
+/**
+ * Cartão agregado de `GET /admin/insights/overview`.
+ *
+ * `value` é `null` quando a métrica não tem número (fonte indisponível ou
+ * definição ainda não derivável). `available` é a autoridade para exibir ou não
+ * o valor; `reason` explica a indisponibilidade em código estável.
+ */
+export interface InsightsCard {
+  key: string;
+  label: string;
+  value: number | null;
+  unit: InsightsUnit | string;
+  source: InsightsSource | string;
+  available: boolean;
+  definition: string;
+  reason?: string | null;
+}
+
+export interface InsightsOverviewPeriod {
+  from: string;
+  to: string;
+}
+
+export interface InsightsOverviewEchoedFilters {
+  sport: string | null;
+  city: string | null;
+  mode: string | null;
+}
+
+export interface InsightsOverviewResponse {
+  period: InsightsOverviewPeriod;
+  generated_at: string;
+  filters: InsightsOverviewEchoedFilters;
+  cards: InsightsCard[];
+}
+
+export interface InsightsOverviewFilters {
+  from?: string;
+  to?: string;
+  sport?: string;
+  city?: string;
+  mode?: string;
+}
