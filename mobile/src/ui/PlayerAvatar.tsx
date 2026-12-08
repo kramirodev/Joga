@@ -7,7 +7,8 @@ import { useApp } from '../state/app';
 import { useTheme } from '../state/context';
 import { avatarUri } from '../state/avatar';
 import { fetchAvatarDataUri } from './avatarImage';
-import { IdentityBadge } from './IdentityBadge';
+import { IdentityBadge, identityFrameColor } from './IdentityBadge';
+import { EMBLEM_ART, emblemKeyForTier } from './tierArt';
 
 /**
  * Avatar de jogador: foto enviada, autenticada, com fallback para o ícone do
@@ -17,6 +18,11 @@ import { IdentityBadge } from './IdentityBadge';
  * foto (cabeçalho descartado no Fresco de alguns builds de desenvolvimento), a
  * mesma URL é buscada pelo `fetch` do app e exibida como data URI — assim a
  * foto enviada também aparece no perfil e nas listas.
+ *
+ * A foto não substitui a moldura do perfil: com `emblemTier`, o PNG do emblema
+ * continua atrás e a foto preenche o vão interno (mesmo `inner` do
+ * `IdentityBadge`); sem ele, o anel da moldura legada (frame_color) envolve a
+ * foto. O tamanho externo do componente não muda.
  */
 export function PlayerAvatar({
   avatarUrl,
@@ -33,7 +39,7 @@ export function PlayerAvatar({
   catalog?: VisualCatalog;
   showBadge?: boolean;
   borderWidth?: number;
-  /** Moldura/elo do fallback: a foto quando carrega, o emblema quando não. */
+  /** Moldura/elo do perfil: vale para a foto e para o fallback de identidade. */
   emblemTier?: string | null;
 }) {
   const { session } = useApp();
@@ -94,25 +100,73 @@ export function PlayerAvatar({
   };
 
   if (uri && token && !failed) {
-    return (
-      <View style={box}>
+    const sourceUri = uri;
+    const photo = (innerSize: number) => (
+      <View
+        style={{
+          width: innerSize,
+          height: innerSize,
+          borderRadius: innerSize / 2,
+          overflow: 'hidden',
+          backgroundColor: palette.surface2,
+          borderWidth,
+          borderColor: palette.line,
+          flexShrink: 0,
+        }}
+      >
         <Image
           source={
-            dataUri ? { uri: dataUri } : { uri, headers: { Authorization: `Bearer ${token}` } }
+            dataUri
+              ? { uri: dataUri }
+              : { uri: sourceUri, headers: { Authorization: `Bearer ${token}` } }
           }
-          style={{
-            position: 'absolute',
-            left: 0,
-            top: 0,
-            right: 0,
-            bottom: 0,
-            width: size,
-            height: size,
-          }}
+          style={{ width: innerSize, height: innerSize }}
           resizeMode="cover"
           accessibilityIgnoresInvertColors
           onError={handleError}
         />
+      </View>
+    );
+    const emblemKey = emblemKeyForTier(emblemTier);
+    if (emblemKey) {
+      // Mesma geometria do IdentityBadge: o PNG do emblema é a moldura vazada e
+      // a foto ocupa o vão central (47,5% da caixa).
+      const inner = Math.round(size * 0.475);
+      return (
+        <View
+          style={{
+            width: size,
+            height: size,
+            alignItems: 'center',
+            justifyContent: 'center',
+            flexShrink: 0,
+          }}
+        >
+          <Image
+            source={EMBLEM_ART[emblemKey]}
+            style={{ position: 'absolute', width: size, height: size, left: 0, top: 0 }}
+            resizeMode="contain"
+            accessibilityIgnoresInvertColors
+          />
+          {photo(inner)}
+        </View>
+      );
+    }
+    // Sem emblema de elo: mantém o anel da moldura legada do IdentityBadge.
+    const padding = Math.max(2, Math.round(size * 0.045));
+    const inner = Math.max(1, size - padding * 2);
+    return (
+      <View
+        style={{
+          width: size,
+          height: size,
+          borderRadius: size / 2,
+          padding,
+          backgroundColor: identityFrameColor(identity, catalog, palette),
+          flexShrink: 0,
+        }}
+      >
+        {photo(inner)}
       </View>
     );
   }
