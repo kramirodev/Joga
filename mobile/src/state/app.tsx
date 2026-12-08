@@ -54,6 +54,7 @@ import type {
   QueueEntry,
   QueueCourtPreference,
   QueueSelectionPayload,
+  SeasonPassState,
   Sport,
   Stats,
   Track,
@@ -77,7 +78,7 @@ import {
   normalizeIdentity,
   visualUpdatePayload,
 } from '../ui/identity';
-import { themeById, type ThemeId } from '../ui/themes';
+import { themeById, type CardThemeId, type ThemeId } from '../ui/themes';
 import {
   applyNetworkFailure,
   cancelOutcome,
@@ -134,8 +135,8 @@ type AppValue = {
   themeId: ThemeId;
   setTheme: (themeId: ThemeId) => void;
   /** Arte/cor do card do perfil, independente do tema do app. */
-  cardThemeId: ThemeId;
-  setCardTheme: (themeId: ThemeId) => void;
+  cardThemeId: CardThemeId;
+  setCardTheme: (themeId: CardThemeId) => void;
   dark: boolean;
   setDark: (value: boolean) => void;
   auth: AuthState;
@@ -162,6 +163,10 @@ type AppValue = {
   billingCatalog: BillingCatalog | null;
   /** `/me/catalog` respondeu 404: a carteira mantém a UI legada. */
   billingLegacy: boolean;
+  /** Entitlement do Passe de Elite decidido pelo servidor. */
+  seasonPass: SeasonPassState | null;
+  /** `/me/season-pass` respondeu 404: o app cai na UI legada sem erro técnico. */
+  seasonPassUnavailable: boolean;
   venues: Venue[];
   friends: Friend[];
   friendRequestsIncoming: FriendRequest[];
@@ -207,6 +212,7 @@ type AppValue = {
   clearQueueNotice: () => void;
   loadPass: () => Promise<void>;
   loadBillingCatalog: () => Promise<BillingCatalog | null>;
+  loadSeasonPass: () => Promise<SeasonPassState | null>;
   loadSocial: () => Promise<void>;
   loadClan: () => Promise<void>;
   loadClanMessages: (clanId: string) => Promise<ClanMessage[]>;
@@ -258,15 +264,20 @@ export function AppProvider({ children }: PropsWithChildren) {
   const [themeId, setThemeId] = useState<ThemeId>(
     () => themeById(Appearance.getColorScheme() === 'dark' ? 'escuro' : 'claro').id,
   );
-  const [cardThemeId, setCardThemeId] = useState<ThemeId>('noite-quadra');
+  const [cardThemeId, setCardThemeId] = useState<CardThemeId>('noite-quadra');
   /** Preferência lida do aparelho; `ready` evita leituras duplicadas do SecureStore. */
-  const themeLocalRef = useRef<{ ready: boolean; themeId: ThemeId | null }>({
+  const themeLocalRef = useRef<{
+    ready: boolean;
+    themeId: ThemeId | null;
+    cardThemeId: CardThemeId | null;
+  }>({
     ready: false,
     themeId: null,
+    cardThemeId: null,
   });
   const themeLoadRef = useRef<Promise<{
     themeId: ThemeId | null;
-    cardThemeId: ThemeId | null;
+    cardThemeId: CardThemeId | null;
     pending: boolean;
   }> | null>(null);
   /** Último PUT `/me/theme` falhou: reenviar antes de aceitar o servidor. */
@@ -298,6 +309,9 @@ export function AppProvider({ children }: PropsWithChildren) {
   /** Catálogo v2; `billingLegacy` só fica true quando a rota responde 404. */
   const [billingCatalog, setBillingCatalog] = useState<BillingCatalog | null>(null);
   const [billingLegacy, setBillingLegacy] = useState(false);
+  /** Passe de Elite: o servidor manda `active`, origem, validade e oferta. */
+  const [seasonPass, setSeasonPass] = useState<SeasonPassState | null>(null);
+  const [seasonPassUnavailable, setSeasonPassUnavailable] = useState(false);
   const [venues, setVenues] = useState<Venue[]>([]);
   const [friends, setFriends] = useState<Friend[]>([]);
   const [friendRequestsIncoming, setFriendRequestsIncoming] = useState<FriendRequest[]>([]);
@@ -585,6 +599,8 @@ export function AppProvider({ children }: PropsWithChildren) {
     setPassPlans([]);
     setBillingCatalog(null);
     setBillingLegacy(false);
+    setSeasonPass(null);
+    setSeasonPassUnavailable(false);
     setVenues([]);
     setFriends([]);
     setInvites([]);
@@ -678,7 +694,7 @@ export function AppProvider({ children }: PropsWithChildren) {
       // A UI trocou o tema enquanto o armazenamento respondia: a escolha nova manda.
       return;
     }
-    themeLocalRef.current = { ready: true, themeId: stored };
+    themeLocalRef.current = { ready: true, themeId: stored, cardThemeId: storedCard };
     themePendingRef.current = pending;
     if (storedCard) {
       setCardThemeId(storedCard);
@@ -715,12 +731,15 @@ export function AppProvider({ children }: PropsWithChildren) {
           const serverId = decision.themeId;
           const appTheme = appThemeIdFor(serverId) ?? 'claro';
           const cardTheme = cardThemeIdFor(serverId);
-          if (cardTheme) {
+          // O card é preferência local: o id decorativo legado do servidor só
+          // semeia o aparelho quando ainda não há escolha local (inclusive
+          // "sem arte"), para a escolha sobreviver a reabrir o app.
+          if (cardTheme && !themeLocalRef.current.cardThemeId) {
             setCardThemeId(cardTheme);
             void saveCardThemeId(cardTheme);
           }
           themeServerDecidedRef.current = true;
-          themeLocalRef.current = { ready: true, themeId: appTheme };
+          themeLocalRef.current = { ...themeLocalRef.current, ready: true, themeId: appTheme };
           setThemeId(appTheme);
           void saveThemeId(appTheme);
           return;
@@ -828,6 +847,27 @@ export function AppProvider({ children }: PropsWithChildren) {
       if (error instanceof ApiError && error.status === 404) {
         setBillingCatalog(null);
         setBillingLegacy(true);
+        return null;
+      }
+      throw error;
+    }
+  }, [token]);
+
+  const loadSeasonPass = useCallback(async () => {
+    if (!token) {
+      return null;
+    }
+    try {
+      const result = await api.seasonPass.state(token);
+      setSeasonPass(result);
+      setSeasonPassUnavailable(false);
+      return result;
+    } catch (error) {
+      // Demo atrás da main: sem a rota nova, a tela cai no estado legado sem
+      // mostrar erro técnico. Rede/5xx continuam visíveis para nova tentativa.
+      if (error instanceof ApiError && error.status === 404) {
+        setSeasonPass(null);
+        setSeasonPassUnavailable(true);
         return null;
       }
       throw error;
@@ -1137,6 +1177,7 @@ export function AppProvider({ children }: PropsWithChildren) {
       loadMatches(),
       loadQueue(),
       loadSeason(),
+      loadSeasonPass(),
       loadNotifications(),
       loadModerationActions(),
       loadEmail(),
@@ -1153,6 +1194,7 @@ export function AppProvider({ children }: PropsWithChildren) {
     loadMatches,
     loadQueue,
     loadSeason,
+    loadSeasonPass,
     loadNotifications,
     loadModerationActions,
     loadEmail,
@@ -1252,10 +1294,11 @@ export function AppProvider({ children }: PropsWithChildren) {
       if (next !== 'claro' && next !== 'escuro') {
         setCardThemeId(next);
         void saveCardThemeId(next);
+        themeLocalRef.current.cardThemeId = next;
       }
       themeUserEditRef.current += 1;
       setThemeId(appTheme);
-      themeLocalRef.current = { ready: true, themeId: appTheme };
+      themeLocalRef.current = { ...themeLocalRef.current, ready: true, themeId: appTheme };
       // A gravação é best-effort: tema em memória vale mesmo sem SecureStore.
       void saveThemeId(appTheme);
       if (!token) {
@@ -1282,8 +1325,9 @@ export function AppProvider({ children }: PropsWithChildren) {
     [token],
   );
 
-  const setCardTheme = useCallback((next: ThemeId) => {
+  const setCardTheme = useCallback((next: CardThemeId) => {
     setCardThemeId(next);
+    themeLocalRef.current.cardThemeId = next;
     void saveCardThemeId(next);
   }, []);
 
@@ -1574,6 +1618,8 @@ export function AppProvider({ children }: PropsWithChildren) {
       passPlans,
       billingCatalog,
       billingLegacy,
+      seasonPass,
+      seasonPassUnavailable,
       venues,
       friends,
       friendRequestsIncoming,
@@ -1617,6 +1663,7 @@ export function AppProvider({ children }: PropsWithChildren) {
       clearQueueNotice,
       loadPass,
       loadBillingCatalog,
+      loadSeasonPass,
       loadSocial,
       loadClan,
       loadClanMessages,
@@ -1669,6 +1716,8 @@ export function AppProvider({ children }: PropsWithChildren) {
       passPlans,
       billingCatalog,
       billingLegacy,
+      seasonPass,
+      seasonPassUnavailable,
       venues,
       friends,
       friendRequestsIncoming,
@@ -1708,6 +1757,7 @@ export function AppProvider({ children }: PropsWithChildren) {
       clearQueueNotice,
       loadPass,
       loadBillingCatalog,
+      loadSeasonPass,
       loadSocial,
       loadClan,
       loadClanMessages,

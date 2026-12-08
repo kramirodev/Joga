@@ -12,6 +12,16 @@ export type ThemeId =
   | 'ceu-vermelho'
   | 'ceu-claro';
 
+/**
+ * Id reservado no aparelho para o card sem arte: fundo sólido, sem imagem.
+ * Não entra em `themes` (o catálogo continua sendo o de temas do app) e nunca
+ * é enviado ao servidor — o contrato de tema só carrega claro/escuro.
+ */
+export const SOLID_CARD_THEME_ID = 'sem-arte';
+
+/** Preferência do card: uma arte do catálogo ou o fundo sólido local. */
+export type CardThemeId = ThemeId | typeof SOLID_CARD_THEME_ID;
+
 export type Theme = {
   id: ThemeId;
   /** Nome curto em pt-BR mostrado no seletor. */
@@ -272,6 +282,16 @@ export const themes: Theme[] = [
 
 export function isThemeId(value: unknown): value is ThemeId {
   return typeof value === 'string' && themes.some((theme) => theme.id === value);
+}
+
+/** Aceita as artes do catálogo e o id local do card sem arte. */
+export function isCardThemeId(value: unknown): value is CardThemeId {
+  return value === SOLID_CARD_THEME_ID || isThemeId(value);
+}
+
+/** `true` quando o card usa fundo sólido em vez de uma arte. */
+export function isSolidCardTheme(value: string | null | undefined): boolean {
+  return value === SOLID_CARD_THEME_ID;
 }
 
 /** Fallback tolerante: id desconhecido cai no tema claro. */

@@ -40,6 +40,7 @@ import {
 } from '../state/profileState';
 import { consumePendingQueueIntent } from '../state/queueIntent';
 import { friendErrorCopy } from '../state/socialState';
+import { lobbyErrorCopy, rememberLobbyForUser } from '../state/lobbies';
 import { useActiveInterval } from '../state/useActiveInterval';
 import { IdentityBadge } from '../ui/IdentityBadge';
 import { ChatEmoteBody, ChatEmotePicker } from '../ui/ChatEmotePicker';
@@ -51,6 +52,7 @@ import {
   visualItems,
 } from '../ui/identity';
 import { AddWindowSheet } from '../ui/AddWindowSheet';
+import { TimeField, normalizeTime } from '../ui/TimeField';
 import {
   Badge,
   Btn,
@@ -109,6 +111,7 @@ import { AvatarSheet } from '../ui/AvatarSheet';
 import type { ScreenDef } from './types';
 import { QueueScreen, QueueSearch, SportsSearch } from './queue';
 import { LobbyKeysScreen, lobbyKeyBalance } from './keys';
+import { RegionCep } from './regionCep';
 import { Icon } from '../ui/icons';
 
 const TICKET_PURCHASE_DISABLED_TEXT =
@@ -298,7 +301,7 @@ function Home() {
           opacity: pressed ? 0.85 : 1,
         })}
       >
-        <Icon name="lock" size={14} color={palette.limeDeep} />
+        <Icon name="key" size={14} color={palette.limeDeep} />
         <Text
           numberOfLines={1}
           style={{ fontSize: 12, lineHeight: 14, fontWeight: '800', color: palette.ink }}
@@ -904,7 +907,7 @@ function LobbyT1() {
 function LobbyChat() {
   const nav = useNav();
   const { palette } = useTheme();
-  const { session, matches, visualCatalog, loadVisual } = useApp();
+  const { session, matches, visualCatalog, loadVisual, seasonPass } = useApp();
   const lobbyId =
     typeof nav.params.lobbyId === 'string' ? nav.params.lobbyId : matches[0]?.lobby_id;
   const [messages, setMessages] = useState<
@@ -966,7 +969,10 @@ function LobbyChat() {
   // Fallback de 15 s caso o WebSocket esteja indisponível na rede; pausa em background.
   useActiveInterval(() => void loadMessages(), 15_000, !!lobbyId && !!session);
   const visible = messages;
-  const emotes = useMemo(() => chatEmoteOptions(visualCatalog), [visualCatalog]);
+  const emotes = useMemo(
+    () => chatEmoteOptions(visualCatalog, seasonPass?.active === true),
+    [seasonPass?.active, visualCatalog],
+  );
   const emoteUnavailable = isLocalVisualCatalog(visualCatalog);
   const sendBody = async (body: string) => {
     if (!body) {
@@ -1401,24 +1407,30 @@ function nextLobbySlot(): { date: string; time: string } {
 function LobbyCreate() {
   const nav = useNav();
   const { palette } = useTheme();
-  const { session, matches, profile, catalog } = useApp();
+  const { session, profile, catalog } = useApp();
   const initialSlot = useMemo(() => nextLobbySlot(), []);
+  const [sportId, setSportId] = useState('');
   const [formatId, setFormatId] = useState('');
   const [date, setDate] = useState(initialSlot.date);
   const [time, setTime] = useState(initialSlot.time);
+  const [duration, setDuration] = useState('');
   const [courtType, setCourtType] = useState<'PUBLIC' | 'PRIVATE'>('PUBLIC');
+  const [paymentSplit, setPaymentSplit] = useState<'OWNER_100' | 'OWNER_50' | 'ALL'>('OWNER_100');
+  const [level, setLevel] = useState<'' | 'beginner' | 'intermediate' | 'advanced'>('');
   const [entry, setEntry] = useState<'invited' | 'direct' | 'approval'>('invited');
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [formErrorCode, setFormErrorCode] = useState('');
   const [createdId, setCreatedId] = useState<string | null>(null);
   const [keyBalance, setKeyBalance] = useState<number | null>(null);
   const [keysUnavailable, setKeysUnavailable] = useState(false);
   const [activeLobbyId, setActiveLobbyId] = useState<string | null>(null);
-  const formats = useMemo(() => catalog.flatMap((sport) => sport.formats), [catalog]);
-  const activeFormatId = formatId || formats[0]?.id || '';
-  const nextMatch = matches.find(
-    (match) => !['CANCELLED', 'EXPIRED', 'FINALIZED', 'VOIDED'].includes(match.state),
-  );
+  const sports = useMemo(() => catalog.filter((sport) => sport.formats.length > 0), [catalog]);
+  const activeSportId = sportId || sports[0]?.id || '';
+  const activeSport = sports.find((sport) => sport.id === activeSportId) ?? sports[0];
+  const formats = activeSport?.formats ?? [];
+  const activeFormat = formats.find((format) => format.id === formatId) ?? formats[0];
+  const activeFormatId = activeFormat?.id ?? '';
 
   useEffect(() => {
     if (!session) {
@@ -1441,29 +1453,19 @@ function LobbyCreate() {
         const lobby = value.active_lobby;
         setActiveLobbyId(lobby?.lobby_id ?? lobby?.id ?? null);
       })
-      .catch((error) => {
+      .catch(() => {
         if (!active) {
           return;
         }
-        const code = error instanceof ApiError ? error.code : '';
-        const notFound =
-          (error instanceof ApiError && error.status === 404) ||
-          code === 'not_found' ||
-          code === 'lobby_keys_unavailable';
-        if (notFound || code === 'network_unavailable') {
-          setKeysUnavailable(true);
-          setKeyBalance(null);
-        } else {
-          setKeysUnavailable(true);
-          setKeyBalance(null);
-        }
+        setKeysUnavailable(true);
+        setKeyBalance(null);
       });
     return () => {
       active = false;
     };
   }, [session]);
 
-  const hasActiveLobby = !!activeLobbyId || !!nextMatch;
+  const hasActiveLobby = !!activeLobbyId;
   const hasKeys = (keyBalance ?? 0) > 0;
   const requiresKey = entry !== 'invited';
   const keyLocked = keysUnavailable || !hasKeys;
@@ -1476,7 +1478,7 @@ function LobbyCreate() {
     {
       id: 'invited',
       title: 'Só convidados',
-      description: 'Time fechado, só quem você convidar.',
+      description: 'Time fechado, só quem você convidar. Não aparece na fila.',
       key: false,
     },
     {
@@ -1488,7 +1490,7 @@ function LobbyCreate() {
     {
       id: 'approval',
       title: 'Aprovar pedidos',
-      description: 'Você recebe pedidos e decide.',
+      description: 'Você recebe pedidos de entrada e decide.',
       key: true,
     },
   ];
@@ -1497,52 +1499,65 @@ function LobbyCreate() {
     if (busy) {
       return;
     }
+    setCreatedId(null);
     if (hasActiveLobby) {
-      nav.toast('Você já tem um lobby ativo nesta conta.');
+      setFormError('Você já tem um lobby ativo. Cancele o atual para criar outro.');
+      setFormErrorCode('active_lobby_exists');
       return;
     }
     if (requiresKey && keyLocked) {
-      nav.toast('Você não tem chaves. Use só convidados (grátis) ou ganhe uma chave no passe.');
+      setFormError('Você não tem chaves. Use só convidados (grátis) ou ganhe uma chave no passe.');
+      setFormErrorCode('lobby_key_required');
       return;
     }
-    if (!session || !activeFormatId) {
-      nav.toast('Escolha o formato do lobby.');
+    if (!session || !activeFormat) {
+      setFormError('Escolha o formato do lobby.');
       return;
     }
-    const startsAt = new Date(`${date}T${time}:00`);
+    const normalizedTime = normalizeTime(time);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !normalizedTime) {
+      setFormError('Use a data AAAA-MM-DD e o horário HH:MM.');
+      setFormErrorCode('invalid_start_time');
+      return;
+    }
+    const startsAt = new Date(`${date}T${normalizedTime}:00`);
     if (Number.isNaN(startsAt.getTime()) || startsAt.getTime() <= Date.now()) {
       setFormError('Escolha uma data e um horário futuros.');
+      setFormErrorCode('invalid_start_time');
       return;
     }
-    const level = profile?.sports.find((sport) => sport.format_id === activeFormatId)?.level;
+    const minutes = Number(duration || activeFormat.duration_minutes);
+    if (!Number.isFinite(minutes) || minutes <= 0 || minutes > 240) {
+      setFormError('A duração precisa ficar entre 1 e 240 minutos.');
+      setFormErrorCode('invalid_start_time');
+      return;
+    }
+    const profileLevel = profile?.sports.find((sport) => sport.format_id === activeFormatId)?.level;
+    const chosenLevel =
+      level ||
+      (profileLevel === 'beginner' || profileLevel === 'intermediate' || profileLevel === 'advanced'
+        ? profileLevel
+        : undefined);
     setBusy(true);
     setFormError(null);
+    setFormErrorCode('');
     try {
       const created = await api.closedLobbies.create(session.accessToken, {
         format_id: activeFormatId,
         court_type: courtType,
-        payment_split: 'OWNER_100',
-        ...(level === 'beginner' || level === 'intermediate' || level === 'advanced'
-          ? { level }
-          : {}),
+        payment_split: paymentSplit,
+        ...(chosenLevel ? { level: chosenLevel } : {}),
         scheduled_start_at: startsAt.toISOString(),
+        duration_minutes: minutes,
         queue_join_mode: entry === 'direct' ? 'AUTO' : entry === 'approval' ? 'APPROVAL' : 'CLOSED',
       });
       setCreatedId(created.id);
+      rememberLobbyForUser(session.userId, created.id);
       nav.toast('Lobby criado.');
     } catch (error) {
       const code = error instanceof ApiError ? error.code : '';
-      if (code === 'lobby_key_required') {
-        setFormError(
-          'Sem chave disponível para este tipo de lobby. Use só convidados ou ganhe uma chave.',
-        );
-      } else if (code === 'invalid_start_time') {
-        setFormError('O horário escolhido não é válido. Escolha um horário futuro.');
-      } else if (code === 'network_unavailable' || code === 'request_timeout') {
-        setFormError('Sem conexão. Tente novamente.');
-      } else {
-        setFormError('Não foi possível criar o lobby. Tente novamente.');
-      }
+      setFormErrorCode(code);
+      setFormError(lobbyErrorCopy(code));
     } finally {
       setBusy(false);
     }
@@ -1562,46 +1577,100 @@ function LobbyCreate() {
       </Row>
 
       {createdId ? (
-        <Notice tone="lime" icon="check">
-          Lobby criado. Ele já aparece na sua conta com o modo escolhido.
-        </Notice>
+        <Card tone="blue" padding={14}>
+          <Txt variant="label">Lobby criado</Txt>
+          <Txt variant="tiny" style={{ marginTop: 3 }}>
+            Ele já está na sua conta com o modo escolhido. O servidor confirma vagas e chave.
+          </Txt>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
+            <Btn
+              small
+              block={false}
+              tone="primary"
+              onPress={() => nav.go('lobby-view', { lobbyId: createdId })}
+            >
+              Abrir lobby
+            </Btn>
+            <Btn small block={false} tone="ghost" onPress={() => nav.go('lobbies')}>
+              Ver lobbies
+            </Btn>
+          </View>
+        </Card>
       ) : null}
       {formError ? (
         <Notice tone="orange" icon="alert">
           {formError}
         </Notice>
       ) : null}
+      {formErrorCode === 'active_lobby_exists' ? (
+        <TextBtn onPress={() => nav.go('lobbies')}>Ver meus lobbies</TextBtn>
+      ) : null}
+      {formErrorCode === 'lobby_key_required' ? (
+        <TextBtn onPress={() => nav.go('lobby-keys')}>Como ganhar chaves</TextBtn>
+      ) : null}
       {hasActiveLobby ? (
         <Notice tone="orange" icon="lock">
-          Você já tem um lobby ativo. Encerre ou cancele o atual para criar outro.
+          Você já tem um lobby ativo. Cancele o atual para criar outro.
         </Notice>
       ) : null}
 
+      <Field label="Esporte">
+        <ChipRow>
+          {sports.map((sport) => (
+            <Chip
+              key={sport.id}
+              on={activeSportId === sport.id}
+              onPress={() => {
+                setSportId(sport.id);
+                setFormatId('');
+              }}
+            >
+              {sport.name}
+            </Chip>
+          ))}
+        </ChipRow>
+      </Field>
       <Field label="Formato">
         <ChipRow>
           {formats.map((format) => (
             <Chip
               key={format.id}
               on={activeFormatId === format.id}
-              onPress={() => setFormatId(format.id)}
+              onPress={() => {
+                setFormatId(format.id);
+                setDuration('');
+              }}
             >
               {format.name}
             </Chip>
           ))}
         </ChipRow>
       </Field>
+      {activeFormat ? (
+        <Txt variant="tiny">
+          {`Mínimo 2 jogadores · máximo ${activeFormat.total_participants} · times de ${activeFormat.team_size}. O formato define o teto.`}
+        </Txt>
+      ) : null}
       <View style={{ flexDirection: 'row', gap: 10 }}>
         <View style={{ flex: 1 }}>
           <Field label="Data">
-            <Input value={date} onChangeText={setDate} maxLength={10} />
+            <Input value={date} onChangeText={setDate} maxLength={10} placeholder="AAAA-MM-DD" />
           </Field>
         </View>
         <View style={{ flex: 1 }}>
-          <Field label="Horário">
-            <Input value={time} onChangeText={setTime} maxLength={5} />
-          </Field>
+          <TimeField label="Horário" value={time} onChange={setTime} />
         </View>
       </View>
+      <Field label="Duração (min)">
+        <Input
+          value={duration}
+          onChangeText={(value) => setDuration(value.replace(/\D/g, '').slice(0, 3))}
+          keyboardType="number-pad"
+          inputMode="numeric"
+          maxLength={3}
+          placeholder={String(activeFormat?.duration_minutes ?? 60)}
+        />
+      </Field>
       <Field label="Quadra">
         <Seg>
           {[
@@ -1618,6 +1687,39 @@ function LobbyCreate() {
           ))}
         </Seg>
       </Field>
+      <Field label="Nível">
+        <ChipRow>
+          {[
+            { id: '' as const, label: 'Do perfil' },
+            { id: 'beginner' as const, label: 'Iniciante' },
+            { id: 'intermediate' as const, label: 'Intermediário' },
+            { id: 'advanced' as const, label: 'Avançado' },
+          ].map((option) => (
+            <Chip key={option.label} on={level === option.id} onPress={() => setLevel(option.id)}>
+              {option.label}
+            </Chip>
+          ))}
+        </ChipRow>
+      </Field>
+      {courtType === 'PRIVATE' ? (
+        <Field label="Pagamento da quadra">
+          <ChipRow>
+            {[
+              { id: 'OWNER_100' as const, label: 'Dono 100%' },
+              { id: 'OWNER_50' as const, label: 'Dono 50%' },
+              { id: 'ALL' as const, label: 'Dividir' },
+            ].map((option) => (
+              <Chip
+                key={option.id}
+                on={paymentSplit === option.id}
+                onPress={() => setPaymentSplit(option.id)}
+              >
+                {option.label}
+              </Chip>
+            ))}
+          </ChipRow>
+        </Field>
+      ) : null}
 
       <View style={{ gap: 10 }}>
         <SectionTitle right={<TextBtn onPress={() => nav.go('lobby-keys')}>Como ganhar</TextBtn>}>
@@ -1742,22 +1844,29 @@ function LobbyCreate() {
       </Card>
 
       <Notice tone="blue" icon="info">
-        A chave é consumida ao criar um lobby aberto. Se o lobby for cancelado, ela volta. Quadra
-        privada consome ingressos; pública é grátis. Na beta não há cobrança em dinheiro.
+        A chave é reservada ao criar um lobby aberto à fila e só é consumida quando a partida
+        confirmar. Se o lobby for cancelado antes, ela volta. Quadra privada exige saldo mínimo de
+        ingressos, verificado e não consumido. Na beta não há cobrança em dinheiro.
       </Notice>
 
-      <Btn tone="primary" onPress={submit} disabled={hasActiveLobby}>
+      <Btn tone="primary" onPress={submit} disabled={hasActiveLobby || busy}>
         {hasActiveLobby
           ? 'Você já tem 1 lobby ativo'
-          : requiresKey
-            ? 'Criar lobby · usar 1 chave'
-            : 'Criar lobby'}
+          : busy
+            ? 'Criando…'
+            : requiresKey
+              ? 'Criar lobby · usar 1 chave'
+              : 'Criar lobby'}
       </Btn>
-      {hasActiveLobby ? (
-        <Btn tone="ghost" onPress={() => nav.go('lobby-detail')}>
-          Ver lobby
+      {activeLobbyId ? (
+        <Btn tone="ghost" onPress={() => nav.go('lobby-view', { lobbyId: activeLobbyId })}>
+          Ver lobby ativo
         </Btn>
-      ) : null}
+      ) : (
+        <Btn tone="ghost" onPress={() => nav.go('lobbies')}>
+          Ver lobbies
+        </Btn>
+      )}
     </Page>
   );
 }
@@ -1894,7 +2003,7 @@ function ProfileMe() {
     visualCatalog,
   } = useApp();
   const { width } = useWindowDimensions();
-  const identitySize = width < 360 ? 78 : 92;
+  const identitySize = width < 360 ? 112 : 136;
   const [shareOpen, setShareOpen] = useState(false);
   const [avatarOpen, setAvatarOpen] = useState(false);
   const [avatarMeta, setAvatarMeta] = useState<AvatarMetadata | null>(null);
@@ -2095,22 +2204,33 @@ function ProfileMe() {
             <Pressable
               onPress={() => setAvatarOpen(true)}
               accessibilityRole="button"
-              accessibilityLabel="Editar foto do perfil"
+              accessibilityLabel={
+                avatarMeta?.avatar_url ? 'Editar foto do perfil' : 'Editar ícone do perfil'
+              }
               style={{
-                width: Math.round(identitySize * 1.4),
-                height: Math.round(identitySize * 1.4),
+                width: identitySize,
+                height: identitySize,
                 alignItems: 'center',
                 justifyContent: 'center',
               }}
             >
-              <IdentityBadge
-                size={identitySize}
-                identity={visual}
-                catalog={visualCatalog}
-                palette={palette}
-                emblemTier={qualifier}
-                showBadge={false}
-              />
+              {avatarMeta?.avatar_url ? (
+                <PlayerAvatar
+                  size={identitySize}
+                  avatarUrl={avatarMeta.avatar_url}
+                  identity={visual}
+                  catalog={visualCatalog}
+                />
+              ) : (
+                <IdentityBadge
+                  size={identitySize}
+                  identity={visual}
+                  catalog={visualCatalog}
+                  palette={palette}
+                  emblemTier={qualifier}
+                  showBadge={false}
+                />
+              )}
             </Pressable>
             <View style={{ flex: 1, minWidth: 0 }}>
               <Kicker>{eloLabelText}</Kicker>
@@ -2953,7 +3073,7 @@ const IDENTITY_FIELD: Record<
 function IdentityEditor() {
   const nav = useNav();
   const { palette } = useTheme();
-  const { visual, visualCatalog, saveVisual, setOnboarding } = useApp();
+  const { visual, visualCatalog, saveVisual, setOnboarding, seasonPass } = useApp();
   const [kind, setKind] = useState<'icon' | 'frame' | 'accent' | 'badge'>('icon');
   const [draft, setDraft] = useState<VisualIdentity>(visual);
   const [busy, setBusy] = useState(false);
@@ -2991,12 +3111,19 @@ function IdentityEditor() {
   const renderItem = useCallback(
     ({ item }: { item: VisualItem }) => {
       const active = draft[IDENTITY_FIELD[kind]] === item.key;
-      const locked = item.unlock_state !== 'free';
+      // `active` vem do servidor; o selo `pass` do catálogo só deixa de
+      // bloquear a seleção quando o entitlement está ativo. O PUT continua
+      // sendo validado pelo servidor.
+      const passActive = seasonPass?.active === true;
+      const passLocked = item.unlock_state === 'pass' && !passActive;
+      const locked = item.unlock_state !== 'free' && !(passActive && item.unlock_state === 'pass');
       return (
         <Card
           tone={active ? 'lime' : 'surface'}
           padding={12}
-          onPress={locked ? undefined : () => select(item)}
+          onPress={
+            locked ? (passLocked ? () => nav.go('season-pass') : undefined) : () => select(item)
+          }
           accessibilityLabel={`${item.name}${locked ? ' bloqueado' : ''}`}
           style={{ flex: 1, minWidth: 0 }}
         >
@@ -3023,14 +3150,14 @@ function IdentityEditor() {
                 {item.name}
               </Txt>
               <Txt variant="tiny" numberOfLines={1} style={{ flexShrink: 1 }}>
-                {locked ? 'Bloqueado' : 'Liberado'}
+                {locked ? (passLocked ? 'Passe de Elite' : 'Ganhe por XP') : 'Liberado'}
               </Txt>
             </View>
           </View>
         </Card>
       );
     },
-    [draft, kind, palette, select, visualCatalog],
+    [draft, kind, nav, palette, seasonPass, select, visualCatalog],
   );
 
   const save = async () => {
@@ -3470,10 +3597,11 @@ function Availability() {
 function Region() {
   const nav = useNav();
   const { palette } = useTheme();
-  const { profile, session, setProfile, loadProfile } = useApp();
+  const { profile, session, setProfile, loadProfile, seasonPass } = useApp();
   const [radius, setRadius] = useState(profile?.region?.radius_km ?? 8);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const cepEnabled = seasonPass?.active === true;
   const locate = async () => {
     setBusy(true);
     setError(null);
@@ -3533,17 +3661,55 @@ function Region() {
         </View>
       </Card>
       <Card>
-        <CardHeader title="Busca por CEP" badge={<Badge tone="blue">PASSE</Badge>} />
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 10 }}>
-          <IconBtn icon="search" label="Buscar CEP" go="region-cep-locked" />
-          <View style={{ flex: 1 }}>
-            <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
-              Declarar intenção em outro lugar
-            </Text>
-            <Text style={{ fontSize: 13, color: palette.muted }}>Disponível no passe</Text>
-          </View>
-          <Text style={{ color: palette.muted }}>▣</Text>
-        </View>
+        <CardHeader title="Busca por CEP" badge={<Badge tone="blue">ELITE</Badge>} />
+        {cepEnabled ? (
+          <>
+            <Txt variant="tiny" style={{ marginTop: 6 }}>
+              Busque quadras em outra região pelo CEP. O raio continua sendo o seu.
+            </Txt>
+            <View style={{ marginTop: 10 }}>
+              <Btn tone="primary" icon="search" go="region-cep">
+                Buscar por CEP
+              </Btn>
+            </View>
+          </>
+        ) : (
+          <Pressable
+            onPress={() => nav.go('region-cep')}
+            accessibilityRole="button"
+            accessibilityLabel="Buscar CEP. Disponível no Passe de Elite."
+            style={({ pressed }) => ({
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 10,
+              marginTop: 10,
+              minHeight: 48,
+              opacity: pressed ? 0.8 : 1,
+            })}
+          >
+            <View
+              style={{
+                width: 42,
+                height: 42,
+                borderRadius: 21,
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: palette.surface2,
+              }}
+            >
+              <Icon name="search" size={17} color={palette.limeDeep} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
+                Declarar intenção em outro lugar
+              </Text>
+              <Text style={{ fontSize: 13, color: palette.muted }}>
+                Disponível no Passe de Elite
+              </Text>
+            </View>
+            <Text style={{ color: palette.muted }}>▣</Text>
+          </Pressable>
+        )}
       </Card>
       <Card>
         <CardHeader title="Raio de busca" badge={<Badge>{radius} km</Badge>} />
@@ -3572,29 +3738,6 @@ function Region() {
   );
 }
 
-function RegionCepLocked() {
-  const nav = useNav();
-  return (
-    <Page brandHeader title="Busca por CEP">
-      <StateScreen
-        icon="lock"
-        title="CEP é do passe"
-        text="O plano gratuito usa a localização do aparelho. O CEP permite buscar em outra região."
-        actions={
-          <>
-            <Btn tone="primary" onPress={() => nav.go('season-pass')}>
-              Conhecer o passe
-            </Btn>
-            <Btn tone="ghost" go="region">
-              Usar localização
-            </Btn>
-          </>
-        }
-      />
-    </Page>
-  );
-}
-
 export const coreScreens: ScreenDef[] = [
   { id: 'home', tab: 'jogar', render: () => <Home /> },
   { id: 'queue', tab: 'jogar', immersive: true, render: () => <QueueScreen /> },
@@ -3610,7 +3753,7 @@ export const coreScreens: ScreenDef[] = [
   { id: 'lobby-invite', tab: 'jogar', render: () => <LobbyInvite /> },
   { id: 'lobby-invite-received', tab: 'social', render: () => <LobbyInviteReceived /> },
   { id: 'lobby-open', tab: 'jogar', hidden: true, render: () => <LobbyOpen /> },
-  { id: 'lobby-create', tab: 'jogar', hidden: true, render: () => <LobbyCreate /> },
+  { id: 'lobby-create', tab: 'social', render: () => <LobbyCreate /> },
   { id: 'lobby-vote', tab: 'jogar', hidden: true, render: () => <LobbyVote /> },
   { id: 'lobby-canceled', tab: 'jogar', render: () => <LobbyCanceled /> },
   { id: 'lobby-full', tab: 'jogar', hidden: true, render: () => <LobbyFull /> },
@@ -3622,5 +3765,5 @@ export const coreScreens: ScreenDef[] = [
   { id: 'sports', tab: 'perfil', render: () => <Sports /> },
   { id: 'availability', tab: 'perfil', render: () => <Availability /> },
   { id: 'region', tab: 'perfil', render: () => <Region /> },
-  { id: 'region-cep-locked', tab: 'perfil', render: () => <RegionCepLocked /> },
+  { id: 'region-cep', tab: 'perfil', render: () => <RegionCep /> },
 ];

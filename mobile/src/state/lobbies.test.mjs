@@ -1,0 +1,150 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  DEFAULT_LOBBY_FILTERS,
+  discoverableLobby,
+  forgetLobbyForUser,
+  lobbyCourtLabel,
+  lobbyErrorCopy,
+  lobbyFilterParams,
+  lobbyModesForFilter,
+  lobbyModeLabel,
+  lobbyRequestStatusLabel,
+  lobbySpotsLabel,
+  lobbyStatusLabel,
+  lobbyWindowParams,
+  mergeLobbies,
+  rememberLobbyForUser,
+  rememberedLobbiesForUser,
+} from './lobbies.ts';
+
+const NOW = new Date('2026-12-08T12:00:00.000Z');
+
+function lobby(overrides = {}) {
+  return {
+    id: 'lobby-1',
+    type: 'closed',
+    court_type: 'PUBLIC',
+    payment_split: 'OWNER_100',
+    status: 'OPEN',
+    queue_join_mode: 'AUTO',
+    level: 'intermediate',
+    scheduled_start_at: '2026-12-08T18:00:00.000Z',
+    scheduled_end_at: '2026-12-08T19:00:00.000Z',
+    duration_minutes: 60,
+    min_players: 2,
+    max_players: 10,
+    participant_count: 4,
+    spots_left: 6,
+    tickets_required_min: null,
+    sport: { id: 'sport-1', slug: 'futebol', name: 'Futebol' },
+    format: {
+      id: 'format-1',
+      slug: 'futebol-5',
+      name: '5x5',
+      team_size: 5,
+      total_participants: 10,
+    },
+    owner: { user_id: 'owner-1', display_name: 'Ana', tag: '#AB12', avatar_url: null },
+    ...overrides,
+  };
+}
+
+test('filtros usam só parâmetros que o servidor aceita', () => {
+  assert.deepEqual(lobbyFilterParams(DEFAULT_LOBBY_FILTERS, NOW), {});
+  assert.deepEqual(
+    lobbyFilterParams(
+      {
+        sportId: 'sport-1',
+        window: '24h',
+        courtType: 'PRIVATE',
+        level: 'beginner',
+        mode: 'AUTO',
+      },
+      NOW,
+    ),
+    {
+      sport_id: 'sport-1',
+      court_type: 'PRIVATE',
+      level: 'beginner',
+      starts_after: '2026-12-08T12:00:00.000Z',
+      starts_before: '2026-12-09T12:00:00.000Z',
+    },
+  );
+});
+
+test('janela de horário não inventa limites quando é "qualquer"', () => {
+  assert.deepEqual(lobbyWindowParams('any', NOW), {});
+  assert.deepEqual(lobbyWindowParams('7d', NOW), {
+    starts_after: '2026-12-08T12:00:00.000Z',
+    starts_before: '2026-12-15T12:00:00.000Z',
+  });
+});
+
+test('modo "todos" consulta as duas listas; modo específico consulta uma', () => {
+  assert.deepEqual(lobbyModesForFilter('all'), ['AUTO', 'APPROVAL']);
+  assert.deepEqual(lobbyModesForFilter('AUTO'), ['AUTO']);
+  assert.deepEqual(lobbyModesForFilter('APPROVAL'), ['APPROVAL']);
+});
+
+test('só AUTO/APPROVAL abertos com vaga são descobríveis', () => {
+  assert.equal(discoverableLobby(lobby()), true);
+  assert.equal(discoverableLobby(lobby({ queue_join_mode: 'CLOSED' })), false);
+  assert.equal(discoverableLobby(lobby({ status: 'FULL' })), false);
+  assert.equal(discoverableLobby(lobby({ spots_left: 0 })), false);
+});
+
+test('rótulos de modo, status, quadra e pedido são pt-BR', () => {
+  assert.equal(lobbyModeLabel('AUTO'), 'Entrar direto');
+  assert.equal(lobbyModeLabel('APPROVAL'), 'Pedir entrada');
+  assert.equal(lobbyModeLabel('CLOSED'), 'Só convidados');
+  assert.equal(lobbyModeLabel('outro'), 'Lobby');
+  assert.equal(lobbyStatusLabel('OPEN'), 'Aberto');
+  assert.equal(lobbyStatusLabel('FULL'), 'Cheio');
+  assert.equal(lobbyStatusLabel('CONFIRMED'), 'Confirmado');
+  assert.equal(lobbyStatusLabel('CANCELLED'), 'Cancelado');
+  assert.equal(lobbyCourtLabel('PUBLIC'), 'Quadra pública');
+  assert.equal(lobbyCourtLabel('PRIVATE'), 'Quadra privada');
+  assert.equal(lobbyRequestStatusLabel('PENDING'), 'Pedido pendente');
+  assert.equal(lobbyRequestStatusLabel('DECLINED'), 'Pedido recusado');
+  assert.equal(lobbySpotsLabel(lobby({ spots_left: 1 })), '1 vaga');
+  assert.equal(lobbySpotsLabel(lobby({ spots_left: 0 })), 'Sem vagas');
+});
+
+test('mergeLobbies deduplica e ordena pelo início', () => {
+  const merged = mergeLobbies([
+    [lobby({ id: 'b', scheduled_start_at: '2026-12-08T20:00:00.000Z' })],
+    [
+      lobby({ id: 'a', scheduled_start_at: '2026-12-08T18:00:00.000Z' }),
+      lobby({ id: 'b', scheduled_start_at: '2026-12-08T20:00:00.000Z' }),
+    ],
+  ]);
+  assert.deepEqual(
+    merged.map((item) => item.id),
+    ['a', 'b'],
+  );
+});
+
+test('erros de lobby viram texto curto sem código cru', () => {
+  assert.match(lobbyErrorCopy('lobby_key_required'), /Chave de Lobby/);
+  assert.match(lobbyErrorCopy('active_lobby_exists'), /já tem um lobby ativo/);
+  assert.match(lobbyErrorCopy('lobby_full'), /encheu/);
+  assert.match(lobbyErrorCopy('approval_required'), /aprova pedidos/);
+  assert.match(lobbyErrorCopy('already_joined'), /já está/);
+  assert.match(lobbyErrorCopy('insufficient_tickets'), /ingressos/);
+  assert.equal(lobbyErrorCopy('codigo_novo'), 'Não foi possível agora. Tente de novo.');
+  assert.doesNotMatch(lobbyErrorCopy('codigo_novo'), /codigo_novo/);
+});
+
+test('memória de lobbies é por conta e não duplica ids', () => {
+  rememberLobbyForUser('user-a', 'lobby-1');
+  rememberLobbyForUser('user-a', 'lobby-1');
+  rememberLobbyForUser('user-a', 'lobby-2');
+  rememberLobbyForUser('user-b', 'lobby-3');
+  assert.deepEqual(rememberedLobbiesForUser('user-a'), ['lobby-1', 'lobby-2']);
+  assert.deepEqual(rememberedLobbiesForUser('user-b'), ['lobby-3']);
+  forgetLobbyForUser('user-a', 'lobby-1');
+  assert.deepEqual(rememberedLobbiesForUser('user-a'), ['lobby-2']);
+  assert.deepEqual(rememberedLobbiesForUser('user-c'), []);
+});

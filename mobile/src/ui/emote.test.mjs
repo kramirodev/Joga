@@ -53,6 +53,14 @@ const serverCatalog = {
       active: true,
     },
     {
+      key: 'emote-pass',
+      kind: 'emote',
+      name: 'Elite',
+      asset_ref: 'emotes/emote-elite.svg',
+      unlock_state: 'pass',
+      active: true,
+    },
+    {
       key: 'icon-user',
       kind: 'icon',
       name: 'Jogador',
@@ -149,4 +157,9 @@ test('seletor oferece só emotes grátis do catálogo do servidor', () => {
   const keys = chatEmoteOptions(serverCatalog).map((item) => item.key);
   assert.deepEqual(keys, ['emote-joinha', 'emote-icone']);
   assert.deepEqual(chatEmoteOptions(localCatalog), []);
+});
+
+test('Passe de Elite ativo libera emotes do passe, sem liberar os de XP', () => {
+  const keys = chatEmoteOptions(serverCatalog, true).map((item) => item.key);
+  assert.deepEqual(keys, ['emote-joinha', 'emote-icone', 'emote-pass']);
 });

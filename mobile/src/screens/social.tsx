@@ -58,6 +58,7 @@ import {
   type ChatRow,
 } from '../state/clanSocial';
 import { lobbyIdFromQueue } from '../state/queueState';
+import { LobbyEntryCard } from './lobbies';
 import { createFocusPoll } from '../state/focusPoll';
 import {
   EMPTY_SOCIAL_OVERLAY,
@@ -688,6 +689,8 @@ function Friends() {
           </Pressable>
         ))}
       </View>
+
+      <LobbyEntryCard />
 
       {loading ? (
         <LoadingState label="Buscando seus amigos." variant="social" />
@@ -4040,8 +4043,16 @@ function ClanReportFooter({
 function ClanChat() {
   const nav = useNav();
   const { palette, dark } = useTheme();
-  const { clan, clanMessages, session, loadClanMessages, loadClan, visualCatalog, loadVisual } =
-    useApp();
+  const {
+    clan,
+    clanMessages,
+    session,
+    loadClanMessages,
+    loadClan,
+    visualCatalog,
+    loadVisual,
+    seasonPass,
+  } = useApp();
   const clanId = clan?.id ?? null;
   const [draft, setDraft] = useState('');
   const [localRows, setLocalRows] = useState<ChatRow[]>([]);
@@ -4109,7 +4120,10 @@ function ClanChat() {
   }, [session, clanId, loadKey, loadClan, loadClanMessages]);
 
   const rows = useMemo(() => mergeChatRows(clanMessages, localRows), [clanMessages, localRows]);
-  const emotes = useMemo(() => chatEmoteOptions(visualCatalog), [visualCatalog]);
+  const emotes = useMemo(
+    () => chatEmoteOptions(visualCatalog, seasonPass?.active === true),
+    [seasonPass?.active, visualCatalog],
+  );
   const emoteUnavailable = isLocalVisualCatalog(visualCatalog);
   const selectedMessages = useMemo(
     () =>

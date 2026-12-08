@@ -119,6 +119,14 @@ class Settings(BaseSettings):
     # Beta: rede móvel/CGNAT compartilha IP. O limite por endereço continua
     # separado; a evolução para limite por dispositivo está em PENDENCIAS.
     signup_max_per_ip_per_day: int = Field(default=20, ge=1, le=100)
+    # Indicação por código (contrato de 08/12). O código vence em 30 dias; o
+    # convite PENDING em 90; os limites são por conta do convidante (e, com o
+    # mesmo teto, por instalação). O rate limit protege o resgate no cadastro.
+    referral_code_ttl_days: int = Field(default=30, ge=1, le=365)
+    referral_invite_ttl_days: int = Field(default=90, ge=1, le=730)
+    referral_monthly_limit: int = Field(default=3, ge=1, le=100)
+    referral_season_limit: int = Field(default=9, ge=1, le=300)
+    referral_redeem_max_per_ip_per_hour: int = Field(default=20, ge=1, le=200)
     # Lista adicional, separada por vírgula. A lista embutida cobre provedores
     # descartáveis conhecidos e não depende de serviço pago.
     email_disposable_domains: str = ""
@@ -294,6 +302,17 @@ class Settings(BaseSettings):
     # padrão e nunca é registrado em log.
     expo_access_token: SecretStr = SecretStr("")
     notification_dispatch_interval_seconds: int = Field(default=5, ge=1, le=300)
+
+    # Analytics de produto (PostHog). A chave é write-only, vive só no backend e
+    # nunca é enviada ao app. Sem chave o worker fica em no-op e a Outbox local
+    # continua sendo a fonte da verdade. ``host`` + ``/batch/`` é o endpoint.
+    posthog_host: str = Field(default="https://us.i.posthog.com", max_length=200)
+    posthog_project_api_key: SecretStr = SecretStr("")
+    analytics_outbox_interval_seconds: int = Field(default=10, ge=1, le=3600)
+    analytics_outbox_batch_size: int = Field(default=100, ge=1, le=1000)
+    analytics_outbox_max_attempts: int = Field(default=10, ge=1, le=100)
+    analytics_outbox_retry_base_seconds: int = Field(default=30, ge=1, le=3600)
+    analytics_outbox_timeout_seconds: int = Field(default=5, ge=1, le=60)
 
     # Liberação ao estabelecimento: no horário da partida (ADR 0039). O atraso
     # opcional existe apenas para operação; o padrão é zero.

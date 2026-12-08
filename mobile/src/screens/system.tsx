@@ -32,7 +32,7 @@ import {
 import { formatDateShort } from '../ui/datetime';
 import { Text } from '../ui/text';
 import { ThemeArt } from '../ui/themeArtView';
-import { themes } from '../ui/themes';
+import { SOLID_CARD_THEME_ID, themes, type CardThemeId, type ThemeArtKey } from '../ui/themes';
 import type { ScreenDef } from './types';
 
 function Settings() {
@@ -209,6 +209,32 @@ function Customization() {
   const [sounds, setSounds] = useState(true);
   const [animations, setAnimations] = useState(true);
   const cardThemes = themes.filter((theme) => theme.id !== 'claro' && theme.id !== 'escuro');
+  const cardOptions: {
+    id: CardThemeId;
+    name: string;
+    art: ThemeArtKey | null;
+    samples: string[];
+    active: string;
+    activeInk: string;
+  }[] = [
+    ...cardThemes.map((theme) => ({
+      id: theme.id,
+      name: theme.name,
+      art: theme.art,
+      samples: [theme.palette.bg, theme.palette.brand, theme.palette.ink],
+      active: theme.palette.brand,
+      activeInk: theme.palette.brandInk,
+    })),
+    {
+      // Fundo sólido: usa a superfície do card e a marca do tema atual do app.
+      id: SOLID_CARD_THEME_ID,
+      name: 'Sem arte',
+      art: null,
+      samples: [palette.surface2, palette.ink, palette.line],
+      active: palette.brand,
+      activeInk: palette.brandInk,
+    },
+  ];
   return (
     <Page brandHeader title="Personalização">
       <Row between>
@@ -237,16 +263,17 @@ function Customization() {
           Muda as cores do card do seu perfil e do card compartilhável.
         </Txt>
         <View style={{ marginTop: 12, gap: 8 }}>
-          {cardThemes.map((theme) => {
-            const selected = theme.id === cardThemeId;
-            const samples = [theme.palette.bg, theme.palette.brand, theme.palette.ink];
+          {cardOptions.map((option) => {
+            const selected = option.id === cardThemeId;
             return (
               <Pressable
-                key={theme.id}
+                key={option.id}
                 accessibilityRole="radio"
                 accessibilityState={{ selected }}
-                accessibilityLabel={`Tema ${theme.name}`}
-                onPress={() => setCardTheme(theme.id)}
+                accessibilityLabel={
+                  option.art ? `Tema ${option.name}` : `Card ${option.name.toLowerCase()}`
+                }
+                onPress={() => setCardTheme(option.id)}
                 style={({ pressed }) => ({
                   flexDirection: 'row',
                   alignItems: 'center',
@@ -265,25 +292,33 @@ function Customization() {
                     height: 46,
                     borderRadius: 9,
                     overflow: 'hidden',
-                    backgroundColor: theme.palette.surface2,
+                    backgroundColor: palette.surface2,
+                    alignItems: 'center',
+                    justifyContent: 'center',
                   }}
                 >
-                  <ThemeArt art={theme.art} />
+                  {option.art ? (
+                    <ThemeArt art={option.art} />
+                  ) : (
+                    <Text style={{ fontSize: 9, fontWeight: '900', color: palette.ink }}>
+                      JOGA.
+                    </Text>
+                  )}
                 </View>
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Text
                     numberOfLines={1}
                     style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}
                   >
-                    {theme.name}
+                    {option.name}
                   </Text>
                   <Text style={{ fontSize: 12, color: palette.muted, marginTop: 1 }}>
-                    Arte do card
+                    {option.art ? 'Arte do card' : 'Fundo sólido'}
                   </Text>
                   <View style={{ flexDirection: 'row', gap: 4, marginTop: 6 }}>
-                    {samples.map((color, index) => (
+                    {option.samples.map((color, index) => (
                       <View
-                        key={`${theme.id}-sample-${index}`}
+                        key={`${option.id}-sample-${index}`}
                         style={{
                           width: 18,
                           height: 6,
@@ -302,13 +337,13 @@ function Customization() {
                     height: 24,
                     borderRadius: 12,
                     borderWidth: 1.5,
-                    borderColor: selected ? theme.palette.brand : palette.line,
-                    backgroundColor: selected ? theme.palette.brand : 'transparent',
+                    borderColor: selected ? option.active : palette.line,
+                    backgroundColor: selected ? option.active : 'transparent',
                     alignItems: 'center',
                     justifyContent: 'center',
                   }}
                 >
-                  {selected ? <Icon name="check" size={14} color={theme.palette.brandInk} /> : null}
+                  {selected ? <Icon name="check" size={14} color={option.activeInk} /> : null}
                 </View>
               </Pressable>
             );

@@ -1,6 +1,8 @@
 import type {
   Availability,
   AvatarMetadata,
+  AvatarUploadFile,
+  AvatarUploadResult,
   Badge,
   BookableVenueDetail,
   BookableVenuePage,
@@ -29,7 +31,7 @@ import type {
   EmailVerification,
   Friend,
   FriendRequest,
-  InstagramAvatarResult,
+  Insignia,
   LobbyInvite,
   MatchSummary,
   Mission,
@@ -38,11 +40,17 @@ import type {
   ModerationReport,
   LobbyKeys,
   ClosedLobbyCreatePayload,
-  ClosedLobbySummary,
+  ClosedLobbyDetail,
+  ClosedLobbyJoinRequest,
+  ClosedLobbyList,
+  ClosedLobbyListQuery,
+  ClosedLobbySuggestion,
   HonorResult,
   MyClanRequest,
   MyRating,
   Network,
+  NetworkSummary,
+  NetworkWindowDays,
   Notification,
   PassReceipt,
   PassSubscription,
@@ -51,6 +59,7 @@ import type {
   PasskeyOptions,
   Passport,
   PlayerSearchResult,
+  PostalCode,
   Presence,
   Profile,
   Progress,
@@ -60,6 +69,7 @@ import type {
   QueueStateResponse,
   Ranking,
   ResultView,
+  SeasonPassState,
   Sport,
   Stats,
   Substitute,
@@ -175,15 +185,20 @@ export function setUpdateRequiredHandler(handler: (() => void) | null) {
 type Init = {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
+  /** Multipart nativo; quando presente, o `fetch` define o boundary. */
+  form?: FormData;
   token?: string | null;
   headers?: Record<string, string>;
   /** Não dispara o handler de sessão expirada (ex.: revalidar suspensão). */
   keepSession?: boolean;
+  /** Envio de arquivo pode passar do teto padrão de 15 s. */
+  timeoutMs?: number;
 };
 
 async function call<T>(path: string, init: Init = {}, allowRefresh = true): Promise<T> {
+  const form = init.form;
   const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
+    ...(form ? {} : { 'Content-Type': 'application/json' }),
     'X-Client': CLIENT_NAME,
     'X-App-Version': APP_VERSION,
     'X-Build-Number': APP_BUILD,
@@ -193,12 +208,12 @@ async function call<T>(path: string, init: Init = {}, allowRefresh = true): Prom
   };
   let response: Response;
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timeout = setTimeout(() => controller.abort(), init.timeoutMs ?? REQUEST_TIMEOUT_MS);
   try {
     response = await fetch(`${API_BASE_URL}${path}`, {
       method: init.method ?? 'GET',
       headers,
-      body: init.body === undefined ? undefined : JSON.stringify(init.body),
+      body: form ?? (init.body === undefined ? undefined : JSON.stringify(init.body)),
       signal: controller.signal,
     });
   } catch (error) {
@@ -550,6 +565,19 @@ export const api = {
     },
   },
 
+  // Consulta de CEP usada no cadastro de quadras e na busca de região do
+  // Passe de Elite. O servidor autentica, aplica rate limit e devolve os
+  // endereços já normalizados; o app nunca consulta o provedor por conta própria.
+  geo: {
+    postalCode(token: string, postalCode: string, number?: string | null) {
+      const digits = postalCode.replace(/\D/g, '');
+      const suffix = number?.trim() ? qs({ number: number.trim() }) : '';
+      return call<PostalCode>(`/geo/postal-codes/${encodeURIComponent(digits)}${suffix}`, {
+        token,
+      });
+    },
+  },
+
   profile: {
     catalog() {
       return call<{ sports: Sport[] }>('/sports');
@@ -698,6 +726,18 @@ export const api = {
         token,
       });
     },
+    lobbySuggestions(
+      token: string,
+      query: {
+        format_id?: string;
+        mode?: 'casual' | 'ranked';
+        starts_after?: string;
+        starts_before?: string;
+        limit?: number;
+      } = {},
+    ) {
+      return call<ClosedLobbySuggestion[]>(`/matchmaking/lobby-suggestions${qs(query)}`, { token });
+    },
   },
 
   matches: {
@@ -753,6 +793,13 @@ export const api = {
     claim(token: string, level: number) {
       return call<TrackLevel>(`/me/progress/track/${level}/claim`, { method: 'POST', token });
     },
+    /**
+     * Coleção canônica completa (conquistadas e bloqueadas), na ordem do
+     * produto. Nome, descrição, critério e arte vêm do servidor.
+     */
+    insignias(token: string) {
+      return call<{ insignias: Insignia[] }>('/me/progress/insignias', { token });
+    },
     badges(token: string) {
       return call<{ badges: Badge[] }>('/me/progress/badges', { token });
     },
@@ -762,6 +809,13 @@ export const api = {
         body: { badge_id: badgeId, slot },
         token,
       });
+    },
+    /**
+     * Libera um espaço do perfil. O servidor responde 204 mesmo se o espaço já
+     * estiver vazio; 404 `slot_not_found` só para espaço fora de 1..3.
+     */
+    unequipBadge(token: string, slot: number) {
+      return call<void>(`/me/progress/badges/equip/${slot}`, { method: 'DELETE', token });
     },
     missions(token: string) {
       return call<{ week_start: string; missions: Mission[] }>('/me/progress/missions', { token });
@@ -781,12 +835,70 @@ export const api = {
   },
 
   closedLobbies: {
+    list(token: string, query: ClosedLobbyListQuery = {}) {
+      return call<ClosedLobbyList>(`/closed-lobbies${qs(query)}`, { token });
+    },
+    get(token: string, lobbyId: string) {
+      return call<ClosedLobbyDetail>(`/closed-lobbies/${encodeURIComponent(lobbyId)}`, { token });
+    },
     create(token: string, payload: ClosedLobbyCreatePayload) {
-      return call<ClosedLobbySummary>('/closed-lobbies', {
+      return call<ClosedLobbyDetail>('/closed-lobbies', {
         method: 'POST',
         body: payload,
         token,
       });
+    },
+    join(token: string, lobbyId: string) {
+      return call<ClosedLobbyDetail>(`/closed-lobbies/${encodeURIComponent(lobbyId)}/join`, {
+        method: 'POST',
+        token,
+      });
+    },
+    leave(token: string, lobbyId: string) {
+      return call<ClosedLobbyDetail>(`/closed-lobbies/${encodeURIComponent(lobbyId)}/leave`, {
+        method: 'POST',
+        token,
+      });
+    },
+    cancel(token: string, lobbyId: string) {
+      return call<ClosedLobbyDetail>(`/closed-lobbies/${encodeURIComponent(lobbyId)}/cancel`, {
+        method: 'POST',
+        token,
+      });
+    },
+    joinRequests(
+      token: string,
+      lobbyId: string,
+      status?: 'PENDING' | 'APPROVED' | 'DECLINED' | 'CANCELLED',
+    ) {
+      return call<ClosedLobbyJoinRequest[]>(
+        `/closed-lobbies/${encodeURIComponent(lobbyId)}/join-requests${qs({ status })}`,
+        { token },
+      );
+    },
+    requestJoin(token: string, lobbyId: string) {
+      return call<ClosedLobbyJoinRequest>(
+        `/closed-lobbies/${encodeURIComponent(lobbyId)}/join-requests`,
+        { method: 'POST', token },
+      );
+    },
+    cancelJoinRequest(token: string, lobbyId: string, requestId: string) {
+      return call<void>(
+        `/closed-lobbies/${encodeURIComponent(lobbyId)}/join-requests/${encodeURIComponent(requestId)}`,
+        { method: 'DELETE', token },
+      );
+    },
+    approveJoinRequest(token: string, lobbyId: string, requestId: string) {
+      return call<ClosedLobbyDetail>(
+        `/closed-lobbies/${encodeURIComponent(lobbyId)}/join-requests/${encodeURIComponent(requestId)}/approve`,
+        { method: 'POST', token },
+      );
+    },
+    declineJoinRequest(token: string, lobbyId: string, requestId: string) {
+      return call<ClosedLobbyJoinRequest>(
+        `/closed-lobbies/${encodeURIComponent(lobbyId)}/join-requests/${encodeURIComponent(requestId)}/decline`,
+        { method: 'POST', token },
+      );
     },
   },
 
@@ -901,6 +1013,7 @@ export const api = {
     buySeasonPass(
       token: string,
       input: {
+        product_code: string;
         payment_method: 'pix' | 'card';
         installments: number;
         terms_version_id?: string;
@@ -910,6 +1023,7 @@ export const api = {
       return call<CatalogSeasonPassPurchase>('/me/catalog/season-passes', {
         method: 'POST',
         body: {
+          product_code: input.product_code,
           payment_method: input.payment_method,
           installments: input.installments,
           ...(input.terms_version_id ? { terms_version_id: input.terms_version_id } : {}),
@@ -946,6 +1060,34 @@ export const api = {
     seasonPassRefundQuote(token: string, seasonPassId: string) {
       return call<CatalogRefundQuote>(
         `/me/catalog/season-passes/${encodeURIComponent(seasonPassId)}/refund/quote`,
+        { token },
+      );
+    },
+  },
+
+  /**
+   * Passe de Elite: o servidor decide o benefício. O app apresenta `active`,
+   * `source`, `expires_at`, `benefits` e a oferta; nunca infere a partir da
+   * assinatura mensal nem calcula preço.
+   */
+  seasonPass: {
+    state(token: string) {
+      return call<SeasonPassState>('/me/season-pass', { token });
+    },
+  },
+
+  /**
+   * Resumo agregado da rede. `pass_only` é decidido no servidor: `available`
+   * vem antes de qualquer número e listas `null` significam "não liberado".
+   */
+  network: {
+    summary(
+      token: string,
+      input: { region?: string; windowDays: NetworkWindowDays } = { windowDays: 7 },
+    ) {
+      const region = input.region?.trim();
+      return call<NetworkSummary>(
+        `/network/summary${qs({ region: region || undefined, window_days: input.windowDays })}`,
         { token },
       );
     },
@@ -1278,15 +1420,18 @@ export const api = {
     get(token: string) {
       return call<AvatarMetadata>('/me/avatar', { token });
     },
-    importInstagram(token: string, url: string) {
-      return call<InstagramAvatarResult>('/me/avatar/instagram', {
+    /** Multipart `file`; o servidor recorta, modera e grava. */
+    upload(token: string, file: AvatarUploadFile) {
+      const form = new FormData();
+      // O tipo global é o FormData do DOM; no React Native o valor aceito é
+      // `{uri, name, type}` e o fetch nativo lê o arquivo.
+      form.append('file', { uri: file.uri, name: file.name, type: file.type } as unknown as Blob);
+      return call<AvatarUploadResult>('/me/avatar', {
         method: 'POST',
         token,
-        body: { url },
+        form,
+        timeoutMs: 60_000,
       });
-    },
-    removeInstagram(token: string) {
-      return call<void>('/me/avatar/instagram', { method: 'DELETE', token });
     },
   },
 

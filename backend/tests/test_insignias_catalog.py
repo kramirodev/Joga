@@ -35,6 +35,7 @@ FIELDS = {
     "season_code",
     "equipped_slot",
     "awarded_at",
+    "badge_id",
 }
 
 
@@ -78,6 +79,7 @@ def test_new_player_receives_complete_catalog_in_fixed_order(
         assert item["season_code"] is None
         assert item["equipped_slot"] is None
         assert item["awarded_at"] is None
+        assert item["badge_id"] is None
 
 
 def test_honored_badge_marks_o_honrado_with_season(api: TestClient, db_session: Session) -> None:
@@ -95,6 +97,8 @@ def test_honored_badge_marks_o_honrado_with_season(api: TestClient, db_session: 
     assert honored["season_code"] == season.code
     assert honored["equipped_slot"] == 2
     assert honored["awarded_at"] is not None
+    assert honored["badge_id"] == str(record.badge_id)
+    assert items["trono"]["badge_id"] is None
     assert [code for code, item in items.items() if item["earned"]] == ["o-honrado"]
 
 

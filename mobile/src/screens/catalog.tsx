@@ -66,6 +66,7 @@ import { PaymentPix, paymentState, paymentStateLabel } from '../ui/PaymentPix';
 import { useBetaMoneyGate } from '../ui/betaMoney';
 import { Text } from '../ui/text';
 import type { ScreenDef } from './types';
+import { SeasonPassScreen } from './seasonPass';
 
 const ORDER_KEY_PREFIX = 'joga.catalog.order';
 const KEY_PREFIX = 'joga.catalog.key';
@@ -119,7 +120,7 @@ function friendlyError(error: unknown, fallback: string): string {
     return 'Você já tem uma assinatura em vigor. Gerencie a assinatura atual.';
   }
   if (error.code === 'season_pass_already_active') {
-    return 'Você já tem o passe desta temporada.';
+    return 'Você já tem o Passe de Elite desta temporada.';
   }
   if (error.code === 'idempotency_conflict') {
     return 'A compra anterior tinha outra escolha. Tente novamente.';
@@ -234,7 +235,7 @@ export function CatalogSubscriptionScreen() {
   const nav = useNav();
   const gate = useBetaMoneyGate();
   const { palette } = useTheme();
-  const { billingCatalog, loadBillingCatalog } = useApp();
+  const { billingCatalog, loadBillingCatalog, seasonPass, seasonPassUnavailable } = useApp();
   const [loading, setLoading] = useState(!billingCatalog);
   const [failed, setFailed] = useState(false);
 
@@ -302,6 +303,8 @@ export function CatalogSubscriptionScreen() {
     (left, right) => left.tickets_per_month - right.tickets_per_month,
   );
   const active = current ? isPaid(current.status) : false;
+  const eliteLoading = !seasonPass && !seasonPassUnavailable;
+  const eliteAvailable = Boolean(seasonPass?.purchase_available && seasonPass?.offer);
   const openPlan = (code: string) => {
     if (current && !active) {
       if (gate('catalog-manage')) {
@@ -381,19 +384,50 @@ export function CatalogSubscriptionScreen() {
           Um novo plano só pode ser aberto quando o atual terminar.
         </Notice>
       ) : null}
-      {catalog.season_pass ? (
+      {!seasonPassUnavailable || catalog.season_pass ? (
         <Card tone="blue" onPress={() => nav.go('season-pass')}>
           <Row between>
-            <Txt variant="h3">Passe de temporada</Txt>
-            <Badge tone="blue">SEPARADO</Badge>
+            <Txt variant="h3">Passe de Elite</Txt>
+            <Badge
+              tone={
+                seasonPass?.active
+                  ? 'lime'
+                  : seasonPassUnavailable
+                    ? 'blue'
+                    : eliteAvailable
+                      ? 'blue'
+                      : 'default'
+              }
+            >
+              {eliteLoading
+                ? 'CARREGANDO'
+                : seasonPass?.active
+                  ? 'ATIVO'
+                  : seasonPassUnavailable
+                    ? 'SEPARADO'
+                    : eliteAvailable
+                      ? 'DISPONÍVEL'
+                      : 'INDISPONÍVEL'}
+            </Badge>
           </Row>
           <Txt variant="tiny" style={{ marginTop: 4 }}>
-            Recompensas e benefícios da temporada, em um pagamento só.
+            {eliteLoading
+              ? 'Buscando o Passe de Elite.'
+              : seasonPass?.active
+                ? `Ativo${seasonPass.expires_at ? ` até ${dateOnly(seasonPass.expires_at)}` : ''}.`
+                : 'Recompensas e benefícios da temporada, em um pagamento só.'}
           </Txt>
-          <Txt variant="tiny" style={{ marginTop: 3 }}>
-            Pix {cents(catalog.season_pass.pix_cents)} · cartão a partir de{' '}
-            {cents(catalog.season_pass.card_1x_cents)}
-          </Txt>
+          {seasonPass?.offer ? (
+            <Txt variant="tiny" style={{ marginTop: 3 }}>
+              Pix {cents(seasonPass.offer.pix_cents)} · cartão a partir de{' '}
+              {cents(seasonPass.offer.card_1x_cents)}
+            </Txt>
+          ) : seasonPassUnavailable && catalog.season_pass ? (
+            <Txt variant="tiny" style={{ marginTop: 3 }}>
+              Pix {cents(catalog.season_pass.pix_cents)} · cartão a partir de{' '}
+              {cents(catalog.season_pass.card_1x_cents)}
+            </Txt>
+          ) : null}
         </Card>
       ) : null}
       <Notice tone="blue" icon="lock">
@@ -406,7 +440,7 @@ export function CatalogSubscriptionScreen() {
 
 const SEASON_BENEFIT_ICONS = ['trophy', 'globe', 'lock', 'shield'] as const;
 
-export function SeasonPassScreen() {
+export function LegacySeasonPassScreen() {
   const nav = useNav();
   const gate = useBetaMoneyGate();
   const { palette } = useTheme();
@@ -452,17 +486,17 @@ export function SeasonPassScreen() {
 
   if (loading) {
     return (
-      <Page title="Passe de temporada">
-        <LoadingState label="Buscando o passe da temporada." variant="season" />
+      <Page title="Passe de Elite">
+        <LoadingState label="Buscando o Passe de Elite." variant="season" />
       </Page>
     );
   }
   if (failed || !billingCatalog) {
     return (
-      <Page title="Passe de temporada">
+      <Page title="Passe de Elite">
         <StateScreen
           icon="wifi-off"
-          title="Não foi possível carregar o passe"
+          title="Não foi possível carregar o Passe de Elite"
           text="Verifique a conexão e tente novamente. Nenhuma cobrança foi feita."
           actions={
             <Btn tone="primary" onPress={retry}>
@@ -478,10 +512,10 @@ export function SeasonPassScreen() {
   const product = catalog.season_pass;
   if (!product) {
     return (
-      <Page title="Passe de temporada">
+      <Page title="Passe de Elite">
         <EmptyState
           title="Passe indisponível"
-          text="O passe desta temporada aparece aqui quando estiver à venda."
+          text="O Passe de Elite desta temporada aparece aqui quando estiver à venda."
           actions={
             <Btn
               tone="primary"
@@ -517,7 +551,7 @@ export function SeasonPassScreen() {
   };
 
   return (
-    <Page title="Passe de temporada">
+    <Page title="Passe de Elite">
       <Card tone="ink">
         <Row between>
           <Badge tone="lime">TEMPORADA INTEIRA</Badge>
@@ -531,7 +565,7 @@ export function SeasonPassScreen() {
           Sua temporada{'\n'}completa.
         </Txt>
         <Txt variant="tiny" color="softOnInk">
-          Um pagamento só. Recompensas da temporada e benefícios do passe.
+          Um pagamento só. Recompensas da temporada e benefícios do Passe de Elite.
         </Txt>
         <Txt variant="num" color="onInk" style={{ fontSize: 26, marginTop: 10 }}>
           {cents(product.pix_cents)}
@@ -592,7 +626,7 @@ export function SeasonPassScreen() {
             </View>
           ))}
           {product.entitlements.length === 0 ? (
-            <Txt variant="tiny">Recompensas da temporada e benefícios do passe.</Txt>
+            <Txt variant="tiny">Recompensas da temporada e benefícios do Passe de Elite.</Txt>
           ) : null}
         </View>
       </Card>
@@ -627,16 +661,16 @@ export function SeasonPassScreen() {
         </Btn>
       ) : isPaid(current?.status) ? (
         <Notice tone="green" icon="check">
-          O passe desta temporada já está ativo. Aproveite até o fim dela.
+          O Passe de Elite desta temporada já está ativo. Aproveite até o fim dela.
         </Notice>
       ) : (
         <>
           <Btn tone="primary" onPress={buy}>
-            Quero o passe
+            Quero o Passe de Elite
           </Btn>
           <Notice tone="blue" icon="trophy">
-            As recompensas do passe são entregues na temporada. O passe não substitui a assinatura
-            mensal.
+            As recompensas do Passe de Elite são entregues na temporada. O Passe de Elite não
+            substitui a assinatura mensal.
           </Notice>
         </>
       )}
@@ -677,7 +711,7 @@ function OrderSummary({ order }: { order: CheckoutOrder }) {
           {order.subscription.tickets_per_month} ingressos por mês, entregues mês a mês.
         </Txt>
       ) : (
-        <Txt variant="tiny">Recompensas da temporada e benefícios do passe.</Txt>
+        <Txt variant="tiny">Recompensas da temporada e benefícios do Passe de Elite.</Txt>
       )}
     </Card>
   );
@@ -967,6 +1001,7 @@ export function CatalogCheckoutScreen() {
         const result = await api.billing.buySeasonPass(
           session.accessToken,
           {
+            product_code: seasonProduct?.code ?? code,
             payment_method: method,
             installments: safeInstallments,
             terms_version_id: terms?.id,
@@ -1129,14 +1164,14 @@ export function CatalogCheckoutScreen() {
             <Notice tone="green" icon="check">
               Pagamento confirmado.{' '}
               {kind === 'season_pass'
-                ? 'O passe e as recompensas da temporada já estão na sua conta.'
+                ? 'O Passe de Elite e as recompensas da temporada já estão na sua conta.'
                 : 'A assinatura está ativa e a franquia do mês já foi entregue.'}
             </Notice>
             <Btn
               tone="primary"
               onPress={() => nav.replace('catalog-manage', { kind, id: orderId(order) })}
             >
-              {kind === 'season_pass' ? 'Ver meu passe' : 'Ver minha assinatura'}
+              {kind === 'season_pass' ? 'Ver meu Passe de Elite' : 'Ver minha assinatura'}
             </Btn>
             <Btn
               tone="ghost"
@@ -1173,11 +1208,11 @@ export function CatalogCheckoutScreen() {
       ? planProduct
         ? `${planProduct.tickets_per_month} ingressos por mês`
         : 'Assinatura'
-      : (seasonProduct?.label ?? 'Passe de temporada');
+      : (seasonProduct?.label ?? 'Passe de Elite');
   const productDescription =
     kind === 'subscription'
       ? 'Um mês de franquia, entregue de uma vez. Não acumula.'
-      : 'Recompensas da temporada e benefícios do passe.';
+      : 'Recompensas da temporada e benefícios do Passe de Elite.';
 
   return (
     <Page title={catalogProductTitle(kind)}>
@@ -1272,7 +1307,7 @@ export function CatalogCheckoutScreen() {
       <Notice tone="blue" icon="lock">
         {kind === 'subscription'
           ? 'A assinatura é de um mês por vez. A franquia não acumula entre meses.'
-          : 'O passe vale pela temporada inteira. As recompensas são entregues na temporada.'}
+          : 'O Passe de Elite vale pela temporada inteira. As recompensas são entregues na temporada.'}
       </Notice>
       <Btn tone="ghost" go={backTarget}>
         Voltar
@@ -1311,7 +1346,7 @@ function DetailRows({ order }: { order: CheckoutOrder }) {
   }
   return (
     <>
-      <Kv label="Passe" value="Temporada" />
+      <Kv label="Passe" value="Passe de Elite" />
       <Kv label="Ingressos usados" value={String(order.seasonPass.tickets_redeemed)} />
       <Kv
         label="Forma"
@@ -1787,7 +1822,7 @@ export function CatalogManageScreen() {
       <Card tone={state === 'paid' ? 'lime' : 'surface'}>
         <Row between>
           <Txt variant="h3">
-            {order.kind === 'subscription' ? order.subscription.plan_label : 'Passe de temporada'}
+            {order.kind === 'subscription' ? order.subscription.plan_label : 'Passe de Elite'}
           </Txt>
           <Badge tone={state === 'paid' ? 'lime' : state === 'pending' ? 'orange' : 'red'}>
             {catalogStatusLabel(orderStatus(order))}
@@ -1825,7 +1860,7 @@ export function CatalogManageScreen() {
       <Notice tone="blue" icon="info">
         {kind === 'subscription'
           ? 'A franquia é mensal e não acumula. O crédito antigo continua válido.'
-          : 'As recompensas do passe são entregues na temporada.'}
+          : 'As recompensas do Passe de Elite são entregues na temporada.'}
       </Notice>
       <Btn tone="ghost" go={kind === 'season_pass' ? 'season-pass' : 'pass'}>
         Voltar
@@ -2084,8 +2119,8 @@ export function RefundsScreen() {
     entries.push({
       kind: 'season_pass',
       id: seasonPass.id,
-      title: 'Passe de temporada',
-      sub: 'Passe atual',
+      title: 'Passe de Elite',
+      sub: 'Passe de Elite atual',
     });
   }
 
@@ -2134,8 +2169,14 @@ export function RefundsScreen() {
   );
 }
 
+function SeasonPassRoute() {
+  const { seasonPassUnavailable } = useApp();
+  // Demo atrás da main: sem `/me/season-pass`, mantém a tela legada sem erro técnico.
+  return seasonPassUnavailable ? <LegacySeasonPassScreen /> : <SeasonPassScreen />;
+}
+
 export const catalogScreens: ScreenDef[] = [
-  { id: 'season-pass', tab: 'temporada', render: () => <SeasonPassScreen /> },
+  { id: 'season-pass', tab: 'temporada', render: () => <SeasonPassRoute /> },
   { id: 'catalog-checkout', tab: 'perfil', render: () => <CatalogCheckoutScreen /> },
   { id: 'catalog-manage', tab: 'perfil', render: () => <CatalogManageScreen /> },
   { id: 'catalog-receipt', tab: 'perfil', render: () => <CatalogReceiptScreen /> },

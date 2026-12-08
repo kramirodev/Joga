@@ -617,13 +617,13 @@ function OnboardingThree() {
           </View>
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 8 }}>
-          <IconBtn icon="search" label="Buscar por CEP" toast="Busca por CEP é do passe" />
+          <IconBtn icon="search" label="Buscar por CEP" toast="Busca por CEP é do Passe de Elite" />
           <View style={{ flex: 1 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
               <Text style={{ fontSize: 14, lineHeight: 17, fontWeight: '800', color: palette.ink }}>
                 Buscar por CEP
               </Text>
-              <Badge tone="blue">PASSE</Badge>
+              <Badge tone="blue">ELITE</Badge>
             </View>
             <Text style={{ fontSize: 13, lineHeight: 18, color: palette.muted }}>
               Disponível no plano gratuito apenas com GPS

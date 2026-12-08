@@ -24,6 +24,14 @@
           "granularPermissions": []
         }
       ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "O JOGA acessa sua galeria somente para você escolher a foto do perfil.",
+          "cameraPermission": "O JOGA usa a câmera somente para você tirar a foto do perfil.",
+          "microphonePermission": false
+        }
+      ],
       "expo-sharing",
       "expo-notifications",
       [
