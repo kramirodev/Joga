@@ -1,3 +1,5 @@
+import type { AvatarUploadFile } from '../api/types';
+
 /** URL absoluta do avatar autenticado; aceita relativo do contrato. */
 export function avatarUri(avatarUrl: string | null | undefined, origin = ''): string | null {
   const value = avatarUrl?.trim();
@@ -10,7 +12,7 @@ export function avatarUri(avatarUrl: string | null | undefined, origin = ''): st
   return `${origin}${value.startsWith('/') ? value : `/${value}`}`;
 }
 
-/** Copy curta para os códigos do backend de importação. */
+/** Copy curta para os códigos estáveis do backend de avatar. */
 export type AvatarRetryHint = {
   retryAfterSeconds?: number;
   /** `detail.retry_at` do servidor; ISO-8601. */
@@ -59,55 +61,64 @@ export function avatarErrorCopy(
       }
       return 'Você poderá trocar a foto novamente em alguns dias.';
     }
-    case 'instagram_import_disabled':
-      return 'Importação do Instagram indisponível agora.';
-    case 'invalid_instagram_url':
-      return 'Use um link válido de perfil do Instagram.';
-    case 'instagram_profile_not_found':
-      return 'Perfil do Instagram não encontrado.';
-    case 'instagram_profile_private':
-      return 'O perfil precisa ser público para importar a foto.';
-    case 'invalid_instagram_image':
-      return 'A foto desse perfil não pôde ser usada.';
-    case 'instagram_unavailable':
-      return 'O Instagram não respondeu. Tente de novo em instantes.';
+    case 'avatar_upload_disabled':
+      return 'O envio de foto está indisponível nesta versão.';
+    case 'avatar_too_large':
+      return 'A foto é grande demais. Escolha uma imagem menor.';
+    case 'invalid_avatar_image':
+      return 'Não foi possível ler essa imagem. Escolha uma foto JPG, PNG ou WebP.';
+    case 'avatar_rejected':
+      return 'A moderação não liberou esta foto. Escolha outra imagem para o perfil.';
+    case 'avatar_moderation_unavailable':
+      return 'A verificação de fotos está fora do ar. Tente de novo mais tarde.';
+    case 'avatar_storage_unavailable':
+      return 'Não foi possível salvar a foto agora. Tente de novo em instantes.';
     case 'rate_limited':
       return 'Muitas tentativas. Aguarde um pouco antes de tentar de novo.';
     case 'avatar_not_found':
-      return 'Este avatar não está mais disponível.';
-    case 'upload_disabled':
-      return 'Envio de foto indisponível nesta versão.';
-    case 'image_too_large':
-      return 'A foto é grande demais. Escolha uma imagem menor.';
-    case 'invalid_image':
-      return 'Essa imagem não pôde ser usada.';
-    case 'moderation_rejected':
-      return 'Essa foto não pode ser usada como avatar.';
-    case 'moderation_unavailable':
-      return 'Não foi possível verificar a foto agora; tente de novo.';
+      return 'Esta foto não está mais disponível.';
+    case 'network_unavailable':
+      return 'Sem conexão. Verifique a rede e tente de novo.';
+    case 'request_timeout':
+      return 'O envio demorou demais. Tente de novo.';
     default:
       return 'Não foi possível atualizar a foto agora.';
   }
 }
 
-/** Aceita @usuario, usuario ou link do Instagram e devolve handle + URL canônica. */
-export function instagramHandleInput(
-  input: string | null | undefined,
-): { handle: string; url: string } | null {
-  let value = (input ?? '').trim();
-  if (!value) {
-    return null;
-  }
-  value = value.split(/[?#]/)[0] ?? '';
-  const linkMatch = value.match(/instagram\.com\/([^/]+)/i);
-  if (linkMatch?.[1]) {
-    value = linkMatch[1];
-  }
-  value = value.replace(/^@+/, '').replace(/\/+$/, '').trim();
-  if (!/^[A-Za-z0-9._]{1,30}$/.test(value)) {
-    return null;
-  }
-  return { handle: value, url: `https://www.instagram.com/${value}/` };
+const MIME_BY_EXTENSION: Record<string, string> = {
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+  heic: 'image/heic',
+  heif: 'image/heif',
+};
+
+function extensionOf(value: string): string {
+  const clean = value.split(/[?#]/)[0] ?? '';
+  const match = clean.match(/\.([A-Za-z0-9]+)$/);
+  return match?.[1]?.toLowerCase() ?? '';
+}
+
+/**
+ * Normaliza o arquivo escolhido no aparelho para o multipart do React Native.
+ * O servidor continua sendo a autoridade: aqui só completamos nome e MIME que
+ * o seletor pode omitir.
+ */
+export function avatarUploadFile(input: {
+  uri: string;
+  fileName?: string | null;
+  mimeType?: string | null;
+}): AvatarUploadFile {
+  const uri = input.uri.trim();
+  const fileName = input.fileName?.trim() ?? '';
+  const declared = input.mimeType?.trim().toLowerCase() ?? '';
+  const extension = extensionOf(fileName) || extensionOf(uri) || 'jpg';
+  const type = declared.startsWith('image/')
+    ? declared
+    : (MIME_BY_EXTENSION[extension] ?? 'image/jpeg');
+  return { uri, name: fileName || `avatar.${extension}`, type };
 }
 
 /** Presença: o backend antigo omite `online`; isso significa offline. */

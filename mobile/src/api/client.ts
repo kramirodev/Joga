@@ -1,6 +1,8 @@
 import type {
   Availability,
   AvatarMetadata,
+  AvatarUploadFile,
+  AvatarUploadResult,
   Badge,
   BookableVenueDetail,
   BookableVenuePage,
@@ -29,7 +31,6 @@ import type {
   EmailVerification,
   Friend,
   FriendRequest,
-  InstagramAvatarResult,
   LobbyInvite,
   MatchSummary,
   Mission,
@@ -176,15 +177,20 @@ export function setUpdateRequiredHandler(handler: (() => void) | null) {
 type Init = {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
+  /** Multipart nativo; quando presente, o `fetch` define o boundary. */
+  form?: FormData;
   token?: string | null;
   headers?: Record<string, string>;
   /** Não dispara o handler de sessão expirada (ex.: revalidar suspensão). */
   keepSession?: boolean;
+  /** Envio de arquivo pode passar do teto padrão de 15 s. */
+  timeoutMs?: number;
 };
 
 async function call<T>(path: string, init: Init = {}, allowRefresh = true): Promise<T> {
+  const form = init.form;
   const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
+    ...(form ? {} : { 'Content-Type': 'application/json' }),
     'X-Client': CLIENT_NAME,
     'X-App-Version': APP_VERSION,
     'X-Build-Number': APP_BUILD,
@@ -194,12 +200,12 @@ async function call<T>(path: string, init: Init = {}, allowRefresh = true): Prom
   };
   let response: Response;
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timeout = setTimeout(() => controller.abort(), init.timeoutMs ?? REQUEST_TIMEOUT_MS);
   try {
     response = await fetch(`${API_BASE_URL}${path}`, {
       method: init.method ?? 'GET',
       headers,
-      body: init.body === undefined ? undefined : JSON.stringify(init.body),
+      body: form ?? (init.body === undefined ? undefined : JSON.stringify(init.body)),
       signal: controller.signal,
     });
   } catch (error) {
@@ -1292,15 +1298,18 @@ export const api = {
     get(token: string) {
       return call<AvatarMetadata>('/me/avatar', { token });
     },
-    importInstagram(token: string, url: string) {
-      return call<InstagramAvatarResult>('/me/avatar/instagram', {
+    /** Multipart `file`; o servidor recorta, modera e grava. */
+    upload(token: string, file: AvatarUploadFile) {
+      const form = new FormData();
+      // O tipo global é o FormData do DOM; no React Native o valor aceito é
+      // `{uri, name, type}` e o fetch nativo lê o arquivo.
+      form.append('file', { uri: file.uri, name: file.name, type: file.type } as unknown as Blob);
+      return call<AvatarUploadResult>('/me/avatar', {
         method: 'POST',
         token,
-        body: { url },
+        form,
+        timeoutMs: 60_000,
       });
-    },
-    removeInstagram(token: string) {
-      return call<void>('/me/avatar/instagram', { method: 'DELETE', token });
     },
   },
 

@@ -5,9 +5,9 @@ import {
   avatarCooldownDays,
   avatarErrorCopy,
   avatarRetryAt,
+  avatarUploadFile,
   avatarUri,
   friendIsOnline,
-  instagramHandleInput,
 } from './avatar.ts';
 
 test('avatar relativo vira absoluto no origin da API', () => {
@@ -28,8 +28,14 @@ test('presença ausente é offline (backend antigo)', () => {
   assert.equal(friendIsOnline(null), false);
 });
 
-test('erros do Instagram têm copy específica', () => {
-  assert.match(avatarErrorCopy('instagram_profile_private'), /público/i);
+test('erros de upload têm copy específica e sem jargão', () => {
+  assert.match(avatarErrorCopy('avatar_rejected'), /moderação/i);
+  assert.match(avatarErrorCopy('avatar_rejected'), /outra imagem/i);
+  assert.match(avatarErrorCopy('avatar_moderation_unavailable'), /mais tarde/i);
+  assert.match(avatarErrorCopy('avatar_too_large'), /menor/i);
+  assert.match(avatarErrorCopy('invalid_avatar_image'), /JPG, PNG ou WebP/);
+  assert.match(avatarErrorCopy('avatar_upload_disabled'), /indisponível/i);
+  assert.match(avatarErrorCopy('network_unavailable'), /conexão/i);
   assert.match(avatarErrorCopy('rate_limited'), /Aguarde/i);
   assert.match(avatarErrorCopy('desconhecido'), /Não foi possível/i);
 });
@@ -60,20 +66,23 @@ test('cooldown de avatar usa retry_at e Retry-After sem inventar data', () => {
   assert.equal(avatarRetryAt({ detail: { code: 'avatar_change_cooldown' } }), null);
 });
 
-test('normaliza @, usuário puro e link do Instagram', () => {
-  for (const input of [
-    '@jogador.demo',
-    'jogador.demo',
-    'instagram.com/jogador.demo',
-    'https://www.instagram.com/jogador.demo/',
-    'https://www.instagram.com/jogador.demo/?hl=pt-br',
-  ]) {
-    assert.deepEqual(instagramHandleInput(input), {
-      handle: 'jogador.demo',
-      url: 'https://www.instagram.com/jogador.demo/',
-    });
-  }
-  for (const input of ['', ' ', '@', 'nome com espaço', 'a'.repeat(31), 'nome!']) {
-    assert.equal(instagramHandleInput(input), null);
-  }
+test('normaliza o arquivo escolhido para o multipart', () => {
+  assert.deepEqual(
+    avatarUploadFile({ uri: 'file:///foto.jpg', fileName: 'foto.jpg', mimeType: 'image/jpeg' }),
+    { uri: 'file:///foto.jpg', name: 'foto.jpg', type: 'image/jpeg' },
+  );
+  assert.deepEqual(avatarUploadFile({ uri: 'file:///foto.PNG' }), {
+    uri: 'file:///foto.PNG',
+    name: 'avatar.png',
+    type: 'image/png',
+  });
+  assert.deepEqual(avatarUploadFile({ uri: 'file:///sem-extensao' }), {
+    uri: 'file:///sem-extensao',
+    name: 'avatar.jpg',
+    type: 'image/jpeg',
+  });
+  assert.deepEqual(
+    avatarUploadFile({ uri: 'file:///x', fileName: 'sem-extensao', mimeType: 'image/webp' }),
+    { uri: 'file:///x', name: 'sem-extensao', type: 'image/webp' },
+  );
 });

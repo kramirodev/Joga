@@ -9,7 +9,7 @@ import { avatarUri } from '../state/avatar';
 import { IdentityBadge } from './IdentityBadge';
 
 /**
- * Avatar de jogador: foto importada autenticada com fallback para o ícone do
+ * Avatar de jogador: foto enviada, autenticada, com fallback para o ícone do
  * catálogo. Nunca quebra a tela se o conteúdo 404/401 ou a URL faltar.
  */
 export function PlayerAvatar({
@@ -29,8 +29,10 @@ export function PlayerAvatar({
 }) {
   const { session } = useApp();
   const { palette } = useTheme();
-  const [failed, setFailed] = useState(false);
+  // Guarda a URL que falhou: uma URL nova (inclusive após upload) volta a tentar.
+  const [failedUri, setFailedUri] = useState<string | null>(null);
   const uri = avatarUri(avatarUrl, API_ORIGIN);
+  const failed = failedUri !== null && failedUri === uri;
   const token = session?.accessToken;
   const box = {
     width: size,
@@ -57,7 +59,7 @@ export function PlayerAvatar({
           }}
           resizeMode="cover"
           accessibilityIgnoresInvertColors
-          onError={() => setFailed(true)}
+          onError={() => setFailedUri(uri)}
         />
       </View>
     );
