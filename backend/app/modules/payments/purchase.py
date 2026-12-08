@@ -12,6 +12,7 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import Settings
 from app.modules.finance.events import record_event
 from app.modules.identity.clock import utcnow
 from app.modules.identity.models import User
@@ -26,6 +27,7 @@ from app.modules.payments.adapter import (
     ProviderStatus,
     PspAdapter,
 )
+from app.modules.payments.fees import ensure_payment_fee, fee_metadata
 from app.modules.payments.models import PurchasePayment
 from app.modules.payments.status import map_provider_status
 from app.modules.tickets.service import (
@@ -269,13 +271,19 @@ def open_card_charge(
     return payment
 
 
-def sync_charge(session: Session, adapter: PspAdapter, payment: PurchasePayment) -> str:
+def sync_charge(
+    session: Session,
+    adapter: PspAdapter,
+    payment: PurchasePayment,
+    *,
+    settings: Settings | None = None,
+) -> str:
     """Consulta o PSP e aplica o status. Devolve o status interno."""
 
     if payment.provider_order_id is None:
         raise PurchasePaymentNotFound
     status = adapter.get_order(payment.provider_order_id)
-    return apply_status(session, payment, status)
+    return apply_status(session, payment, status, settings=settings)
 
 
 def apply_status(
@@ -285,6 +293,7 @@ def apply_status(
     *,
     now: datetime | None = None,
     source: str = "api",
+    settings: Settings | None = None,
 ) -> str:
     """Aplica o status do PSP. Repetição não duplica ingresso nem assinatura."""
 
@@ -308,6 +317,13 @@ def apply_status(
     if internal == "PAID":
         payment.paid_at = payment.paid_at or moment
         _settle(session, payment, moment)
+        fee = ensure_payment_fee(
+            session,
+            payment,
+            status,
+            fallback_method=_payment_method(payment),
+            settings=settings,
+        )
         record_event(
             session,
             "payment.approved",
@@ -318,9 +334,9 @@ def apply_status(
             occurred_at=moment,
             metadata={
                 "sku": payment.kind,
-                "method": _payment_method(payment),
                 "provider": payment.provider,
                 "provider_status": status.status,
+                **fee_metadata(fee),
             },
             source=source,
             dedupe_key=f"payment.approved:{payment.id}",
