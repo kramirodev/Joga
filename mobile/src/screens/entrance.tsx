@@ -1,5 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type ElementRef } from 'react';
-import { Platform, ScrollView, TextInput, View, Linking } from 'react-native';
+import {
+  Platform,
+  Image,
+  Linking,
+  Pressable,
+  TextInput,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import * as Location from 'expo-location';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -36,10 +44,11 @@ import {
   StateScreen,
   TextBtn,
   Txt,
-  WelcomeCourt,
 } from '../ui/kit';
 import { courtFromLabel, levelFromLabel } from '../ui/datetime';
 import { Text } from '../ui/text';
+import { AuthHead, BottomScrim, Muted, SectionTitle } from '../ui/editorial';
+import { authPhoto, displayFamily } from '../ui/theme';
 import type { ScreenDef } from './types';
 
 function errorText(error: unknown): string {
@@ -114,151 +123,196 @@ function PhoneMethodUnavailable() {
 function Welcome() {
   const nav = useNav();
   const { setAuth } = useApp();
-  const { palette } = useTheme();
-  // Sem tab bar neste fluxo. O Expo Go pode devolver 0 para a barra de 3
-  // botões; 34 dp é só o piso quando não há inset (nunca sobrepõe um inset
-  // real de gesto/3 botões). O CTA fica dentro do scroll; o padding inferior
-  // garante que o último botão termine acima da barra do sistema.
   const insets = useSafeAreaInsets();
-  const bottomInset = insets.bottom || 34;
+  const { palette, dark } = useTheme();
+  const bottomInset = insets.bottom || 24;
+  const { width, height } = useWindowDimensions();
+  // Recorte "cover" com object-center explícito. O RN não expõe
+  // object-position; calcular a escala evita o recorte agressivo que cortava
+  // a composição JOGA + silhueta em telas altas.
+  const artRatio = 1376 / 768;
+  const artWidth = Math.max(width, height / artRatio);
+  const artHeight = artWidth * artRatio;
+  const artShiftUp = Math.round(height * 0.04);
+  const scrimColor = dark ? palette.bg : authPhoto.scrim;
+  const authArt = require('../../assets/editorial/auth.png');
+  const startSignup = (method: 'signup-email' | 'signup-phone') => {
+    setAuth({ purpose: 'registration' });
+    nav.go(method);
+  };
+  const emailPrimary = authConfig.signupMethod !== 'phone';
   return (
-    <View style={{ flex: 1, backgroundColor: palette.bg }}>
-      <ScrollView
-        style={{ flex: 1 }}
-        contentContainerStyle={{
-          paddingHorizontal: 16,
-          paddingBottom: 18 + bottomInset,
-          gap: 10,
-          flexGrow: 1,
+    <View style={{ flex: 1, backgroundColor: scrimColor, overflow: 'hidden' }}>
+      <Image
+        source={authArt}
+        resizeMode="cover"
+        accessibilityIgnoresInvertColors
+        style={{
+          position: 'absolute',
+          left: (width - artWidth) / 2,
+          top: (height - artHeight) / 2 - artShiftUp,
+          width: artWidth,
+          height: artHeight,
         }}
-        showsVerticalScrollIndicator={false}
+      />
+      <BottomScrim height={Math.max(320, Math.round(height * 0.4))} color={scrimColor} />
+      <View
+        pointerEvents="none"
+        style={{
+          position: 'absolute',
+          top: insets.top + 10,
+          left: 24,
+          right: 24,
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 7,
+        }}
       >
-        <View style={{ height: 10 }} />
-        <View
-          style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}
-        >
-          <Text
-            style={{
-              fontSize: 28,
-              lineHeight: 26,
-              fontWeight: '900',
-              letterSpacing: -1.7,
-              textTransform: 'uppercase',
-              color: palette.ink,
-            }}
-          >
-            JOGA <Text style={{ color: palette.lime }}>Y</Text> JOGA
-          </Text>
-          <Badge>ANDROID · iOS</Badge>
-        </View>
-        <View
+        <Text
+          maxFontSizeMultiplier={1.2}
           style={{
-            backgroundColor: '#15171A',
-            borderWidth: 1.5,
-            borderColor: palette.line,
-            borderRadius: 20,
-            overflow: 'hidden',
+            fontFamily: displayFamily,
+            fontSize: 30,
+            lineHeight: 32,
+            letterSpacing: 0.8,
+            textTransform: 'uppercase',
+            color: authPhoto.ink,
+            includeFontPadding: false,
           }}
         >
-          <WelcomeCourt />
-          <View
-            style={{
-              paddingHorizontal: 14,
-              paddingVertical: 8,
-              borderTopWidth: 1,
-              borderTopColor: palette.lineOnInk,
-            }}
-          >
+          JOGA
+        </Text>
+        <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: palette.lime }} />
+      </View>
+      <View
+        style={{
+          flex: 1,
+          justifyContent: 'flex-end',
+          paddingHorizontal: 24,
+          paddingTop: insets.top + 18,
+          paddingBottom: bottomInset + 16,
+        }}
+      >
+        <View style={{ gap: 20 }}>
+          <View style={{ gap: 8 }}>
             <Text
+              maxFontSizeMultiplier={1.1}
               style={{
-                fontSize: 11,
-                lineHeight: 15,
-                fontWeight: '800',
-                letterSpacing: 1.4,
+                fontFamily: displayFamily,
+                fontSize: 48,
+                lineHeight: 44,
+                letterSpacing: -0.8,
                 textTransform: 'uppercase',
-                color: palette.softOnInk,
+                color: authPhoto.ink,
+                includeFontPadding: false,
               }}
             >
-              Hoje · 20:00 · Futebol 5x5
+              Crie sua conta
+            </Text>
+            <Text style={{ fontSize: 15, lineHeight: 22, color: authPhoto.muted }}>
+              Escolha como começar no JOGA e entre em quadra.
             </Text>
           </View>
-        </View>
-        <View style={{ paddingTop: 2 }}>
-          <Txt variant="label">Futebol e vôlei, quadra de verdade</Txt>
-          <Txt variant="h1xl" style={{ marginTop: 6, marginBottom: 6 }}>
-            Encontre sua{'\n'}próxima partida.
-          </Txt>
-          <Txt variant="lead">Jogue com pessoas do seu nível, no seu tempo e perto de você.</Txt>
-        </View>
-        <View style={{ gap: 9 }}>
-          {[
-            'Partidas casuais e ranqueadas com times equilibrados.',
-            'Horário, região e tipo de quadra que combinam com você.',
-            'Histórico, amigos e sua divisão sempre à mão.',
-          ].map((item) => (
-            <View key={item} style={{ flexDirection: 'row', gap: 10, alignItems: 'flex-start' }}>
-              <View
-                style={{
-                  width: 24,
-                  height: 24,
-                  borderRadius: 12,
-                  marginTop: -1,
-                  backgroundColor: palette.lime,
+
+          <View style={{ gap: 12 }}>
+            <Pressable
+              onPress={() => startSignup(emailPrimary ? 'signup-email' : 'signup-phone')}
+              accessibilityRole="button"
+              style={({ pressed }) => ({
+                minHeight: 52,
+                borderRadius: 999,
+                backgroundColor: palette.lime,
+                alignItems: 'center',
+                justifyContent: 'center',
+                opacity: pressed ? 0.88 : 1,
+              })}
+            >
+              <Text
+                style={{ fontSize: 15, lineHeight: 20, fontWeight: '800', color: palette.brandInk }}
+              >
+                {emailPrimary ? 'Criar conta com e-mail' : 'Criar conta com telefone'}
+              </Text>
+            </Pressable>
+
+            {authConfig.emailEnabled && authConfig.phoneEnabled ? (
+              <Pressable
+                onPress={() => startSignup(emailPrimary ? 'signup-phone' : 'signup-email')}
+                accessibilityRole="button"
+                style={({ pressed }) => ({
+                  minHeight: 50,
+                  borderRadius: 999,
+                  backgroundColor: 'rgba(245,245,247,0.14)',
+                  borderWidth: 1,
+                  borderColor: 'rgba(245,245,247,0.25)',
                   alignItems: 'center',
                   justifyContent: 'center',
-                }}
+                  opacity: pressed ? 0.82 : 1,
+                })}
               >
                 <Text
-                  style={{
-                    color: palette.brandInk,
-                    fontSize: 15,
-                    fontWeight: '900',
-                    lineHeight: 18,
-                  }}
+                  style={{ fontSize: 15, lineHeight: 20, fontWeight: '700', color: authPhoto.ink }}
                 >
-                  ✓
+                  {emailPrimary ? 'Criar conta com telefone' : 'Criar conta com e-mail'}
                 </Text>
-              </View>
-              <Txt variant="tiny" style={{ flex: 1 }}>
-                {item}
-              </Txt>
-            </View>
-          ))}
+              </Pressable>
+            ) : null}
+          </View>
+
+          <Pressable onPress={() => nav.go('terms')} accessibilityRole="link">
+            <Text
+              style={{
+                fontSize: 12,
+                lineHeight: 18,
+                color: 'rgba(212,212,216,0.9)',
+                textAlign: 'center',
+              }}
+            >
+              Ao continuar, você concorda com os{' '}
+              <Text style={{ color: authPhoto.ink, textDecorationLine: 'underline' }}>
+                Termos de uso
+              </Text>{' '}
+              e a{' '}
+              <Text style={{ color: authPhoto.ink, textDecorationLine: 'underline' }}>
+                Política de privacidade
+              </Text>
+              .
+            </Text>
+          </Pressable>
+
+          <View style={{ alignItems: 'center', gap: 4 }}>
+            <Pressable
+              onPress={() => {
+                setAuth({ purpose: 'login' });
+                nav.go('login');
+              }}
+              accessibilityRole="button"
+              style={({ pressed }) => ({ paddingVertical: 6, opacity: pressed ? 0.7 : 1 })}
+            >
+              <Text
+                style={{
+                  fontSize: 13.5,
+                  lineHeight: 18,
+                  fontWeight: '700',
+                  color: authPhoto.ink,
+                  textDecorationLine: 'underline',
+                  textAlign: 'center',
+                }}
+              >
+                Já tem uma conta? Entrar aqui
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => nav.go('login')}
+              accessibilityRole="button"
+              style={({ pressed }) => ({ paddingVertical: 4, opacity: pressed ? 0.7 : 1 })}
+            >
+              <Text style={{ fontSize: 12, lineHeight: 16, color: 'rgba(212,212,216,0.85)' }}>
+                Entrar com passkey
+              </Text>
+            </Pressable>
+          </View>
         </View>
-        <Btn
-          tone="primary"
-          icon="arrow"
-          onPress={() => {
-            setAuth({ purpose: 'registration' });
-            nav.go(authConfig.signupMethod === 'phone' ? 'signup-phone' : 'signup-email');
-          }}
-        >
-          Criar conta
-        </Btn>
-        <Btn
-          tone="ghost"
-          onPress={() => {
-            setAuth({ purpose: 'login' });
-            nav.go('login');
-          }}
-        >
-          Já tenho conta
-        </Btn>
-        {authConfig.signupMethod === 'phone' && authConfig.emailEnabled ? (
-          <TextBtn
-            muted
-            onPress={() => {
-              setAuth({ purpose: 'registration' });
-              nav.go('signup-email');
-            }}
-          >
-            Criar conta com e-mail
-          </TextBtn>
-        ) : null}
-        <TextBtn muted go="login">
-          Entrar com passkey
-        </TextBtn>
-      </ScrollView>
+      </View>
     </View>
   );
 }
@@ -277,11 +331,30 @@ function OnboardingOne() {
     );
   };
   return (
-    <Page title="O que você joga?" back={false}>
-      <Row between>
-        <Txt variant="label">1 de 3 · esporte</Txt>
-        <Badge>2 min</Badge>
-      </Row>
+    <Page
+      brandHeader
+      back={false}
+      footer={
+        <Btn
+          tone="primary"
+          onPress={() => {
+            setOnboarding({
+              formats: selected,
+              level: levelFromLabel(level),
+              courtPreference: courtFromLabel(court),
+            });
+            nav.go('onboarding-2');
+          }}
+        >
+          Continuar
+        </Btn>
+      }
+    >
+      <AuthHead
+        step="Passo 1 de 3 · esporte"
+        title="O que você joga?"
+        subtitle="Escolha seus esportes. O nível e a quadra abaixo valem para o primeiro formato."
+      />
       <Progress value={33} />
       <ChipRow>
         {options.map((item) => (
@@ -328,19 +401,6 @@ function OnboardingOne() {
         </Text>
         .
       </Notice>
-      <Btn
-        tone="primary"
-        onPress={() => {
-          setOnboarding({
-            formats: selected,
-            level: levelFromLabel(level),
-            courtPreference: courtFromLabel(court),
-          });
-          nav.go('onboarding-2');
-        }}
-      >
-        Continuar
-      </Btn>
     </Page>
   );
 }
@@ -358,11 +418,19 @@ function OnboardingTwo() {
   const [editorDay, setEditorDay] = useState<number | null>(null);
   return (
     <>
-      <Page title="Quando você joga?">
-        <Row between>
-          <Txt variant="label">2 de 3 · disponibilidade</Txt>
-          <Badge>semanal</Badge>
-        </Row>
+      <Page
+        brandHeader
+        footer={
+          <Btn tone="primary" go="onboarding-3">
+            Continuar
+          </Btn>
+        }
+      >
+        <AuthHead
+          step="Passo 2 de 3 · disponibilidade"
+          title="Quando você joga?"
+          subtitle="Horários da semana ajudam o matching a encontrar partidas no seu tempo."
+        />
         <Progress value={66} />
         <Card>
           <Txt variant="h3">Seus horários</Txt>
@@ -424,9 +492,6 @@ function OnboardingTwo() {
             <Pill icon="globe">America/Sao_Paulo</Pill>
           </Row>
         </Card>
-        <Btn tone="primary" go="onboarding-3">
-          Continuar
-        </Btn>
       </Page>
       <AddWindowSheet
         key={editorDay ?? 'closed'}
@@ -519,11 +584,19 @@ function OnboardingThree() {
   };
 
   return (
-    <Page title="Onde e como você aparece?">
-      <Row between>
-        <Txt variant="label">3 de 3 · região e identidade</Txt>
-        <Badge>final</Badge>
-      </Row>
+    <Page
+      brandHeader
+      footer={
+        <Btn tone="primary" onPress={finish} disabled={busy}>
+          {busy ? 'Salvando…' : 'Começar a jogar'}
+        </Btn>
+      }
+    >
+      <AuthHead
+        step="Passo 3 de 3 · região e identidade"
+        title="Onde e como você aparece?"
+        subtitle="Sua região aproximada e seu ícone entram no cartão e nos convites."
+      />
       <Progress value={100} />
       <Card>
         <Row between>
@@ -619,9 +692,6 @@ function OnboardingThree() {
       <Notice tone="blue" icon="shield">
         Sua credencial de login verifica a conta, mas nunca aparece no perfil.
       </Notice>
-      <Btn tone="primary" onPress={finish} disabled={busy}>
-        {busy ? 'Salvando…' : 'Começar a jogar'}
-      </Btn>
     </Page>
   );
 }
@@ -768,10 +838,19 @@ function Otp() {
   };
 
   return (
-    <Page title="Digite o código">
-      <Txt variant="lead">
-        Enviamos para <Text style={{ fontWeight: '800', color: palette.ink }}>{masked}</Text>.
-      </Txt>
+    <Page
+      brandHeader
+      footer={
+        <Btn tone="primary" onPress={verify} disabled={busy || code.length !== 6}>
+          {busy ? 'Verificando…' : 'Verificar'}
+        </Btn>
+      }
+    >
+      <AuthHead
+        step="Verificação por telefone"
+        title="Digite o código"
+        subtitle={`Enviamos seis dígitos para ${masked}.`}
+      />
       <View style={{ position: 'relative' }}>
         <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 8 }}>
           {Array.from({ length: 6 }, (_, index) => {
@@ -842,9 +921,6 @@ function Otp() {
           Reenviar em 42 s
         </TextBtn>
       </Row>
-      <Btn tone="primary" onPress={verify} disabled={busy || code.length !== 6}>
-        {busy ? 'Verificando…' : 'Verificar'}
-      </Btn>
       <TextBtn muted onPress={() => nav.go('signup-phone')}>
         Trocar número
       </TextBtn>
@@ -896,20 +972,31 @@ function Passkey() {
   };
 
   return (
-    <Page title="Crie sua passkey">
-      <StateScreen
-        icon="shield"
-        title={'Entre sem\ndigitar código'}
-        text="Use a biometria ou o bloqueio do aparelho. A passkey fica no dispositivo e pode ser revogada depois."
+    <Page
+      brandHeader
+      footer={
+        <Btn tone="primary" icon="shield" onPress={complete} disabled={busy}>
+          {busy ? 'Criando…' : 'Criar passkey'}
+        </Btn>
+      }
+    >
+      <AuthHead
+        step="Segurança da conta"
+        title="Crie sua passkey"
+        subtitle="Entre com biometria ou bloqueio do aparelho, sem esperar código."
       />
+      <Card>
+        <Txt variant="h3">Sem digitar código</Txt>
+        <Txt variant="sub" style={{ marginTop: 5 }}>
+          A passkey fica no dispositivo, é mais rápida nas próximas vezes e pode ser revogada depois
+          em Configurações › Segurança.
+        </Txt>
+      </Card>
       <Notice tone="blue" icon="info">
         {authConfig.phoneEnabled
           ? 'Você pode usar o telefone como alternativa, mas SMS sozinho não recupera a conta.'
           : 'Você pode entrar também pelo código enviado ao seu e-mail.'}
       </Notice>
-      <Btn tone="primary" icon="shield" onPress={complete} disabled={busy}>
-        {busy ? 'Criando…' : 'Criar passkey'}
-      </Btn>
       <Btn tone="ghost" onPress={complete} disabled={busy}>
         Agora não
       </Btn>
@@ -965,13 +1052,16 @@ function Login() {
   };
 
   return (
-    <Page title="Entrar">
-      <Txt variant="lead">
-        Use sua senha ou uma passkey. A passkey é mais rápida nas próximas vezes.
-      </Txt>
+    <Page brandHeader>
+      <AuthHead
+        step="Acesso à conta"
+        title="Entrar"
+        subtitle="Use sua passkey ou outro método. A passkey é mais rápida nas próximas vezes."
+      />
       <Btn tone="primary" icon="shield" onPress={enterWithPasskey} disabled={busy}>
         {busy ? 'Abrindo…' : 'Usar passkey'}
       </Btn>
+      <SectionTitle right={<Muted>ou</Muted>}>Outros acessos</SectionTitle>
       {authConfig.emailEnabled ? (
         <Btn
           tone="ghost"
@@ -1126,7 +1216,32 @@ function Terms() {
     ['Sem fotos de pessoas', 'Identidade por ícones; fotos só de quadras.'],
   ];
   return (
-    <Page title={readOnly ? 'Termos e privacidade' : 'Antes de começar'}>
+    <Page
+      brandHeader
+      footer={
+        readOnly ? undefined : (
+          <Btn
+            tone="primary"
+            disabled={!acceptedTerms || !acceptedPrivacy}
+            onPress={() => {
+              setAuth({ purpose: 'registration' });
+              nav.replace(authConfig.signupMethod === 'phone' ? 'signup-phone' : 'signup-email');
+            }}
+          >
+            Aceitar e continuar
+          </Btn>
+        )
+      }
+    >
+      <AuthHead
+        step={readOnly ? 'Documento vigente' : 'Antes de começar'}
+        title={readOnly ? 'Termos e privacidade' : 'Termos de uso'}
+        subtitle={
+          readOnly
+            ? 'Texto publicado pela plataforma e aceito na criação da conta.'
+            : 'Leia o resumo e aceite os dois consentimentos obrigatórios para continuar.'
+        }
+      />
       {readOnly && termsReady ? (
         terms ? (
           <Card>
@@ -1197,16 +1312,6 @@ function Terms() {
             Li a Política de privacidade e o tratamento de localização.
           </Check>
           <Check>Aceito receber notificações de prazos e partidas.</Check>
-          <Btn
-            tone="primary"
-            disabled={!acceptedTerms || !acceptedPrivacy}
-            onPress={() => {
-              setAuth({ purpose: 'registration' });
-              nav.replace(authConfig.signupMethod === 'phone' ? 'signup-phone' : 'signup-email');
-            }}
-          >
-            Aceitar e continuar
-          </Btn>
           <TextBtn go="terms-privacy" muted>
             Ler termos completos
           </TextBtn>

@@ -25,6 +25,7 @@ import {
   TextBtn,
   Txt,
 } from '../ui/kit';
+import { AuthHead } from '../ui/editorial';
 import { Text } from '../ui/text';
 import type { ScreenDef } from './types';
 
@@ -276,7 +277,7 @@ function EmailEntry() {
 
   if (feedback?.unavailable) {
     return (
-      <Page title="Criar conta">
+      <Page brandHeader title="Criar conta">
         <StateScreen
           icon="mail"
           title="E-mail indisponível nesta versão"
@@ -297,7 +298,7 @@ function EmailEntry() {
   }
 
   return (
-    <Page title="Criar conta">
+    <Page brandHeader title="Criar conta">
       <Txt variant="lead">
         Vamos confirmar seu e-mail com um código de 6 dígitos. Depois você define sua senha e o nome
         de exibição.
@@ -367,7 +368,6 @@ function EmailEntry() {
 
 function EmailCode() {
   const nav = useNav();
-  const { palette } = useTheme();
   const { setAuth } = useApp();
   const email = typeof nav.params.email === 'string' ? nav.params.email : '';
   const purpose: EmailPurpose =
@@ -393,11 +393,16 @@ function EmailCode() {
 
   if (!challengeId || !email) {
     return (
-      <Page title="Digite o código">
+      <Page brandHeader>
+        <AuthHead
+          step="Verificação por e-mail"
+          title="Solicite um código"
+          subtitle="O desafio expirou ou a tela foi aberta sem um pedido de código."
+        />
         <StateScreen
           icon="mail"
-          title="Solicite um código"
-          text="O desafio expirou ou a tela foi aberta sem um pedido de código."
+          title="Código expirado"
+          text="Peça um novo código para continuar com segurança."
           actions={
             <Btn
               tone="primary"
@@ -465,10 +470,19 @@ function EmailCode() {
   };
 
   return (
-    <Page title="Digite o código">
-      <Txt variant="lead">
-        Código para <Text style={{ fontWeight: '800', color: palette.ink }}>{email}</Text>.
-      </Txt>
+    <Page
+      brandHeader
+      footer={
+        <Btn tone="primary" onPress={verify} disabled={busy || code.length !== 6}>
+          {busy ? 'Verificando…' : 'Verificar'}
+        </Btn>
+      }
+    >
+      <AuthHead
+        step="Verificação por e-mail"
+        title="Digite o código"
+        subtitle={`Enviamos seis dígitos para ${email}.`}
+      />
       <Notice tone="blue" icon="mail">
         {deliveryNotice} Mantenha esta tela aberta.
       </Notice>
@@ -498,9 +512,6 @@ function EmailCode() {
           {feedback.message}
         </Notice>
       ) : null}
-      <Btn tone="primary" onPress={verify} disabled={busy || code.length !== 6}>
-        {busy ? 'Verificando…' : 'Verificar'}
-      </Btn>
       <TextBtn
         muted
         onPress={() =>
@@ -578,7 +589,7 @@ function SignupPassword() {
 
   if (!challengeId || !email) {
     return (
-      <Page title="Defina sua senha">
+      <Page brandHeader title="Defina sua senha">
         <StateScreen
           icon="mail"
           title="Verificação expirada"
@@ -608,7 +619,7 @@ function SignupPassword() {
   }
 
   return (
-    <Page title="Defina sua senha">
+    <Page brandHeader title="Defina sua senha">
       <Txt variant="lead">
         Seu e-mail foi confirmado. Crie a senha que você usará para entrar nas próximas vezes.
       </Txt>
@@ -706,7 +717,7 @@ function PasskeyPrompt({
   };
 
   return (
-    <Page title="Entrar sem senha">
+    <Page brandHeader title="Entrar sem senha">
       <StateScreen
         icon="shield"
         title="Criar uma passkey?"
@@ -793,11 +804,16 @@ function EmailLogin() {
 
   if (feedback?.unavailable) {
     return (
-      <Page title="Entrar">
+      <Page brandHeader>
+        <AuthHead
+          step="Acesso por e-mail"
+          title="E-mail indisponível"
+          subtitle="O login por e-mail está indisponível no momento."
+        />
         <StateScreen
           icon="mail"
-          title="E-mail indisponível nesta versão"
-          text="O login por e-mail está indisponível no momento. Use a passkey para entrar ou tente mais tarde."
+          title="Tente pela passkey"
+          text="Use a passkey para entrar ou tente novamente mais tarde."
           actions={
             <Btn tone="primary" go="login">
               Usar passkey
@@ -823,10 +839,23 @@ function EmailLogin() {
   }
 
   return (
-    <Page title="Entrar">
-      <Txt variant="lead">
-        Entre com o e-mail e a senha da sua conta. A passkey continua disponível na tela anterior.
-      </Txt>
+    <Page
+      brandHeader
+      footer={
+        <Btn
+          tone="primary"
+          onPress={login}
+          disabled={busy || cooldownRemaining > 0 || !email.trim() || !password}
+        >
+          {busy ? 'Entrando…' : cooldownRemaining > 0 ? `Aguarde ${cooldownRemaining}s` : 'Entrar'}
+        </Btn>
+      }
+    >
+      <AuthHead
+        step="Acesso por e-mail"
+        title="Entrar"
+        subtitle="Use o e-mail e a senha da conta. A passkey continua disponível na tela anterior."
+      />
       <Field label="E-mail">
         <Input
           value={email}
@@ -853,13 +882,6 @@ function EmailLogin() {
           {feedback.message}
         </Notice>
       ) : null}
-      <Btn
-        tone="primary"
-        onPress={login}
-        disabled={busy || cooldownRemaining > 0 || !email.trim() || !password}
-      >
-        {busy ? 'Entrando…' : cooldownRemaining > 0 ? `Aguarde ${cooldownRemaining}s` : 'Entrar'}
-      </Btn>
       <TextBtn muted go="forgot-password">
         Esqueci minha senha
       </TextBtn>
@@ -930,7 +952,7 @@ function ForgotPassword() {
 
   if (feedback?.unavailable) {
     return (
-      <Page title="Esqueci minha senha">
+      <Page brandHeader title="Esqueci minha senha">
         <StateScreen
           icon="mail"
           title="E-mail indisponível nesta versão"
@@ -946,7 +968,7 @@ function ForgotPassword() {
   }
 
   return (
-    <Page title="Esqueci minha senha">
+    <Page brandHeader title="Esqueci minha senha">
       <Txt variant="lead">
         Informe o e-mail da conta. Se ele existir, enviaremos um código para redefinir a senha.
       </Txt>
@@ -1039,7 +1061,7 @@ function ResetPassword() {
 
   if (!challengeId || !email) {
     return (
-      <Page title="Nova senha">
+      <Page brandHeader title="Nova senha">
         <StateScreen
           icon="mail"
           title="Verificação expirada"
@@ -1055,7 +1077,7 @@ function ResetPassword() {
   }
 
   return (
-    <Page title="Nova senha">
+    <Page brandHeader title="Nova senha">
       <Txt variant="lead">
         Crie a nova senha para <Text style={{ fontWeight: '800' }}>{email}</Text>.
       </Txt>
@@ -1153,7 +1175,7 @@ function ChangePassword() {
   }
 
   return (
-    <Page title="Trocar senha">
+    <Page brandHeader title="Trocar senha">
       <PasswordInput
         label="Senha atual"
         value={currentPassword}
@@ -1230,7 +1252,7 @@ function Credentials() {
 
   if (!session) {
     return (
-      <Page title="Credenciais">
+      <Page brandHeader title="Credenciais">
         <EmptyState
           title="Entre na conta"
           text="As credenciais de login aparecem quando você está autenticado."
@@ -1246,14 +1268,14 @@ function Credentials() {
 
   if (loading) {
     return (
-      <Page title="Credenciais">
+      <Page brandHeader title="Credenciais">
         <LoadingState label="Buscando suas credenciais." variant="cards" />
       </Page>
     );
   }
 
   return (
-    <Page title="Credenciais">
+    <Page brandHeader title="Credenciais">
       <Card>
         <Row between>
           <Txt variant="h3">E-mail de login</Txt>
@@ -1352,7 +1374,7 @@ function EmailChange() {
 
   if (!session) {
     return (
-      <Page title="Trocar e-mail">
+      <Page brandHeader title="Trocar e-mail">
         <StateScreen
           icon="lock"
           title="Entre na conta"
@@ -1368,7 +1390,7 @@ function EmailChange() {
   }
 
   return (
-    <Page title="Trocar e-mail">
+    <Page brandHeader title="Trocar e-mail">
       <Txt variant="lead">
         O código vai para o endereço novo. A entrega pode levar alguns minutos.
       </Txt>{' '}
@@ -1483,7 +1505,7 @@ function EmailChangeCode() {
 
   if (!session || !challengeId) {
     return (
-      <Page title="Confirme o novo e-mail">
+      <Page brandHeader title="Confirme o novo e-mail">
         <StateScreen
           icon="lock"
           title="Troca indisponível"
@@ -1499,7 +1521,7 @@ function EmailChangeCode() {
   }
 
   return (
-    <Page title="Confirme o novo e-mail">
+    <Page brandHeader title="Confirme o novo e-mail">
       <Txt variant="lead">
         Código para <Text style={{ fontWeight: '800', color: palette.ink }}>{newEmail}</Text>.
       </Txt>

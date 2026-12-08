@@ -1,8 +1,11 @@
-import { View } from 'react-native';
+import { Image, View } from 'react-native';
 
-import type { VisualIdentity } from '../api/types';
+import type { VisualCatalog, VisualIdentity } from '../api/types';
+import { PlayerAvatar } from './PlayerAvatar';
 import { IdentityBadge } from './IdentityBadge';
 import type { Palette } from './theme';
+import { tierMetalColors } from './theme';
+import { ELO_ART, eloKeyForTier } from './tierArt';
 
 export type TierKey = 'bronze' | 'prata' | 'ouro' | 'platina' | 'diamante';
 
@@ -21,38 +24,23 @@ type EmblemMetal = {
 const TIER_EMBLEMS: Record<TierKey, EmblemMetal> = {
   bronze: {
     label: 'Bronze',
-    rim: '#3D2415',
-    metal: '#8A5A34',
-    disc: '#B77A4D',
-    shine: '#F0C08A',
+    ...tierMetalColors.bronze,
   },
   prata: {
     label: 'Prata',
-    rim: '#343C44',
-    metal: '#8E9BA6',
-    disc: '#B9C5CE',
-    shine: '#FFFFFF',
+    ...tierMetalColors.prata,
   },
   ouro: {
     label: 'Ouro',
-    rim: '#4A370D',
-    metal: '#B8891F',
-    disc: '#D9B53F',
-    shine: '#FFF2A8',
+    ...tierMetalColors.ouro,
   },
   platina: {
     label: 'Platina',
-    rim: '#303B46',
-    metal: '#7D8E9E',
-    disc: '#B6C9D6',
-    shine: '#FFFFFF',
+    ...tierMetalColors.platina,
   },
   diamante: {
     label: 'Diamante',
-    rim: '#1C354C',
-    metal: '#4F86B8',
-    disc: '#86BEDC',
-    shine: '#E8FBFF',
+    ...tierMetalColors.diamante,
   },
 };
 
@@ -88,14 +76,63 @@ export function TierEmblem({
   size,
   identity,
   palette,
+  avatarUrl,
+  catalog,
 }: {
   tier: string | null | undefined;
   size: number;
   identity: Partial<VisualIdentity> | null | undefined;
   palette: Palette;
+  avatarUrl?: string | null;
+  catalog?: VisualCatalog;
 }) {
   const metal = TIER_EMBLEMS[tierKeyOf(tier)];
-  const badgeSize = Math.max(48, size - 24);
+  const badgeSize = size;
+  const eloKey = eloKeyForTier(tier);
+  if (eloKey) {
+    const inner = size;
+    // O PNG do elo é uma placa opaca: a arte fica atrás e maior para o aro
+    // aparecer ao redor do avatar, sem cobrir o ícone.
+    const frame = Math.round(size * 2);
+    const offset = Math.round((frame - size) / 2);
+    return (
+      <View
+        accessible
+        accessibilityRole="image"
+        accessibilityLabel={`Emblema ${metal.label}`}
+        style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}
+      >
+        <Image
+          source={ELO_ART[eloKey]}
+          style={{
+            position: 'absolute',
+            width: frame,
+            height: frame,
+            left: -offset,
+            top: -offset,
+          }}
+          resizeMode="contain"
+          accessibilityIgnoresInvertColors
+        />
+        <View
+          style={{
+            width: inner,
+            height: inner,
+            borderRadius: inner / 2,
+            alignItems: 'center',
+            justifyContent: 'center',
+            overflow: 'hidden',
+          }}
+        >
+          {avatarUrl ? (
+            <PlayerAvatar size={inner} avatarUrl={avatarUrl} identity={identity} />
+          ) : (
+            <IdentityBadge size={inner} identity={identity} palette={palette} catalog={catalog} />
+          )}
+        </View>
+      </View>
+    );
+  }
   return (
     <View
       accessible
@@ -132,7 +169,16 @@ export function TierEmblem({
             justifyContent: 'center',
           }}
         >
-          <IdentityBadge size={badgeSize} identity={identity} palette={palette} />
+          {avatarUrl ? (
+            <PlayerAvatar size={badgeSize} avatarUrl={avatarUrl} identity={identity} />
+          ) : (
+            <IdentityBadge
+              size={badgeSize}
+              identity={identity}
+              palette={palette}
+              catalog={catalog}
+            />
+          )}
         </View>
         {/* Brilho sólido no canto superior esquerdo do metal. */}
         <View

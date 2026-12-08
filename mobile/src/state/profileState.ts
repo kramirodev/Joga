@@ -16,15 +16,24 @@ export function normalizeProfileTag(tag: string | null | undefined): string {
   return (tag ?? '').replace(/#/g, '').replace(/\s+/g, '').trim().toUpperCase();
 }
 
+/**
+ * Tag canônica de exibição: tag hexadecimal longa (demo atrás da migração)
+ * vira os 4 primeiros caracteres. Tags de clã não hexadecimais passam inteiras.
+ */
+export function canonicalTagValue(tag: string | null | undefined): string {
+  const bare = normalizeProfileTag(tag);
+  return /^[0-9A-F]{5,}$/.test(bare) ? bare.slice(0, 4) : bare;
+}
+
 /** Tag pronta para exibição, sem duplicar `#`; ausência vira travessão. */
 export function profileTagLabel(tag: string | null | undefined): string {
-  const bare = normalizeProfileTag(tag);
+  const bare = canonicalTagValue(tag);
   return bare ? `#${bare}` : '—';
 }
 
 /** O cartão já imprime `#`; recebe apenas os caracteres da tag. */
 export function profileTagForCard(tag: string | null | undefined): string {
-  return normalizeProfileTag(tag) || '—';
+  return canonicalTagValue(tag) || '—';
 }
 
 /**
@@ -108,6 +117,7 @@ export type PublicCardFields = {
   level: number | null;
   qualifier: string | null;
   seasonLabel: string | null;
+  divisionProgress: number | null;
   record: number | null;
   winstreak: number | null;
   badges: string[];
@@ -120,6 +130,7 @@ const EMPTY_PUBLIC_CARD: PublicCardFields = {
   level: null,
   qualifier: null,
   seasonLabel: null,
+  divisionProgress: null,
   record: null,
   winstreak: null,
   badges: [],
@@ -141,6 +152,7 @@ export function publicCardFields(player: PublicPlayer | null | undefined): Publi
     level: card.level ?? null,
     qualifier: card.qualifier ?? null,
     seasonLabel: card.season_label ?? null,
+    divisionProgress: card.progress ?? null,
     record: card.record ?? null,
     winstreak: card.win_streak ?? null,
     badges: (card.badges ?? []).slice(0, 3).map((badge) => badge.name),

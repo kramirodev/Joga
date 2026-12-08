@@ -63,6 +63,7 @@ import {
   Txt,
 } from '../ui/kit';
 import { PaymentPix, paymentState, paymentStateLabel } from '../ui/PaymentPix';
+import { useBetaMoneyGate } from '../ui/betaMoney';
 import { Text } from '../ui/text';
 import type { ScreenDef } from './types';
 
@@ -219,9 +220,11 @@ function CurrentSubscriptionCard({
           Vai até {dateOnly(subscription.ends_at)}.
         </Txt>
       ) : null}
-      <Btn tone="ghost" onPress={onManage}>
-        {active ? 'Gerenciar assinatura' : 'Continuar pagamento'}
-      </Btn>
+      <View style={{ marginTop: 12 }}>
+        <Btn tone="ghost" onPress={onManage}>
+          {active ? 'Gerenciar assinatura' : 'Continuar pagamento'}
+        </Btn>
+      </View>
     </Card>
   );
 }
@@ -229,6 +232,7 @@ function CurrentSubscriptionCard({
 /** Catálogo v2 usado pela carteira e pela rota `pass` quando a flag está ligada. */
 export function CatalogSubscriptionScreen() {
   const nav = useNav();
+  const gate = useBetaMoneyGate();
   const { palette } = useTheme();
   const { billingCatalog, loadBillingCatalog } = useApp();
   const [loading, setLoading] = useState(!billingCatalog);
@@ -300,11 +304,17 @@ export function CatalogSubscriptionScreen() {
   const active = current ? isPaid(current.status) : false;
   const openPlan = (code: string) => {
     if (current && !active) {
+      if (gate('catalog-manage')) {
+        return;
+      }
       nav.go('catalog-manage', { kind: 'subscription', id: current.id });
       return;
     }
     if (active) {
       nav.toast('Sua assinatura atual segue até o fim do mês. Gerencie a assinatura para mudar.');
+      return;
+    }
+    if (gate('catalog-checkout')) {
       return;
     }
     nav.go('catalog-checkout', { kind: 'subscription', code });
@@ -316,7 +326,11 @@ export function CatalogSubscriptionScreen() {
       {current ? (
         <CurrentSubscriptionCard
           subscription={current}
-          onManage={() => nav.go('catalog-manage', { kind: 'subscription', id: current.id })}
+          onManage={() => {
+            if (!gate('catalog-manage')) {
+              nav.go('catalog-manage', { kind: 'subscription', id: current.id });
+            }
+          }}
         />
       ) : null}
       <Row between>
@@ -394,6 +408,7 @@ const SEASON_BENEFIT_ICONS = ['trophy', 'globe', 'lock', 'shield'] as const;
 
 export function SeasonPassScreen() {
   const nav = useNav();
+  const gate = useBetaMoneyGate();
   const { palette } = useTheme();
   const { billingCatalog, loadBillingCatalog } = useApp();
   const [loading, setLoading] = useState(!billingCatalog);
@@ -468,7 +483,14 @@ export function SeasonPassScreen() {
           title="Passe indisponível"
           text="O passe desta temporada aparece aqui quando estiver à venda."
           actions={
-            <Btn tone="primary" go="pass">
+            <Btn
+              tone="primary"
+              onPress={() => {
+                if (!gate('pass-subscribe')) {
+                  nav.go('pass');
+                }
+              }}
+            >
               Ver assinatura
             </Btn>
           }
@@ -534,12 +556,14 @@ export function SeasonPassScreen() {
               Vale até {dateOnly(current.ends_at)}.
             </Txt>
           ) : null}
-          <Btn
-            tone="ghost"
-            onPress={() => nav.go('catalog-manage', { kind: 'season_pass', id: current.id })}
-          >
-            Gerenciar passe
-          </Btn>
+          <View style={{ marginTop: 12 }}>
+            <Btn
+              tone="ghost"
+              onPress={() => nav.go('catalog-manage', { kind: 'season_pass', id: current.id })}
+            >
+              Gerenciar passe
+            </Btn>
+          </View>
         </Card>
       ) : null}
       <Card>
@@ -1367,6 +1391,7 @@ function RefundPanel({
 }) {
   const { session } = useApp();
   const nav = useNav();
+  const gate = useBetaMoneyGate();
   const [quote, setQuote] = useState<CatalogRefundQuote | null>(null);
   const [quoteLoading, setQuoteLoading] = useState(true);
   const [quoteError, setQuoteError] = useState(false);
@@ -1407,6 +1432,9 @@ function RefundPanel({
 
   const request = async () => {
     if (!session || busy) {
+      return;
+    }
+    if (gate('catalog-refund')) {
       return;
     }
     setBusy(true);

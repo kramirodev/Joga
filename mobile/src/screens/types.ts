@@ -14,5 +14,10 @@ export type ScreenDef = {
    * navegação no app atual e não deve ser registrada no shell.
    */
   hidden?: true;
+  /**
+   * Tela de detalhe que ocupa a tela inteira, como no protótipo editorial:
+   * esconde o dock flutuante e deixa o rodapé/CTA da própria tela respirar.
+   */
+  immersive?: true;
   render: (props: ScreenProps) => ReactElement;
 };

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, View } from 'react-native';
+import { AccessibilityInfo, Animated, Pressable, View } from 'react-native';
 
 import { describeApiError, ApiError } from '../api/client';
 import type {
@@ -11,7 +11,10 @@ import type {
   Sport,
 } from '../api/types';
 import { useApp } from '../state/app';
+import { BETA_COURT_NOTICE, betaCourtBlocked, betaCourtForSearch } from '../state/betaCourt';
+import { eloFromProgress } from '../state/elo';
 import { useNav, useTheme } from '../state/context';
+import { shadowColor } from '../ui/theme';
 import {
   QUEUE_COURT_OPTIONS,
   QUEUE_LEVELS,
@@ -31,10 +34,9 @@ import {
   oldestCreatedAt,
   pruneSelectionToFormats,
   queueContinuity,
-  queueCourtPreference,
   queueFailureMessage,
+  queuePrerequisites,
   resolveCasualLevel,
-  resolveCourtPreference,
   selectionCount,
   selectionError,
   selectionFromEntries,
@@ -45,10 +47,11 @@ import {
   withLevel,
   withModeToggled,
   withoutRanked,
+  type QueuePrerequisite,
   type QueueSelection,
 } from '../state/queueState';
 import { useActiveInterval } from '../state/useActiveInterval';
-import { courtLabel, divisionLabel, elapsed, timeOnly, WEEKDAY_NAMES } from '../ui/datetime';
+import { courtLabel, elapsed, timeOnly, WEEKDAY_NAMES } from '../ui/datetime';
 import { Appear } from '../ui/Appear';
 import {
   Badge,
@@ -59,6 +62,7 @@ import {
   Chip,
   ChipRow,
   EmptyState,
+  Input,
   LoadingState,
   Notice,
   Page,
@@ -68,6 +72,8 @@ import {
 } from '../ui/kit';
 import { duration, easing, motionDuration, useReducedMotion } from '../ui/motion';
 import { PulseDot } from '../ui/PulseDot';
+import { AuthHead, ScreenHero, SectionTitle } from '../ui/editorial';
+import { Icon } from '../ui/icons';
 import { Text } from '../ui/text';
 
 type QueueStep = 1 | 2;
@@ -123,7 +129,9 @@ function rankedDetail(rating: MyRating | undefined): string {
   if (!rating) {
     return 'Definida pelo seu histórico';
   }
-  return rating.provisional ? 'Provisória' : divisionLabel(rating.division);
+  return rating.provisional
+    ? 'EM COLOCAÇÃO'
+    : eloFromProgress(rating.division, rating.progress, false).label;
 }
 
 function ConfigLine({ label, value }: { label: string; value: string }) {
@@ -159,7 +167,7 @@ function SportConfigCard({
   formatId: string;
   catalog: readonly Sport[];
   modes: readonly QueueMode[];
-  level: QueueLevel;
+  level: QueueLevel | null;
   court: QueueCourtPreference | undefined;
   courtDisabled: boolean;
   divergentCourt: boolean;
@@ -236,6 +244,7 @@ function SportConfigCard({
         {divergentCourt ? (
           <Txt variant="tiny">Ao confirmar, as buscas deste esporte usam a mesma quadra.</Txt>
         ) : null}
+        <Txt variant="tiny">{BETA_COURT_NOTICE}</Txt>
       </View>
       <View style={{ marginTop: 12, gap: 8 }}>
         <ConfigLine
@@ -270,9 +279,66 @@ function SportConfigCard({
   );
 }
 
+/** Checklist do que falta para liberar o CTA da fila; ação leva direto à correção. */
+function QueuePrerequisiteList({
+  items,
+  onAction,
+}: {
+  items: QueuePrerequisite[];
+  onAction: (action: NonNullable<QueuePrerequisite['action']>) => void;
+}) {
+  const { palette } = useTheme();
+  if (items.length === 0) {
+    return null;
+  }
+  return (
+    <Card tone="flat">
+      <CardHeader
+        variant="label"
+        title="Falta para entrar na fila"
+        badge={<Badge>{items.length}</Badge>}
+      />
+      <View style={{ marginTop: 8, gap: 8 }}>
+        {items.map((item) => (
+          <View key={item.code} style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
+            <Icon name="alert" size={15} color={palette.limeDeep} />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={{ fontSize: 13, lineHeight: 18, color: palette.ink }}>
+                {item.message}
+              </Text>
+              {item.action ? (
+                <Pressable
+                  onPress={() => onAction(item.action as NonNullable<QueuePrerequisite['action']>)}
+                  accessibilityRole="button"
+                  style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1, marginTop: 3 })}
+                >
+                  <Text
+                    style={{
+                      fontSize: 12.5,
+                      lineHeight: 17,
+                      fontWeight: '800',
+                      color: palette.limeDeep,
+                    }}
+                  >
+                    {item.action === 'region'
+                      ? 'Definir região →'
+                      : item.action === 'availability'
+                        ? 'Editar disponibilidade →'
+                        : 'Completar modalidades →'}
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
+          </View>
+        ))}
+      </View>
+    </Card>
+  );
+}
+
 export function QueueScreen() {
   const nav = useNav();
-  const { palette } = useTheme();
+  const { palette, dark } = useTheme();
   const {
     catalog,
     profile,
@@ -298,6 +364,17 @@ export function QueueScreen() {
   // tela sem virar fonte de verdade do servidor. Rascunho de outra intenção
   // (ou vazio no passo 2) é descartado para não repetir a seleção anterior.
   const [mountDraft] = useState<LegacyQueueDraft | null>(() => {
+    // A busca de esportes abre a fila já no passo 2 com o formato escolhido.
+    const requestedFormatId =
+      typeof nav.params.formatId === 'string' && nav.params.formatId ? nav.params.formatId : null;
+    if (requestedFormatId) {
+      return {
+        step: 2,
+        selection: buildSelection([requestedFormatId], {
+          [requestedFormatId]: { modes: initialModes },
+        }),
+      };
+    }
     const stored = queueDraft as LegacyQueueDraft | null;
     // Quem chega pela busca ativa edita a fila confirmada, não um rascunho
     // antigo: a fila vence a seleção anterior (mesma regra do 2A).
@@ -310,7 +387,6 @@ export function QueueScreen() {
     }
     return resumed;
   });
-  const legacyCourt = mountDraft?.court ? queueCourtPreference(mountDraft.court) : undefined;
   const [view, setView] = useState<QueueView>(() =>
     mountDraft || nav.params.from === 'queue-search' ? 'edit' : 'overview',
   );
@@ -500,28 +576,17 @@ export function QueueScreen() {
 
   // Default da quadra: escolha local → entrada ativa → perfil do formato →
   // rascunho global antigo → ANY. `ANY` do perfil não é sobrescrito.
-  const courtFor = useCallback(
-    (formatId: string): QueueCourtPreference | undefined => {
-      const entry = queue.find((item) => item.format_id === formatId);
-      const profileCourt = profile?.sports.find(
-        (sport) => sport.format_id === formatId,
-      )?.court_preference;
-      return resolveCourtPreference(
-        selection.byFormat[formatId]?.court,
-        entry?.court_preference,
-        profileCourt,
-        legacyCourt,
-      );
-    },
-    [legacyCourt, profile, queue, selection.byFormat],
-  );
+  const courtFor = useCallback((formatId: string): QueueCourtPreference | undefined => {
+    // Beta: a fila só busca quadra pública, mesmo com perfil privado/ANY.
+    return betaCourtForSearch();
+  }, []);
 
   // Default do nível casual: escolha local → entrada confirmada no GET →
   // perfil esportivo. Ranqueada não tem nível.
   const defaultLevelFor = useCallback(
-    (formatId: string, mode: QueueMode): QueueLevel | undefined => {
+    (formatId: string, mode: QueueMode): QueueLevel | null => {
       if (mode !== 'casual') {
-        return undefined;
+        return null;
       }
       return resolveCasualLevel(
         selection.byFormat[formatId]?.level,
@@ -538,7 +603,7 @@ export function QueueScreen() {
       selectionPairs(selection).map(({ formatId, mode }) => ({
         formatId,
         mode,
-        level: mode === 'casual' ? (defaultLevelFor(formatId, mode) ?? 'intermediate') : null,
+        level: mode === 'casual' ? defaultLevelFor(formatId, mode) : null,
         ranked: mode === 'ranked' ? rankedDetail(ratings[formatId]) : null,
         court: courtFor(formatId),
       })),
@@ -547,6 +612,20 @@ export function QueueScreen() {
   const divergentCourts = useMemo(() => new Set(divergentCourtFormats(queue)), [queue]);
   const profileBlocked =
     profile === null || selection.formats.some((formatId) => !profileFormatIds.includes(formatId));
+  // Checklist explícito: o CTA só libera com todos os pré-requisitos locais.
+  const prerequisites = useMemo(
+    () =>
+      queuePrerequisites({
+        selection,
+        profileFormats: profileFormatIds,
+        levelFor: defaultLevelFor,
+        courtFor,
+        regionRadiusKm: profile?.region?.radius_km ?? null,
+        availabilityCount: profile?.availability.length ?? 0,
+      }),
+    [courtFor, defaultLevelFor, profile, profileFormatIds, selection],
+  );
+  const prerequisitesReady = prerequisites.length === 0 && !profileBlocked;
   // Custo por seleção (Prompt 8 A16–A19 superado): privado mantém o card,
   // público vira "Grátis" sem número, mistura/ANY não mostra número.
   const allPrivate =
@@ -585,7 +664,7 @@ export function QueueScreen() {
     }
   }, [loadRating, rankedFormatIds]);
 
-  const windows = profile?.availability ?? [];
+  const windows = useMemo(() => profile?.availability ?? [], [profile?.availability]);
   const firstWindow = windows[0];
   const availabilityTitle = firstWindow
     ? `${WEEKDAY_NAMES[firstWindow.weekday - 1]} · ${firstWindow.start_time.slice(0, 5)}–${firstWindow.end_time.slice(0, 5)}`
@@ -618,10 +697,14 @@ export function QueueScreen() {
 
   const chooseCourt = useCallback(
     (formatId: string, value: QueueCourtPreference) => {
+      if (betaCourtBlocked(value)) {
+        nav.toast(BETA_COURT_NOTICE);
+        return;
+      }
       markTouched();
       setSelection((current) => withCourt(current, formatId, value));
     },
-    [markTouched],
+    [markTouched, nav],
   );
 
   const changeLevel = useCallback(
@@ -661,9 +744,13 @@ export function QueueScreen() {
       setFailure({ code: 'invalid_selection', message: problem });
       return;
     }
+    if (prerequisites.length > 0) {
+      setFailure({ code: prerequisites[0].code, message: prerequisites[0].message });
+      return;
+    }
     setFailure(null);
     setStep(2);
-  }, [selection]);
+  }, [prerequisites, selection]);
 
   const reduceMotion = useReducedMotion();
   const [listOpacity] = useState(() => new Animated.Value(1));
@@ -702,6 +789,10 @@ export function QueueScreen() {
     const problem = selectionError(selection);
     if (problem) {
       setFailure({ code: 'invalid_selection', message: problem });
+      return;
+    }
+    if (prerequisites.length > 0) {
+      setFailure({ code: prerequisites[0].code, message: prerequisites[0].message });
       return;
     }
     // Um único payload explícito: casual leva nível; ranqueada omite a chave.
@@ -746,6 +837,7 @@ export function QueueScreen() {
     defaultLevelFor,
     hasConfirmed,
     nav,
+    prerequisites,
     replaceQueue,
     selection,
     session,
@@ -842,9 +934,56 @@ export function QueueScreen() {
 
   const sub = step === 1 ? 'Passo 1 de 2 · Esportes' : 'Passo 2 de 2 · Ajustes';
   const keptSince = oldestCreatedAt(continuity.kept);
+  const courtChoices = selection.formats.map((formatId) => courtFor(formatId) ?? 'ANY');
+  const globalCourt: QueueCourtPreference =
+    selection.formats.length > 0 && courtChoices.every((value) => value === 'PUBLIC_ONLY')
+      ? 'PUBLIC_ONLY'
+      : selection.formats.length > 0 && courtChoices.every((value) => value === 'PRIVATE_ONLY')
+        ? 'PRIVATE_ONLY'
+        : 'ANY';
+  const setGlobalCourt = (value: QueueCourtPreference) => {
+    if (betaCourtBlocked(value)) {
+      nav.toast(BETA_COURT_NOTICE);
+      return;
+    }
+    markTouched();
+    setSelection((current) =>
+      current.formats.reduce((acc, formatId) => withCourt(acc, formatId, value), current),
+    );
+  };
+  const regionLabel = profile?.region
+    ? `${[profile.region.city, profile.region.state].filter(Boolean).join(' · ') || 'Região definida'} · ${profile.region.radius_km} km`
+    : 'Definir região e raio';
 
   return (
-    <Page title="Buscar partida" sub={sub}>
+    <Page
+      brandHeader
+      footer={
+        step === 1 ? (
+          <Btn
+            tone="primary"
+            onPress={goToStep2}
+            disabled={catalogBusy || formats.length === 0 || prerequisites.length > 0}
+          >
+            Continuar
+          </Btn>
+        ) : undefined
+      }
+    >
+      {step === 2 ? (
+        <Text
+          style={{
+            fontSize: 11,
+            lineHeight: 15,
+            fontWeight: '800',
+            letterSpacing: 1.4,
+            textTransform: 'uppercase',
+            color: palette.muted,
+          }}
+        >
+          {sub}
+        </Text>
+      ) : null}
       {syncError ? (
         <View style={{ gap: 8 }}>
           <Notice tone="orange" icon="alert">
@@ -882,77 +1021,302 @@ export function QueueScreen() {
       <Appear key={step} trigger={step} style={{ gap: 14 }}>
         {step === 1 ? (
           <>
-            <Card>
-              <CardHeader
-                title="Escolha os esportes"
-                badge={<Txt variant="tiny">{formats.length} no catálogo</Txt>}
-              />
+            <ScreenHero
+              art="queue"
+              artWidth={260}
+              artHeight={240}
+              artRight={-40}
+              artBottom={0}
+              artOnTop
+              artFadeHeight={70}
+              titleWidth="70%"
+              title={'BUSCAR\nJOGO'}
+              titleSize={82}
+              titleLines={2}
+              minHeight={250}
+              kicker="Fila de jogo · sem trava de nível"
+            />
+
+            <View style={{ gap: 10 }}>
+              <SectionTitle
+                right={
+                  <Text style={{ fontSize: 12, lineHeight: 16, color: palette.muted }}>
+                    Selecione 1 ou mais
+                  </Text>
+                }
+              >
+                Formatos
+              </SectionTitle>
               {catalogBusy ? (
                 <LoadingState label="Carregando esportes…" />
               ) : formats.length === 0 ? (
-                <View style={{ gap: 8, marginTop: 8 }}>
-                  <Txt variant="tiny">Catálogo indisponível. Tente novamente.</Txt>
+                <View style={{ gap: 8 }}>
+                  <Text style={{ fontSize: 13, lineHeight: 18, color: palette.muted }}>
+                    Catálogo indisponível. Tente novamente.
+                  </Text>
                   <TextBtn onPress={() => void retryCatalog()}>Tentar novamente</TextBtn>
                 </View>
               ) : (
-                <ChipRow style={{ marginTop: 8 }}>
-                  {formats.map((format) => (
-                    <Chip
-                      key={format.id}
-                      on={isFormatSelected(selection, format.id)}
-                      accessibilityLabel={`${format.name}, ${isFormatSelected(selection, format.id) ? 'selecionado' : 'não selecionado'}`}
-                      onPress={() => toggleFormat(format.id)}
-                    >
-                      {format.name}
-                    </Chip>
-                  ))}
-                </ChipRow>
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    flexWrap: 'wrap',
+                    justifyContent: 'space-between',
+                    rowGap: 8,
+                  }}
+                >
+                  {formats.map((format) => {
+                    const selected = isFormatSelected(selection, format.id);
+                    return (
+                      <Pressable
+                        key={format.id}
+                        onPress={() => toggleFormat(format.id)}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected }}
+                        accessibilityLabel={`${format.name}, ${selected ? 'selecionado' : 'não selecionado'}`}
+                        style={({ pressed }) => ({
+                          width: '48.5%',
+                          minHeight: 56,
+                          borderRadius: 16,
+                          paddingHorizontal: 14,
+                          paddingVertical: 12,
+                          backgroundColor: selected ? palette.ink : palette.surface2,
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 8,
+                          opacity: pressed ? 0.85 : 1,
+                        })}
+                      >
+                        <Text
+                          numberOfLines={2}
+                          style={{
+                            flexShrink: 1,
+                            fontSize: 12.5,
+                            lineHeight: 16,
+                            fontWeight: '800',
+                            color: selected ? (dark ? palette.bg : palette.onInk) : palette.ink,
+                          }}
+                        >
+                          {format.name}
+                        </Text>
+                        {selected ? (
+                          <Icon name="check" size={14} color={dark ? palette.bg : palette.onInk} />
+                        ) : null}
+                      </Pressable>
+                    );
+                  })}
+                </View>
               )}
+            </View>
+
+            <TextBtn onPress={() => nav.go('sports-search')}>Buscar esportes com filtros →</TextBtn>
+
+            <View style={{ gap: 8 }}>
+              <Text style={{ fontSize: 13, lineHeight: 18, fontWeight: '800', color: palette.ink }}>
+                Preferência de quadra
+              </Text>
+              <View
+                style={{
+                  flexDirection: 'row',
+                  padding: 4,
+                  borderRadius: 16,
+                  backgroundColor: palette.surface2,
+                  gap: 4,
+                }}
+              >
+                {[
+                  { value: 'PUBLIC_ONLY' as const, label: 'Pública' },
+                  { value: 'PRIVATE_ONLY' as const, label: 'Particular' },
+                  { value: 'ANY' as const, label: 'Tanto faz' },
+                ].map((option) => {
+                  const active = globalCourt === option.value;
+                  return (
+                    <Pressable
+                      key={option.value}
+                      onPress={() => setGlobalCourt(option.value)}
+                      disabled={selection.formats.length === 0}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: active }}
+                      style={({ pressed }) => ({
+                        flex: 1,
+                        minHeight: 38,
+                        borderRadius: 12,
+                        backgroundColor: active ? palette.surface : 'transparent',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        opacity: selection.formats.length === 0 ? 0.5 : pressed ? 0.8 : 1,
+                        shadowColor,
+                        shadowOpacity: active && !dark ? 0.06 : 0,
+                        shadowRadius: 6,
+                        shadowOffset: { width: 0, height: 2 },
+                      })}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 12,
+                          lineHeight: 16,
+                          fontWeight: active ? '800' : '500',
+                          color: active ? palette.ink : palette.muted,
+                        }}
+                      >
+                        {option.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+
+            <View style={{ borderTopWidth: 1, borderBottomWidth: 1, borderColor: palette.line }}>
+              <View
+                style={{
+                  paddingVertical: 12,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 12,
+                }}
+              >
+                <View>
+                  <Text style={{ fontSize: 12, lineHeight: 16, color: palette.muted }}>
+                    Região e raio
+                  </Text>
+                  <Text
+                    style={{
+                      fontSize: 14.5,
+                      lineHeight: 20,
+                      fontWeight: '700',
+                      color: palette.ink,
+                    }}
+                  >
+                    {regionLabel}
+                  </Text>
+                </View>
+                <Pressable
+                  onPress={() => nav.go('region')}
+                  accessibilityRole="button"
+                  style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+                >
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      lineHeight: 16,
+                      fontWeight: '800',
+                      color: palette.limeDeep,
+                    }}
+                  >
+                    Alterar
+                  </Text>
+                </Pressable>
+              </View>
+              <View
+                style={{
+                  paddingVertical: 10,
+                  borderTopWidth: 1,
+                  borderTopColor: palette.line,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                }}
+              >
+                {[
+                  { label: 'Disponibilidade', go: 'availability' },
+                  { label: 'Ajustes', go: 'sports' },
+                  { label: 'Meu perfil', go: 'profile-me' },
+                ].map((item) => (
+                  <Pressable
+                    key={item.label}
+                    onPress={() => nav.go(item.go)}
+                    accessibilityRole="button"
+                    style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+                  >
+                    <Text
+                      style={{
+                        fontSize: 12,
+                        lineHeight: 16,
+                        fontWeight: '600',
+                        color: palette.muted,
+                      }}
+                    >
+                      {item.label}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+            </View>
+
+            <QueuePrerequisiteList items={prerequisites} onAction={(action) => nav.go(action)} />
+
+            <Card padding={14}>
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 12,
+                }}
+              >
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={{ fontSize: 12, lineHeight: 16, color: palette.muted }}>
+                    Resumo da busca
+                  </Text>
+                  <Text
+                    numberOfLines={1}
+                    style={{
+                      fontSize: 13.5,
+                      lineHeight: 18,
+                      fontWeight: '800',
+                      color: palette.ink,
+                    }}
+                  >
+                    {selection.formats.length
+                      ? `${selection.formats.length} ${selection.formats.length === 1 ? 'formato' : 'formatos'} · ${courtLabel(globalCourt)}`
+                      : 'Nenhum formato selecionado'}
+                  </Text>
+                </View>
+                <Text
+                  style={{
+                    fontSize: 12,
+                    lineHeight: 16,
+                    fontWeight: '800',
+                    color: palette.limeDeep,
+                    fontVariant: ['tabular-nums'],
+                  }}
+                >
+                  {`${count} ${count === 1 ? 'envio' : 'envios'}`}
+                </Text>
+              </View>
             </Card>
 
-            <Card tone="flat">
-              <CardHeader variant="label" title="Serão enviadas" badge={<Badge>{count}</Badge>} />
-              <Txt variant="num" style={{ marginTop: 4 }}>
-                {count} {count === 1 ? 'busca' : 'buscas'}
-              </Txt>
-              <Txt variant="tiny" style={{ marginTop: 4 }}>
-                {selection.formats.length}{' '}
-                {selection.formats.length === 1 ? 'esporte selecionado' : 'esportes selecionados'} ·{' '}
-                {count} {count === 1 ? 'par real' : 'pares reais'}.
-              </Txt>
-              {count === 0 ? (
-                <Txt variant="tiny" style={{ marginTop: 6 }}>
-                  Escolha pelo menos um esporte e um modo para continuar.
-                </Txt>
-              ) : null}
-              {selection.formats.length > 0 ? (
-                <View style={{ marginTop: 8, gap: 4 }}>
-                  {selection.formats.map((formatId) => (
-                    <Txt key={formatId} variant="tiny">
-                      {formatName(catalog, formatId)} · {modesLabel(modesFor(formatId))}
-                    </Txt>
-                  ))}
-                </View>
-              ) : null}
-              {hasConfirmed && continuity.kept.length > 0 ? (
-                <Txt variant="tiny" style={{ marginTop: 6 }}>
-                  {continuity.kept.length}{' '}
-                  {continuity.kept.length === 1
-                    ? 'busca ativa continua'
-                    : 'buscas ativas continuam'}{' '}
-                  com o mesmo tempo de espera.
-                </Txt>
-              ) : null}
-              {hasConfirmed && continuity.removed.length > 0 ? (
-                <Txt variant="tiny" style={{ marginTop: 4 }}>
-                  {continuity.removed.length}{' '}
-                  {continuity.removed.length === 1
-                    ? 'busca ativa será cancelada'
-                    : 'buscas ativas serão canceladas'}{' '}
-                  ao confirmar.
-                </Txt>
-              ) : null}
-            </Card>
+            {selection.formats.length > 0 ? (
+              <View style={{ gap: 4 }}>
+                {selection.formats.map((formatId) => (
+                  <Text
+                    key={formatId}
+                    style={{ fontSize: 12, lineHeight: 17, color: palette.muted }}
+                  >
+                    {`${formatName(catalog, formatId)} · ${modesLabel(modesFor(formatId))}`}
+                  </Text>
+                ))}
+                {hasConfirmed && continuity.kept.length > 0 ? (
+                  <Text style={{ fontSize: 12, lineHeight: 17, color: palette.muted }}>
+                    {`${continuity.kept.length} ${continuity.kept.length === 1 ? 'busca ativa continua' : 'buscas ativas continuam'} com o mesmo tempo de espera.`}
+                  </Text>
+                ) : null}
+                {hasConfirmed && continuity.removed.length > 0 ? (
+                  <Text style={{ fontSize: 12, lineHeight: 17, color: palette.muted }}>
+                    {`${continuity.removed.length} ${continuity.removed.length === 1 ? 'busca ativa será cancelada' : 'buscas ativas serão canceladas'} ao confirmar.`}
+                  </Text>
+                ) : null}
+              </View>
+            ) : null}
+            {count === 0 ? (
+              <Text style={{ fontSize: 12, lineHeight: 17, color: palette.muted }}>
+                Escolha pelo menos um esporte e um modo para continuar.
+              </Text>
+            ) : null}
 
             {failure ? (
               <View style={{ gap: 8 }}>
@@ -962,13 +1326,6 @@ export function QueueScreen() {
               </View>
             ) : null}
 
-            <Btn
-              tone="primary"
-              onPress={goToStep2}
-              disabled={catalogBusy || formats.length === 0 || selectionError(selection) !== null}
-            >
-              Continuar
-            </Btn>
             {stepOneBack ? <TextBtn onPress={stepOneBack}>Voltar</TextBtn> : null}
           </>
         ) : (
@@ -1005,7 +1362,7 @@ export function QueueScreen() {
                 formatId={formatId}
                 catalog={catalog}
                 modes={modesFor(formatId)}
-                level={defaultLevelFor(formatId, 'casual') ?? 'intermediate'}
+                level={defaultLevelFor(formatId, 'casual')}
                 court={courtFor(formatId)}
                 courtDisabled={profile === null || !profileFormatIds.includes(formatId)}
                 divergentCourt={divergentCourts.has(formatId)}
@@ -1150,9 +1507,15 @@ export function QueueScreen() {
                 </Notice>
                 {failure.code === 'region_required' ? (
                   <TextBtn onPress={() => nav.go('region')}>Definir região</TextBtn>
-                ) : failure.code === 'sport_profile_required' ? (
+                ) : failure.code === 'sport_profile_required' ||
+                  failure.code === 'profile_sport_required' ||
+                  failure.code === 'level_required' ? (
                   <TextBtn onPress={() => nav.go('sports')}>Completar modalidades</TextBtn>
-                ) : failure.code === 'ranked_restricted' ? (
+                ) : failure.code === 'availability_required' ? (
+                  <TextBtn onPress={() => nav.go('availability')}>Editar disponibilidade</TextBtn>
+                ) : failure.code === 'ranked_restricted' ||
+                  failure.code === 'trust_required' ||
+                  failure.code === 'ranked_not_eligible' ? (
                   <TextBtn
                     onPress={() => {
                       setSelection((current) => withoutRanked(current));
@@ -1167,11 +1530,13 @@ export function QueueScreen() {
               </View>
             ) : null}
 
+            <QueuePrerequisiteList items={prerequisites} onAction={(action) => nav.go(action)} />
+
             <Btn
               tone="primary"
               icon="search"
               onPress={submit}
-              disabled={busy || count === 0 || selection.formats.length === 0 || profileBlocked}
+              disabled={busy || !prerequisitesReady || count === 0}
             >
               {busy
                 ? hasConfirmed
@@ -1185,6 +1550,340 @@ export function QueueScreen() {
           </>
         )}
       </Appear>
+    </Page>
+  );
+}
+
+type SportsPeriod = 'morning' | 'afternoon' | 'night';
+type SportsCourtFilter = 'ALL' | QueueCourtPreference;
+type SportsLevelFilter = 'ALL' | QueueLevel;
+
+const SPORTS_PERIODS: { id: SportsPeriod; label: string }[] = [
+  { id: 'morning', label: 'Manhã' },
+  { id: 'afternoon', label: 'Tarde' },
+  { id: 'night', label: 'Noite' },
+];
+
+function normalizeSearch(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+function periodMatches(
+  period: SportsPeriod,
+  windows: readonly { start_time: string; end_time: string }[],
+) {
+  return windows.some((window) => {
+    const start = Number(window.start_time.slice(0, 2));
+    const end = Number(window.end_time.slice(0, 2)) || 24;
+    if (period === 'morning') {
+      return start < 12;
+    }
+    if (period === 'afternoon') {
+      return end > 12 && start < 18;
+    }
+    return end > 18;
+  });
+}
+
+/**
+ * Busca de esportes: filtra o catálogo pelo nome e cruza com o perfil do
+ * jogador (nível, quadra e janelas de disponibilidade). Enfileirar leva ao
+ * passo 2 da fila com o formato escolhido, sem esconder a validação.
+ */
+export function SportsSearch() {
+  const nav = useNav();
+  const { palette } = useTheme();
+  const { catalog, profile, session, loadCatalog, loadProfile } = useApp();
+  const [query, setQuery] = useState('');
+  const [sportFilter, setSportFilter] = useState('ALL');
+  const [formatFilter, setFormatFilter] = useState('ALL');
+  const [courtFilter, setCourtFilter] = useState<SportsCourtFilter>('ALL');
+  const [levelFilter, setLevelFilter] = useState<SportsLevelFilter>('ALL');
+  const [periodFilter, setPeriodFilter] = useState<'ALL' | SportsPeriod>('ALL');
+  const [loading, setLoading] = useState(catalog.length === 0);
+
+  useEffect(() => {
+    if (!session) {
+      return;
+    }
+    let active = true;
+    Promise.all([
+      catalog.length === 0 ? loadCatalog() : Promise.resolve(),
+      profile ? Promise.resolve() : loadProfile(),
+    ])
+      .catch(() => undefined)
+      .finally(() => {
+        if (active) {
+          setLoading(false);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [catalog.length, loadCatalog, loadProfile, profile, session]);
+
+  const sports = catalog;
+  const profileByFormat = useMemo(
+    () => new Map((profile?.sports ?? []).map((sport) => [sport.format_id, sport])),
+    [profile],
+  );
+  const normalizedQuery = normalizeSearch(query);
+  const windows = useMemo(() => profile?.availability ?? [], [profile?.availability]);
+
+  const items = useMemo(
+    () =>
+      sports.flatMap((sport) =>
+        sport.formats.map((format) => {
+          const mine = profileByFormat.get(format.id);
+          return {
+            sport,
+            format,
+            mine,
+            court: mine?.court_preference ?? null,
+            level: mine?.level ?? null,
+          };
+        }),
+      ),
+    [profileByFormat, sports],
+  );
+
+  const formatOptions = useMemo(
+    () =>
+      items
+        .filter((item) => sportFilter === 'ALL' || item.sport.slug === sportFilter)
+        .map((item) => item.format),
+    [items, sportFilter],
+  );
+
+  const filtered = useMemo(() => {
+    return items.filter((item) => {
+      const haystack = normalizeSearch(`${item.sport.name} ${item.format.name}`);
+      if (normalizedQuery && !haystack.includes(normalizedQuery)) {
+        return false;
+      }
+      if (sportFilter !== 'ALL' && item.sport.slug !== sportFilter) {
+        return false;
+      }
+      if (formatFilter !== 'ALL' && item.format.id !== formatFilter) {
+        return false;
+      }
+      if (courtFilter !== 'ALL' && item.court !== courtFilter) {
+        return false;
+      }
+      if (levelFilter !== 'ALL' && item.level !== levelFilter) {
+        return false;
+      }
+      if (periodFilter !== 'ALL' && !periodMatches(periodFilter, windows)) {
+        return false;
+      }
+      return true;
+    });
+  }, [
+    courtFilter,
+    formatFilter,
+    items,
+    levelFilter,
+    normalizedQuery,
+    periodFilter,
+    sportFilter,
+    windows,
+  ]);
+
+  const reset = () => {
+    setQuery('');
+    setSportFilter('ALL');
+    setFormatFilter('ALL');
+    setCourtFilter('ALL');
+    setLevelFilter('ALL');
+    setPeriodFilter('ALL');
+  };
+
+  const regionLabel = profile?.region
+    ? `${[profile.region.city, profile.region.state].filter(Boolean).join(' · ') || 'Região definida'} · ${profile.region.radius_km} km`
+    : 'Sem região definida';
+
+  return (
+    <Page brandHeader title="Esportes">
+      <Input
+        value={query}
+        onChangeText={setQuery}
+        placeholder="Buscar esporte ou formato"
+        autoCapitalize="none"
+        autoCorrect={false}
+        accessibilityLabel="Buscar esporte ou formato"
+      />
+      <Card tone="flat" padding={12}>
+        <Row between gap={8}>
+          <Txt variant="tiny">Região e raio</Txt>
+          <TextBtn muted onPress={() => nav.go('region')}>
+            Alterar
+          </TextBtn>
+        </Row>
+        <Text style={{ fontSize: 14, lineHeight: 19, fontWeight: '800', color: palette.ink }}>
+          {regionLabel}
+        </Text>
+        <Row between gap={8} style={{ marginTop: 6 }}>
+          <Txt variant="tiny">
+            {windows.length
+              ? `${windows.length} ${windows.length === 1 ? 'janela' : 'janelas'} de disponibilidade`
+              : 'Sem disponibilidade cadastrada'}
+          </Txt>
+          <TextBtn muted onPress={() => nav.go('availability')}>
+            Editar
+          </TextBtn>
+        </Row>
+      </Card>
+      <View style={{ gap: 6 }}>
+        <Txt variant="label">Esporte</Txt>
+        <ChipRow>
+          <Chip on={sportFilter === 'ALL'} onPress={() => setSportFilter('ALL')}>
+            Todos
+          </Chip>
+          {sports.map((sport) => (
+            <Chip
+              key={sport.id}
+              on={sportFilter === sport.slug}
+              onPress={() => {
+                setSportFilter(sportFilter === sport.slug ? 'ALL' : sport.slug);
+                setFormatFilter('ALL');
+              }}
+            >
+              {sport.name}
+            </Chip>
+          ))}
+        </ChipRow>
+      </View>
+      {formatOptions.length > 1 ? (
+        <View style={{ gap: 6 }}>
+          <Txt variant="label">Formato</Txt>
+          <ChipRow>
+            <Chip on={formatFilter === 'ALL'} onPress={() => setFormatFilter('ALL')}>
+              Todos
+            </Chip>
+            {formatOptions.map((format) => (
+              <Chip
+                key={format.id}
+                on={formatFilter === format.id}
+                onPress={() => setFormatFilter(formatFilter === format.id ? 'ALL' : format.id)}
+              >
+                {format.name}
+              </Chip>
+            ))}
+          </ChipRow>
+        </View>
+      ) : null}
+      <View style={{ gap: 6 }}>
+        <Txt variant="label">Quadra</Txt>
+        <ChipRow>
+          {[
+            { id: 'ALL' as const, label: 'Todas' },
+            { id: 'PUBLIC_ONLY' as const, label: 'Pública' },
+            { id: 'PRIVATE_ONLY' as const, label: 'Particular' },
+            { id: 'ANY' as const, label: 'Tanto faz' },
+          ].map((option) => (
+            <Chip
+              key={option.id}
+              on={courtFilter === option.id}
+              onPress={() => setCourtFilter(option.id)}
+            >
+              {option.label}
+            </Chip>
+          ))}
+        </ChipRow>
+      </View>
+      <View style={{ gap: 6 }}>
+        <Txt variant="label">Nível no perfil</Txt>
+        <ChipRow>
+          <Chip on={levelFilter === 'ALL'} onPress={() => setLevelFilter('ALL')}>
+            Todos
+          </Chip>
+          {QUEUE_LEVELS.map((level) => (
+            <Chip key={level} on={levelFilter === level} onPress={() => setLevelFilter(level)}>
+              {levelLabel(level)}
+            </Chip>
+          ))}
+        </ChipRow>
+      </View>
+      <View style={{ gap: 6 }}>
+        <Txt variant="label">Período</Txt>
+        <ChipRow>
+          <Chip on={periodFilter === 'ALL'} onPress={() => setPeriodFilter('ALL')}>
+            Todos
+          </Chip>
+          {SPORTS_PERIODS.map((period) => (
+            <Chip
+              key={period.id}
+              on={periodFilter === period.id}
+              onPress={() => setPeriodFilter(periodFilter === period.id ? 'ALL' : period.id)}
+            >
+              {period.label}
+            </Chip>
+          ))}
+        </ChipRow>
+      </View>
+      <Row between>
+        <Txt variant="h3">
+          {filtered.length} {filtered.length === 1 ? 'formato' : 'formatos'}
+        </Txt>
+        <TextBtn muted onPress={reset}>
+          Limpar filtros
+        </TextBtn>
+      </Row>
+      {loading ? (
+        <LoadingState label="Carregando esportes." />
+      ) : filtered.length === 0 ? (
+        <EmptyState
+          title="Nenhum esporte neste filtro"
+          text="Ajuste a busca ou limpe os filtros. A disponibilidade e a região vêm do seu perfil."
+          actions={
+            <Btn tone="ghost" onPress={reset}>
+              Limpar filtros
+            </Btn>
+          }
+        />
+      ) : (
+        <View style={{ gap: 8 }}>
+          {filtered.map((item) => (
+            <Card key={item.format.id} padding={14}>
+              <Row between gap={10}>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Txt variant="tiny">{item.sport.name}</Txt>
+                  <Text
+                    style={{ fontSize: 16, lineHeight: 21, fontWeight: '800', color: palette.ink }}
+                  >
+                    {item.format.name}
+                  </Text>
+                  <Text
+                    style={{ marginTop: 4, fontSize: 12, lineHeight: 17, color: palette.muted }}
+                  >
+                    {item.mine
+                      ? `${isQueueLevel(item.level) ? levelLabel(item.level) : 'Nível não definido'} · ${courtLabel(item.court ?? 'ANY')}`
+                      : 'Sem nível e quadra no perfil'}
+                  </Text>
+                </View>
+                <Btn
+                  small
+                  block={false}
+                  tone="primary"
+                  onPress={() =>
+                    nav.go('queue', {
+                      mode: 'casual',
+                      formatId: item.format.id,
+                      from: 'sports-search',
+                    })
+                  }
+                >
+                  Buscar
+                </Btn>
+              </Row>
+            </Card>
+          ))}
+        </View>
+      )}
     </Page>
   );
 }
@@ -1336,13 +2035,19 @@ export function QueueSearch() {
   if (queue.length === 0 && !matchedEntry) {
     if (syncing) {
       return (
-        <Page title="Buscas ativas">
+        <Page brandHeader>
+          <AuthHead step="Fila de jogo" title="Buscas ativas" />
           <LoadingState label="Sincronizando suas buscas…" />
         </Page>
       );
     }
     return (
-      <Page title="Buscas ativas">
+      <Page brandHeader>
+        <AuthHead
+          step="Fila de jogo"
+          title="Buscas ativas"
+          subtitle="Nenhuma busca aguardando. Monte uma nova seleção para procurar partida."
+        />
         <EmptyState
           title="Nenhuma busca ativa"
           text="Nenhuma busca aguardando. Monte uma nova seleção para procurar partida."
@@ -1375,7 +2080,12 @@ export function QueueSearch() {
   const cancelTarget = queue.length;
 
   return (
-    <Page title="Buscas ativas">
+    <Page brandHeader>
+      <AuthHead
+        step={`${queue.length} ${queue.length === 1 ? 'busca ativa' : 'buscas ativas'} · fila de jogo`}
+        title="Buscas ativas"
+        subtitle="Os tempos são reais do servidor. Você pode fechar o app ou voltar sem perder a fila."
+      />
       {matchedEntry ? (
         <Appear>
           <Card tone="blue">

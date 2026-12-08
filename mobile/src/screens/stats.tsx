@@ -4,6 +4,7 @@ import { View } from 'react-native';
 import { api } from '../api/client';
 import type { CourtHistory, Passport } from '../api/types';
 import { useApp } from '../state/app';
+import { eloFromProgress } from '../state/elo';
 import { useTheme, useNav } from '../state/context';
 import {
   Badge,
@@ -27,7 +28,7 @@ import {
   TextBtn,
   Txt,
 } from '../ui/kit';
-import { divisionLabel, formatDateShort, formatTime } from '../ui/datetime';
+import { formatDateShort, formatTime } from '../ui/datetime';
 import { Text } from '../ui/text';
 import type { ScreenDef } from './types';
 
@@ -177,7 +178,12 @@ function StatsEvolution() {
       <Card>
         <Kv
           label="Divisão atual"
-          value={`${divisionLabel(rating.division)} · ${Math.round((rating.progress ?? 0) * 100)}%`}
+          value={(() => {
+            const elo = eloFromProgress(rating.division, rating.progress, rating.provisional);
+            return elo.pointsInSubdivision != null
+              ? `${elo.label} · ${elo.pointsInSubdivision}/100`
+              : elo.label;
+          })()}
         />
         <Kv label="Partidas" value={String(rating.matches_played)} />
         <Kv label="Posição" value={rating.position ? `#${rating.position}` : '—'} />
@@ -208,7 +214,7 @@ function StatsVenues() {
           text="A evolução, o passaporte e o histórico por quadra fazem parte do passe."
           actions={
             <>
-              <Btn tone="primary" go="pass">
+              <Btn tone="primary" go="season-pass">
                 Conhecer o passe
               </Btn>
               <Btn tone="ghost" go="profile-me">
@@ -290,7 +296,7 @@ function StatsPassport() {
           text="O passaporte de quadras e as estatísticas avançadas fazem parte do passe."
           actions={
             <>
-              <Btn tone="primary" go="pass">
+              <Btn tone="primary" go="season-pass">
                 Conhecer o passe
               </Btn>
               <Btn tone="ghost" go="profile-me">
@@ -434,7 +440,7 @@ function Network() {
           text="Mapa, densidade e ocupação são do passe. A lista de quadras e os horários com mais vaga continuam livres."
           actions={
             <>
-              <Btn tone="primary" go="pass">
+              <Btn tone="primary" go="season-pass">
                 Conhecer o passe
               </Btn>
               <Btn tone="ghost" go="stats">
@@ -600,7 +606,7 @@ function StatsLocked() {
         text="Mapa, densidade e ocupação são do passe. A lista de quadras e os horários com mais vaga continuam livres."
         actions={
           <>
-            <Btn tone="primary" go="pass">
+            <Btn tone="primary" go="season-pass">
               Conhecer o passe
             </Btn>
             <Btn tone="ghost" go="stats">

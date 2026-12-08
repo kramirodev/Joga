@@ -241,6 +241,86 @@ export function selectionError(selection: QueueSelection): string | null {
   return null;
 }
 
+/** Códigos de pré-requisito da fila, exibidos como checklist antes do CTA. */
+export type QueuePrerequisiteCode =
+  | 'format_required'
+  | 'mode_required'
+  | 'profile_sport_required'
+  | 'level_required'
+  | 'court_required'
+  | 'region_required'
+  | 'availability_required';
+
+export type QueuePrerequisite = {
+  code: QueuePrerequisiteCode;
+  message: string;
+  /** Rota que resolve o item, quando existe uma. */
+  action?: 'sports' | 'region' | 'availability';
+};
+
+/**
+ * Tudo o que precisa estar verdadeiro antes de gravar a fila no servidor.
+ * É validação local apenas do que o app já sabe; elegibilidade de ranqueada
+ * (trust/perfil) continua vindo do backend via `ranked_restricted`.
+ */
+export function queuePrerequisites(params: {
+  selection: QueueSelection;
+  profileFormats: readonly string[];
+  levelFor: (formatId: string, mode: QueueMode) => string | null | undefined;
+  courtFor: (formatId: string) => QueueCourtPreference | undefined;
+  regionRadiusKm: number | null | undefined;
+  availabilityCount: number;
+}): QueuePrerequisite[] {
+  const { selection, profileFormats, levelFor, courtFor } = params;
+  const found = new Map<QueuePrerequisiteCode, QueuePrerequisite>();
+  const add = (
+    code: QueuePrerequisiteCode,
+    message: string,
+    action?: QueuePrerequisite['action'],
+  ) => {
+    if (!found.has(code)) {
+      found.set(code, { code, message, ...(action ? { action } : {}) });
+    }
+  };
+  if (selection.formats.length === 0) {
+    add('format_required', 'Escolha pelo menos um esporte para buscar partida.');
+  }
+  for (const formatId of selection.formats) {
+    const modes = selection.byFormat[formatId]?.modes ?? [];
+    if (modes.length === 0) {
+      add('mode_required', 'Escolha casual ou ranqueada em cada esporte selecionado.');
+    }
+    if (!profileFormats.includes(formatId)) {
+      add(
+        'profile_sport_required',
+        'Complete nível e preferência de quadra deste esporte no perfil.',
+        'sports',
+      );
+    }
+    if (modes.includes('casual') && !isQueueLevel(levelFor(formatId, 'casual'))) {
+      add('level_required', 'Defina o nível casual deste esporte no perfil.', 'sports');
+    }
+    const court = courtFor(formatId);
+    // Beta: a fila só busca quadra pública. Particular e tanto faz ficam
+    // bloqueados com aviso na UI, mas a prontidão também os barra aqui.
+    if (court !== 'PUBLIC_ONLY') {
+      add('court_required', 'Na beta, a fila busca apenas quadra pública.');
+    }
+  }
+  const radius = params.regionRadiusKm;
+  if (radius == null || !Number.isFinite(radius) || radius <= 0 || radius > 100) {
+    add('region_required', 'Defina sua região e um raio válido (1 a 100 km).', 'region');
+  }
+  if (params.availabilityCount === 0) {
+    add(
+      'availability_required',
+      'Adicione ao menos uma janela de disponibilidade no perfil.',
+      'availability',
+    );
+  }
+  return [...found.values()];
+}
+
 export function isFormatSelected(selection: QueueSelection, formatId: string): boolean {
   return selection.formats.includes(formatId);
 }
@@ -492,14 +572,14 @@ export function levelKey(formatId: string, mode: QueueMode): string {
 
 /**
  * Default do nível casual: escolha local → nível da entrada confirmada no
- * servidor → nível do perfil esportivo → intermediário (mesmo default da tela
- * de esportes). Nunca é usado para ranqueada.
+ * servidor → nível do perfil esportivo. Sem nenhum dos três, devolve `null`:
+ * a fila não inventa "intermediário" quando o perfil não tem nível.
  */
 export function resolveCasualLevel(
   chosen: string | null | undefined,
   serverLevel: string | null | undefined,
   profileLevel: string | null | undefined,
-): QueueLevel {
+): QueueLevel | null {
   if (isQueueLevel(chosen)) {
     return chosen;
   }
@@ -509,7 +589,7 @@ export function resolveCasualLevel(
   if (isQueueLevel(profileLevel)) {
     return profileLevel;
   }
-  return 'intermediate';
+  return null;
 }
 
 /**
@@ -532,9 +612,14 @@ export function buildSelectionItems(
       return base;
     }
     const level = levelFor(formatId, mode);
+    if (!isQueueLevel(level)) {
+      // Sem nível não montamos um payload com valor inventado; a validação
+      // de prontidão aponta o que falta antes de chamar o servidor.
+      return base;
+    }
     return {
       ...base,
-      level: isQueueLevel(level) ? level : 'intermediate',
+      level,
     };
   });
 }
@@ -782,9 +867,14 @@ export function queueFailureMessage(code: string | null | undefined): string {
     case 'region_required':
       return 'Defina sua região antes de buscar partida. A seleção atual foi mantida.';
     case 'sport_profile_required':
+    case 'profile_sport_required':
       return 'Escolha nível e preferência para todos os esportes selecionados. A busca anterior foi mantida.';
+    case 'availability_required':
+      return 'Adicione ao menos uma janela de disponibilidade no perfil antes de buscar.';
     case 'ranked_restricted':
-      return 'Ranqueada indisponível no momento. Nada foi alterado: desmarque ranqueada para buscar.';
+    case 'trust_required':
+    case 'ranked_not_eligible':
+      return 'Ranqueada indisponível para o seu perfil no momento. Nada foi alterado: desmarque ranqueada para buscar casual.';
     case 'invalid_format':
       return 'Um dos esportes não está disponível. Revise a seleção e tente novamente.';
     case 'invalid_mode':
@@ -796,7 +886,8 @@ export function queueFailureMessage(code: string | null | undefined): string {
     case 'ambiguous_queue_selection':
       return 'A busca foi enviada em um formato ambíguo. Nada foi alterado; tente novamente.';
     case 'invalid_level_override':
-      return 'O nível escolhido não pôde ser aplicado. Revise o nível do casual e tente novamente.';
+    case 'level_required':
+      return 'O nível escolhido não pôde ser aplicado. Revise o nível do casual no perfil e tente novamente.';
     case 'level_not_applicable_for_ranked':
       return 'Não foi possível montar a busca ranqueada com nível. Nada foi alterado; tente novamente.';
     case 'invalid_court_preference':

@@ -3,12 +3,10 @@ import { Animated, Image, StyleSheet, View } from 'react-native';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
 import { easing, loops, useReducedMotion } from './motion';
-
-const BRAND_BG = '#0F1214';
-const BRAND_DEEP = '#191A1E';
+import { loaderTones } from './theme';
 
 /**
- * Loader de abertura. Fica sobre o mesmo `#0F1214` do splash nativo e usa o
+ * Loader de abertura. Fica sobre o mesmo tom do splash nativo e usa o
  * wordmark no mesmo tamanho aproximado, evitando salto entre splash e app.
  *
  * O gradiente é um cross-fade lento entre duas camadas de `LinearGradient`.
@@ -53,9 +51,9 @@ export function BrandLoader() {
       <Svg style={StyleSheet.absoluteFill} width="100%" height="100%" preserveAspectRatio="none">
         <Defs>
           <LinearGradient id="brand-base" x1="0" y1="0" x2="1" y2="1">
-            <Stop offset="0" stopColor={BRAND_BG} />
-            <Stop offset="0.58" stopColor="#141519" />
-            <Stop offset="1" stopColor={BRAND_DEEP} />
+            <Stop offset="0" stopColor={loaderTones.bg} />
+            <Stop offset="0.58" stopColor={loaderTones.stopA} />
+            <Stop offset="1" stopColor={loaderTones.deep} />
           </LinearGradient>
         </Defs>
         <Rect width="100%" height="100%" fill="url(#brand-base)" />
@@ -64,9 +62,9 @@ export function BrandLoader() {
         <Svg width="100%" height="100%" preserveAspectRatio="none">
           <Defs>
             <LinearGradient id="brand-glow" x1="1" y1="0" x2="0" y2="1">
-              <Stop offset="0" stopColor={BRAND_DEEP} />
-              <Stop offset="0.48" stopColor="#131418" />
-              <Stop offset="1" stopColor={BRAND_BG} />
+              <Stop offset="0" stopColor={loaderTones.deep} />
+              <Stop offset="0.48" stopColor={loaderTones.stopB} />
+              <Stop offset="1" stopColor={loaderTones.bg} />
             </LinearGradient>
           </Defs>
           <Rect width="100%" height="100%" fill="url(#brand-glow)" />
@@ -86,7 +84,7 @@ export function BrandLoader() {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: BRAND_BG,
+    backgroundColor: loaderTones.bg,
     alignItems: 'center',
     justifyContent: 'center',
   },

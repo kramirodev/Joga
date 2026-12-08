@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Image, Linking, View } from 'react-native';
+import { Image, Linking, Pressable, View } from 'react-native';
 import * as Location from 'expo-location';
 
 import { api, apiAssetUrl, ApiError } from '../api/client';
@@ -15,11 +15,14 @@ import type {
 } from '../api/types';
 import { useApp } from '../state/app';
 import { lobbyIdFromQueue } from '../state/queueState';
+import { eloFromProgress } from '../state/elo';
+import { honorRecordFor, honorWindowStatus } from '../state/honor';
 import { useNav, useTheme, type Params } from '../state/context';
 import { useActiveInterval } from '../state/useActiveInterval';
 import { IdentityBadge } from '../ui/IdentityBadge';
 import { identityFromSeed } from '../ui/identity';
 import { PaymentPix, paymentState } from '../ui/PaymentPix';
+import { useBetaMoneyGate } from '../ui/betaMoney';
 import {
   Badge,
   Btn,
@@ -30,6 +33,7 @@ import {
   Chip,
   ChipRow,
   EmptyState,
+  IconBtn,
   Input,
   Kv,
   ListRow,
@@ -39,9 +43,6 @@ import {
   Photo,
   PlayerRow,
   Row,
-  Seg,
-  SegBtn,
-  SegContent,
   StateScreen,
   Textarea,
   TextBtn,
@@ -51,7 +52,6 @@ import {
 import {
   cents,
   dateOnly,
-  divisionLabel,
   shortDateTime,
   timeOnly,
   zonedShortDateTime,
@@ -76,7 +76,10 @@ import {
   venueFilterParams,
   type VenueFilters,
 } from '../ui/venueFilters';
+import { HonorScreen } from './honor';
 import { Text } from '../ui/text';
+import { Muted, Kicker, ScreenHero } from '../ui/editorial';
+import { displayFamily } from '../ui/theme';
 import type { ScreenDef } from './types';
 
 type ToastNav = {
@@ -391,7 +394,7 @@ function Venues() {
   };
 
   return (
-    <Page title="Quadras">
+    <Page brandHeader title="Quadras">
       <Row>
         <Input
           value={query}
@@ -627,6 +630,7 @@ function SpaceBookingCard({
   isPublic: boolean;
 }) {
   const nav = useNav();
+  const gate = useBetaMoneyGate();
   const { palette } = useTheme();
   const formats = space.sports.flatMap((sport) => sport.formats);
   const [formatId, setFormatId] = useState(formats[0]?.id ?? '');
@@ -730,7 +734,10 @@ function SpaceBookingCard({
                   block={false}
                   tone="primary"
                   disabled={!format}
-                  onPress={() =>
+                  onPress={() => {
+                    if (!isPublic && gate('private-booking')) {
+                      return;
+                    }
                     nav.go('booking-request', {
                       venueId,
                       venueName,
@@ -746,8 +753,9 @@ function SpaceBookingCard({
                       ticketsPerSeat: tickets,
                       covered: space.is_covered,
                       timezone,
-                    })
-                  }
+                      privateBooking: !isPublic,
+                    });
+                  }}
                 >
                   Reservar
                 </Btn>
@@ -846,7 +854,7 @@ function VenueDetail() {
 
   if (!venueId || !session) {
     return (
-      <Page title={venueName}>
+      <Page brandHeader title={venueName}>
         <StateScreen
           icon="pin"
           title="Quadra não informada"
@@ -863,7 +871,7 @@ function VenueDetail() {
 
   if (loading) {
     return (
-      <Page title={venueName}>
+      <Page brandHeader title={venueName}>
         <LoadingState label="Buscando horários da quadra." variant="season" />
       </Page>
     );
@@ -871,7 +879,7 @@ function VenueDetail() {
 
   if (failed || !detail) {
     return (
-      <Page title={venueName}>
+      <Page brandHeader title={venueName}>
         <StateScreen
           icon="wifi-off"
           title="Não foi possível carregar a quadra"
@@ -888,7 +896,7 @@ function VenueDetail() {
 
   const photo = detail.photos[0]?.content_url;
   return (
-    <Page title={venueName}>
+    <Page brandHeader title={venueName}>
       {photo && session ? (
         <Image
           source={{
@@ -952,6 +960,7 @@ function VenueDetail() {
 
 function BookingRequest() {
   const nav = useNav();
+  const gate = useBetaMoneyGate();
   const { session, matches, queue, matchedEntry, loadBookings, email, emailReady, wallet } =
     useApp();
   const [accepted, setAccepted] = useState(false);
@@ -968,6 +977,7 @@ function BookingRequest() {
   const ticketsPerSeat =
     typeof nav.params.ticketsPerSeat === 'number' ? nav.params.ticketsPerSeat : null;
   const covered = nav.params.covered === true;
+  const privateBooking = nav.params.privateBooking === true;
   const timezone = typeof nav.params.timezone === 'string' ? nav.params.timezone : null;
   const lobbyId =
     (typeof nav.params.lobbyId === 'string' && nav.params.lobbyId) ||
@@ -977,7 +987,7 @@ function BookingRequest() {
 
   if (!venueId || !spaceId || !startsAt || !endsAt) {
     return (
-      <Page title="Solicitar reserva">
+      <Page brandHeader title="Solicitar reserva">
         <EmptyState
           title="Escolha um horário"
           text="Selecione uma quadra, um formato e um horário livre para solicitar a reserva."
@@ -993,7 +1003,7 @@ function BookingRequest() {
 
   if (!lobbyId) {
     return (
-      <Page title="Solicitar reserva">
+      <Page brandHeader title="Solicitar reserva">
         <StateScreen
           icon="users"
           title="Escolha um lobby primeiro"
@@ -1015,7 +1025,7 @@ function BookingRequest() {
 
   if (!emailReady) {
     return (
-      <Page title="Solicitar reserva">
+      <Page brandHeader title="Solicitar reserva">
         <LoadingState label="Verificando seus dados de pagamento." variant="cards" />
       </Page>
     );
@@ -1023,7 +1033,7 @@ function BookingRequest() {
 
   if (!email) {
     return (
-      <Page title="Solicitar reserva">
+      <Page brandHeader title="Solicitar reserva">
         <StateScreen
           icon="wallet"
           title="E-mail necessário"
@@ -1057,6 +1067,9 @@ function BookingRequest() {
     if (!session || busy || !accepted) {
       return;
     }
+    if (privateBooking && gate('private-booking')) {
+      return;
+    }
     setBusy(true);
     try {
       const booking = await api.bookings.create(session.accessToken, {
@@ -1083,7 +1096,7 @@ function BookingRequest() {
   };
 
   return (
-    <Page title="Solicitar reserva">
+    <Page brandHeader title="Solicitar reserva">
       <Card>
         <Kv label="Quadra" value={venueName} />
         <Kv label="Espaço" value={spaceName} />
@@ -1168,6 +1181,7 @@ function bookingStatusLabel(status: string): string {
 
 function BookingActions({ booking }: { booking: Booking }) {
   const nav = useNav();
+  const gate = useBetaMoneyGate();
   const { session, loadBookings, wallet } = useApp();
   const [busy, setBusy] = useState(false);
   const ownParticipant =
@@ -1303,7 +1317,14 @@ function BookingActions({ booking }: { booking: Booking }) {
         </Row>
       ) : null}
       {ownPayment && ['PENDING', 'FAILED'].includes(ownPayment.status) ? (
-        <Btn tone="primary" onPress={() => nav.go('booking-payment', { bookingId: booking.id })}>
+        <Btn
+          tone="primary"
+          onPress={() => {
+            if (!gate('booking-payment')) {
+              nav.go('booking-payment', { bookingId: booking.id });
+            }
+          }}
+        >
           Pagar minha vaga
         </Btn>
       ) : null}
@@ -1361,14 +1382,14 @@ function BookingT1T2() {
   }, [booking?.status, bookingId, nav]);
   if (loading) {
     return (
-      <Page title="Acompanhar reserva">
+      <Page brandHeader title="Acompanhar reserva">
         <LoadingState label="Buscando sua reserva." variant="timers" />
       </Page>
     );
   }
   if (!booking) {
     return (
-      <Page title="Acompanhar reserva">
+      <Page brandHeader title="Acompanhar reserva">
         <EmptyState
           title="Nenhuma reserva em andamento"
           text="Solicite uma quadra para acompanhar os prazos por aqui."
@@ -1390,7 +1411,7 @@ function BookingT1T2() {
     booking.participants.find((participant) => participant.user_id === session?.userId) ?? null;
   const ownPrice = participantPrice(ownParticipant);
   return (
-    <Page title="Acompanhar reserva">
+    <Page brandHeader title="Acompanhar reserva">
       <Row between>
         <View style={{ flex: 1 }}>
           <Txt variant="h2">{booking.organization_venue_name}</Txt>
@@ -1489,7 +1510,7 @@ function BookingConfirmed() {
     booking?.participants.find((participant) => participant.user_id === session?.userId) ?? null;
   const ownPrice = participantPrice(ownParticipant);
   return (
-    <Page title="Reserva confirmada">
+    <Page brandHeader title="Reserva confirmada">
       <StateScreen
         icon="check"
         title="Quadra confirmada"
@@ -1568,7 +1589,7 @@ function BookingConfirmed() {
 
 function BookingDeclined() {
   return (
-    <Page title="Reserva">
+    <Page brandHeader title="Reserva">
       <StateScreen
         icon="alert"
         title="A quadra não aceitou"
@@ -1594,7 +1615,7 @@ function BookingExpired() {
   const bookingId = typeof nav.params.bookingId === 'string' ? nav.params.bookingId : null;
   const booking = bookings.find((item) => item.id === bookingId) ?? bookings[0];
   return (
-    <Page title="Reserva">
+    <Page brandHeader title="Reserva">
       <StateScreen
         icon="clock"
         title="Reserva expirada"
@@ -1626,7 +1647,7 @@ function BookingExpired() {
 function CancelCutoff() {
   const { palette } = useTheme();
   return (
-    <Page title="Cancelar participação">
+    <Page brandHeader title="Cancelar participação">
       <TimerCard
         label="Prazo de cancelamento"
         value="7h 12min"
@@ -1693,7 +1714,7 @@ function CancelCutoff() {
 
 function CancelClosed() {
   return (
-    <Page title="Cancelamento">
+    <Page brandHeader title="Cancelamento">
       <StateScreen
         icon="lock"
         title="Cancelamento fechado"
@@ -1718,7 +1739,7 @@ function CheckinPre() {
   const { matches } = useApp();
   const match = matches.find((item) => item.id === nav.params.matchId) ?? matches[0];
   return (
-    <Page title="Pré-check-in">
+    <Page brandHeader title="Pré-check-in">
       <TimerCard
         label="Intenção de presença"
         value={match ? timeOnly(match.check_in_deadline) : '--:--'}
@@ -1774,7 +1795,7 @@ function CheckinPresence() {
     }
   };
   return (
-    <Page title="Confirmar presença">
+    <Page brandHeader title="Confirmar presença">
       <TimerCard
         label="Presença no local"
         value={match ? timeOnly(match.check_in_deadline) : '--:--'}
@@ -1807,7 +1828,7 @@ function CheckinPresence() {
 
 function CheckinFallback() {
   return (
-    <Page title="Presença">
+    <Page brandHeader title="Presença">
       <StateScreen
         icon="pin"
         title="GPS indisponível ou fora do raio"
@@ -1829,7 +1850,7 @@ function CheckinFallback() {
 
 function CheckinDenied() {
   return (
-    <Page title="Localização">
+    <Page brandHeader title="Localização">
       <StateScreen
         icon="pin"
         title="Sem permissão de localização"
@@ -1851,7 +1872,7 @@ function CheckinDenied() {
 
 function MatchAdapt() {
   return (
-    <Page title="Formato adaptado">
+    <Page brandHeader title="Formato adaptado">
       <Card tone="ink">
         <Badge tone="lime">9 PRESENTES</Badge>
         <Txt
@@ -1944,7 +1965,7 @@ function Substitutes() {
   const called =
     items.find((item) => item.user_id === session?.userId && item.status === 'CALLED') ?? null;
   return (
-    <Page title="Fila de substitutos">
+    <Page brandHeader title="Fila de substitutos">
       <Card>
         <Row between>
           <Txt variant="h3">Fila de substitutos</Txt>
@@ -2036,7 +2057,7 @@ function SubstituteCalled() {
 
   if (!bookingId || !substitutionId || !booking) {
     return (
-      <Page title="Vaga aberta">
+      <Page brandHeader title="Vaga aberta">
         <EmptyState
           title="Nenhum chamado ativo"
           text="Quando uma vaga abrir e você for chamado, o aceite aparece aqui com o prazo da chamada."
@@ -2056,7 +2077,7 @@ function SubstituteCalled() {
   }
 
   return (
-    <Page title="Vaga aberta">
+    <Page brandHeader title="Vaga aberta">
       <StateScreen
         icon="bolt"
         title={'Vaga\naberta'}
@@ -2090,7 +2111,7 @@ function SubstituteCalled() {
 
 function NoShow() {
   return (
-    <Page title="Ausência registrada">
+    <Page brandHeader title="Ausência registrada">
       <StateScreen
         icon="alert"
         title="Falta sem aviso registrada"
@@ -2211,7 +2232,7 @@ function ReportResult() {
     nav.reset('matches');
   };
   return (
-    <Page title="Como foi a partida?">
+    <Page brandHeader title="Como foi a partida?">
       <Txt variant="lead">
         {match
           ? `${shortDateTime(match.scheduled_start_at)} · ${match.state.replaceAll('_', ' ')}`
@@ -2259,7 +2280,7 @@ function ResultSecondRound() {
     nav.replace('result-review');
   };
   return (
-    <Page title="Segunda rodada">
+    <Page brandHeader title="Segunda rodada">
       <TimerCard
         label="Segunda rodada"
         value="04:12"
@@ -2308,7 +2329,7 @@ function Dispute() {
     nav.replace('result-review');
   };
   return (
-    <Page title="Abrir disputa">
+    <Page brandHeader title="Abrir disputa">
       <Card tone="orange">
         <Txt variant="h3">Resultado divergente</Txt>
         <Txt variant="tiny" style={{ marginTop: 5 }}>
@@ -2365,14 +2386,14 @@ function ResultReview() {
   }, [matchId, session]);
   if (loading) {
     return (
-      <Page title="Resultado">
+      <Page brandHeader title="Resultado">
         <LoadingState label="Consultando o resultado." variant="cards" />
       </Page>
     );
   }
   if (!result) {
     return (
-      <Page title="Resultado">
+      <Page brandHeader title="Resultado">
         <StateScreen
           icon="clock"
           title="Resultado indisponível"
@@ -2393,7 +2414,7 @@ function ResultReview() {
   }
   const votes = result.aggregate?.valid_votes ?? result.valid_votes;
   return (
-    <Page title="Resultado">
+    <Page brandHeader title="Resultado">
       <StateScreen
         icon={result.final_result ? 'check' : 'clock'}
         title={result.final_result ? 'Resultado final' : 'Resultado em análise'}
@@ -2449,14 +2470,11 @@ function matchBadge(state: string) {
   return <Badge tone="lime">CONFIRMADA</Badge>;
 }
 
-function averageMatchTitle(match: MatchSummary) {
-  return `${shortDateTime(match.scheduled_start_at)}`;
-}
-
 function Matches() {
   const nav = useNav();
+  const { palette } = useTheme();
   const { matches, loadMatches } = useApp();
-  const [tab, setTab] = useState('Em andamento');
+  const [tab, setTab] = useState('Próximas');
   const [now] = useState(() => Date.now());
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
@@ -2500,114 +2518,330 @@ function Matches() {
       ),
     );
   }, [matches, tab, now]);
+  const sorted = useMemo(
+    () =>
+      [...filtered].sort(
+        (left, right) =>
+          new Date(left.scheduled_start_at).getTime() -
+          new Date(right.scheduled_start_at).getTime(),
+      ),
+    [filtered],
+  );
+
+  const dayLabel = (iso: string) => {
+    const value = new Date(iso);
+    const today = new Date();
+    const startOfDay = (date: Date) =>
+      new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+    const diff = Math.round((startOfDay(value) - startOfDay(today)) / 86_400_000);
+    if (diff === 0) return 'Hoje';
+    if (diff === 1) return 'Amanhã';
+    if (diff === -1) return 'Ontem';
+    return value.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '');
+  };
+
+  const stateLine = (value: string) => {
+    if (value === 'PENDING_CONFIRMATION') return 'Aguardando confirmação';
+    if (value === 'READY') return 'Confirmada';
+    if (value === 'IN_PROGRESS') return 'Em andamento';
+    if (value === 'RESULT_PENDING') return 'Resultado pendente';
+    if (value === 'DISPUTED') return 'Resultado contestado';
+    if (value === 'FINALIZED') return 'Encerrada';
+    if (value === 'CANCELLED') return 'Cancelada';
+    if (value === 'EXPIRED') return 'Expirada';
+    return 'Anulada';
+  };
+  const nextId = sorted.find(
+    (match) => !['FINALIZED', 'CANCELLED', 'EXPIRED', 'VOIDED'].includes(match.state),
+  )?.id;
   return (
-    <Page title="Partidas">
-      <Seg>
-        {['Em andamento', 'Próximas', 'Histórico'].map((item) => (
-          <SegBtn key={item} on={tab === item} onPress={() => setTab(item)}>
-            {item}
-          </SegBtn>
-        ))}
-      </Seg>
-      <SegContent value={tab}>
-        {loading ? (
-          <LoadingState label="Buscando suas partidas." variant="cards" />
-        ) : failed ? (
-          <StateScreen
-            icon="wifi-off"
-            title="Não foi possível carregar suas partidas"
-            text="Verifique a conexão e tente novamente. A partida em andamento continua reservada."
-            actions={
-              <Btn tone="primary" onPress={retry}>
-                Tentar novamente
-              </Btn>
-            }
-          />
-        ) : filtered.length > 0 ? (
-          filtered.map((match) => (
-            <View key={match.id} style={{ gap: 8 }}>
-              <Card
-                onPress={() =>
-                  nav.go(match.state === 'FINALIZED' ? 'match-detail' : 'lobby-detail', {
-                    matchId: match.id,
-                  })
-                }
+    <Page brandHeader rightNode={<Muted>Atualizado · 15s</Muted>}>
+      <ScreenHero
+        art="matches"
+        artWidth={195}
+        artHeight={188}
+        artRight={-50}
+        artFadeHeight={70}
+        artFadeLeftWidth={90}
+        titleWidth="56%"
+        title="PARTIDAS"
+        titleLines={1}
+        titleSize={60}
+        titleColor="ink"
+        kickerTone="muted"
+        kicker={`Agenda · ${sorted[0] ? `${dayLabel(sorted[0].scheduled_start_at)} ${timeOnly(sorted[0].scheduled_start_at)}` : 'sem partidas'}`}
+        subtitle="Seu próximo jogo abre check-in em instantes. Confirme presença no horário."
+      />
+
+      <View
+        style={{
+          flexDirection: 'row',
+          gap: 24,
+          borderBottomWidth: 1,
+          borderBottomColor: palette.line,
+        }}
+      >
+        {['Próximas', 'Em andamento', 'Histórico'].map((item) => {
+          const active = tab === item;
+          return (
+            <Pressable
+              key={item}
+              onPress={() => setTab(item)}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
+              style={({ pressed }) => ({
+                paddingBottom: 10,
+                borderBottomWidth: 2,
+                borderBottomColor: active ? palette.ink : 'transparent',
+                opacity: pressed ? 0.7 : 1,
+              })}
+            >
+              <Text
+                style={{
+                  fontSize: 14,
+                  lineHeight: 19,
+                  fontWeight: active ? '800' : '500',
+                  color: active ? palette.ink : palette.muted,
+                }}
               >
-                <Row between>
-                  {matchBadge(match.state)}
-                  <Txt variant="tiny">{averageMatchTitle(match)}</Txt>
-                </Row>
-                <Txt variant="h2" style={{ marginTop: 7, marginBottom: 2 }}>
-                  Partida
-                </Txt>
-                <Txt variant="tiny">
-                  {match.state === 'RESULT_PENDING' || match.state === 'DISPUTED'
-                    ? 'Resultado divergente · divisão congelada'
-                    : `${match.my_status === 'confirmed' ? 'Participação confirmada' : 'Aguardando confirmação'} · ${match.participants?.length ?? 10} jogadores`}
-                </Txt>
-              </Card>
-              {match.state === 'PENDING_CONFIRMATION' ? (
-                <Btn tone="primary" small onPress={() => nav.go('lobby-t1', { matchId: match.id })}>
-                  Confirmar participação
-                </Btn>
-              ) : match.state === 'RESULT_PENDING' || match.state === 'DISPUTED' ? (
-                <BtnRow>
-                  <Btn
-                    tone="primary"
-                    small
-                    onPress={() => nav.go('report-result', { matchId: match.id })}
-                  >
-                    Relatar resultado
-                  </Btn>
-                  <Btn
-                    tone="ghost"
-                    small
-                    onPress={() => nav.go('result-review', { matchId: match.id })}
-                  >
-                    Ver análise
-                  </Btn>
-                </BtnRow>
-              ) : match.state !== 'FINALIZED' ? (
-                <BtnRow>
-                  <Btn
-                    tone="primary"
-                    small
-                    onPress={() => nav.go('checkin-pre', { matchId: match.id })}
-                  >
-                    Fazer check-in
-                  </Btn>
-                  <Btn
-                    tone="ghost"
-                    small
-                    onPress={() => nav.go('lobby-detail', { matchId: match.id })}
-                  >
-                    Ver lobby
-                  </Btn>
-                </BtnRow>
-              ) : null}
-            </View>
-          ))
-        ) : (
-          <EmptyState
-            title={
-              tab === 'Histórico'
-                ? 'Nenhuma partida no histórico'
-                : tab === 'Próximas'
-                  ? 'Nenhuma partida futura'
-                  : 'Nenhuma partida em andamento'
-            }
-            text="Quando você confirmar uma partida, ela aparece aqui."
-            actions={
-              <Btn tone="primary" icon="search" onPress={() => nav.go('queue', { mode: 'casual' })}>
-                Buscar partida
-              </Btn>
-            }
+                {item}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      {loading ? (
+        <LoadingState label="Buscando suas partidas." variant="cards" />
+      ) : failed ? (
+        <StateScreen
+          icon="wifi-off"
+          title="Não foi possível carregar suas partidas"
+          text="Verifique a conexão e tente novamente. A partida em andamento continua reservada."
+          actions={
+            <Btn tone="primary" onPress={retry}>
+              Tentar novamente
+            </Btn>
+          }
+        />
+      ) : sorted.length > 0 ? (
+        <View style={{ gap: 26, paddingLeft: 24 }}>
+          <View
+            pointerEvents="none"
+            style={{
+              position: 'absolute',
+              left: 6,
+              top: 6,
+              bottom: 6,
+              width: 1,
+              backgroundColor: palette.line,
+            }}
           />
-        )}
-      </SegContent>
-      <Btn tone="ghost" go="match-history">
-        Ver histórico completo
-      </Btn>
+          {sorted.map((match) => {
+            const next = match.id === nextId;
+            const participants = match.participants?.length ?? 0;
+            const done = ['FINALIZED', 'CANCELLED', 'EXPIRED', 'VOIDED'].includes(match.state);
+            return (
+              <View key={match.id} style={{ gap: 4 }}>
+                <View
+                  pointerEvents="none"
+                  style={{
+                    position: 'absolute',
+                    left: next ? -24 : -21,
+                    top: 6,
+                    width: next ? 14 : 10,
+                    height: next ? 14 : 10,
+                    borderRadius: 7,
+                    borderWidth: next ? 4 : 0,
+                    borderColor: palette.surface,
+                    backgroundColor: next ? palette.lime : done ? palette.lineStrong : palette.ink,
+                  }}
+                />
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'baseline',
+                    justifyContent: 'space-between',
+                    gap: 12,
+                  }}
+                >
+                  <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 10 }}>
+                    <Text
+                      style={{
+                        fontFamily: displayFamily,
+                        fontSize: 30,
+                        lineHeight: 32,
+                        letterSpacing: -0.5,
+                        color: next ? palette.ink : palette.muted,
+                        fontVariant: ['tabular-nums'],
+                      }}
+                    >
+                      {timeOnly(match.scheduled_start_at)}
+                    </Text>
+                    <Text
+                      style={{
+                        fontSize: 11,
+                        lineHeight: 15,
+                        fontWeight: '800',
+                        letterSpacing: 1.2,
+                        textTransform: 'uppercase',
+                        color: palette.muted,
+                      }}
+                    >
+                      {`${dayLabel(match.scheduled_start_at)} · ${stateLine(match.state)}`}
+                    </Text>
+                  </View>
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      lineHeight: 16,
+                      fontWeight: '700',
+                      color: next ? palette.ink : palette.muted,
+                      fontVariant: ['tabular-nums'],
+                    }}
+                  >
+                    {`${participants} jogadores`}
+                  </Text>
+                </View>
+                <View
+                  style={{
+                    marginTop: 2,
+                    paddingBottom: 18,
+                    borderBottomWidth: 1,
+                    borderBottomColor: palette.line,
+                    gap: 10,
+                  }}
+                >
+                  <View style={{ gap: 2 }}>
+                    <Text
+                      numberOfLines={1}
+                      style={{
+                        fontSize: 15,
+                        lineHeight: 21,
+                        fontWeight: '800',
+                        color: palette.ink,
+                      }}
+                    >
+                      {`Partida · ${match.my_status === 'confirmed' ? 'presença confirmada' : 'presença pendente'}`}
+                    </Text>
+                    <Text style={{ fontSize: 13, lineHeight: 18, color: palette.muted }}>
+                      {`${dateOnly(match.scheduled_start_at)} · ${stateLine(match.state)}`}
+                    </Text>
+                  </View>
+                  {!done ? (
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 10,
+                      }}
+                    >
+                      {match.state === 'PENDING_CONFIRMATION' ? (
+                        <Btn
+                          small
+                          block={false}
+                          tone="primary"
+                          onPress={() => nav.go('lobby-t1', { matchId: match.id })}
+                        >
+                          Confirmar presença
+                        </Btn>
+                      ) : match.state === 'RESULT_PENDING' || match.state === 'DISPUTED' ? (
+                        <Btn
+                          small
+                          block={false}
+                          tone="primary"
+                          onPress={() => nav.go('report-result', { matchId: match.id })}
+                        >
+                          Relatar resultado
+                        </Btn>
+                      ) : (
+                        <Btn
+                          small
+                          block={false}
+                          tone="primary"
+                          onPress={() => nav.go('checkin-pre', { matchId: match.id })}
+                        >
+                          Fazer check-in
+                        </Btn>
+                      )}
+                      <Pressable
+                        onPress={() =>
+                          nav.go(match.state === 'FINALIZED' ? 'match-detail' : 'lobby-detail', {
+                            matchId: match.id,
+                          })
+                        }
+                        accessibilityRole="button"
+                        style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 12.5,
+                            lineHeight: 17,
+                            fontWeight: '700',
+                            color: palette.muted,
+                          }}
+                        >
+                          Ver detalhes →
+                        </Text>
+                      </Pressable>
+                    </View>
+                  ) : (
+                    <Pressable
+                      onPress={() => nav.go('match-detail', { matchId: match.id })}
+                      accessibilityRole="button"
+                      style={({ pressed }) => ({
+                        opacity: pressed ? 0.6 : 1,
+                        alignSelf: 'flex-start',
+                      })}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 12.5,
+                          lineHeight: 17,
+                          fontWeight: '700',
+                          color: palette.ink,
+                        }}
+                      >
+                        Resumo →
+                      </Text>
+                    </Pressable>
+                  )}
+                </View>
+              </View>
+            );
+          })}
+        </View>
+      ) : (
+        <EmptyState
+          title={
+            tab === 'Histórico'
+              ? 'Nenhuma partida no histórico'
+              : tab === 'Próximas'
+                ? 'Nenhuma partida futura'
+                : 'Nenhuma partida em andamento'
+          }
+          text="Quando você confirmar uma partida, ela aparece aqui."
+          actions={
+            <Btn tone="primary" icon="search" onPress={() => nav.go('queue', { mode: 'casual' })}>
+              Buscar partida
+            </Btn>
+          }
+        />
+      )}
+      <Pressable
+        onPress={() => nav.go('match-history')}
+        accessibilityRole="button"
+        style={({ pressed }) => ({
+          opacity: pressed ? 0.6 : 1,
+          alignSelf: 'flex-start',
+          paddingVertical: 6,
+        })}
+      >
+        <Text style={{ fontSize: 13, lineHeight: 18, fontWeight: '700', color: palette.muted }}>
+          Ver histórico completo →
+        </Text>
+      </Pressable>
     </Page>
   );
 }
@@ -2624,7 +2858,7 @@ function MatchHistory() {
       state: match.state,
     }));
   return (
-    <Page title="Histórico">
+    <Page brandHeader title="Histórico">
       <ChipRow>
         <Chip on>Todas</Chip>
         <Chip>Futebol 5x5</Chip>
@@ -2681,7 +2915,7 @@ function MatchHistory() {
 function MatchDetail() {
   const nav = useNav();
   const { palette } = useTheme();
-  const { matches, session, ratings, primaryFormatId } = useApp();
+  const { matches, session, ratings, primaryFormatId, profile } = useApp();
   const matchId = typeof nav.params.matchId === 'string' ? nav.params.matchId : null;
   const [detail, setDetail] = useState<MatchSummary | null>(null);
   const match = detail ?? matches.find((item) => item.id === matchId);
@@ -2699,117 +2933,375 @@ function MatchDetail() {
     }
   }, [matchId, session]);
   const rating = primaryFormatId ? ratings[primaryFormatId] : undefined;
+  const matchElo = eloFromProgress(
+    rating?.division ?? null,
+    rating?.progress ?? null,
+    !!rating?.provisional,
+  );
   const participants = match?.participants ?? [];
-  const participantNames = participants.length
-    ? participants.slice(0, 10).map((item) => item.display_name ?? 'J')
-    : [];
+  const teamA = participants.filter((item) => item.team === 1);
+  const teamB = participants.filter((item) => item.team === 2);
+  const outcome = result?.final_result ?? null;
+  const myTeam = participants.find((item) => item.user_id === profile?.user_id)?.team ?? null;
+  const someoneWon = outcome === 'TEAM_1' || outcome === 'TEAM_2';
+  const won = someoneWon && myTeam != null && outcome === `TEAM_${myTeam}`;
+  const lost = someoneWon && myTeam != null && !won;
+  const headline = won
+    ? 'VITÓRIA'
+    : lost
+      ? 'DERROTA'
+      : outcome === 'DRAW'
+        ? 'EMPATE'
+        : outcome
+          ? 'ENCERRADA'
+          : 'EM ANDAMENTO';
+  const checkedIn = participants.filter((item) => item.status === 'checked_in').length;
+  const honorStatus = honorWindowStatus(match);
+  const honorDone = !!honorRecordFor(match?.id);
   return (
-    <Page title="Partida concluída">
-      <Card tone="ink">
-        <Row between>
-          <Badge tone="green">FINALIZADA</Badge>
-          <Badge>RANQUEADA</Badge>
-        </Row>
-        <Txt
-          variant="display"
-          color="onInk"
-          style={{ fontSize: 30, marginTop: 10, marginBottom: 4 }}
-        >
-          {result?.final_result === 'TEAM_1'
-            ? 'Time A venceu'
-            : result?.final_result === 'TEAM_2'
-              ? 'Time B venceu'
-              : result?.final_result === 'DRAW'
-                ? 'Empate'
-                : 'Resultado não registrado'}
-        </Txt>
-        <Txt variant="tiny" color="softOnInk">
-          {match ? `Partida · ${dateOnly(match.scheduled_start_at)}` : 'Partida'}
-        </Txt>
-      </Card>
-      <View style={{ flexDirection: 'row', gap: 8 }}>
-        <Card style={{ flex: 1 }} padding={12}>
-          <Txt variant="label" align="center">
-            Divisão
-          </Txt>
-          <Txt variant="h3" align="center" style={{ marginTop: 4 }}>
-            {rating?.provisional ? 'Provisório' : rating ? divisionLabel(rating.division) : '—'}
-          </Txt>
-          <Txt variant="tiny" align="center">
-            atual
-          </Txt>
-        </Card>
-        <Card style={{ flex: 1 }} padding={12}>
-          <Txt variant="label" align="center">
-            Partidas
-          </Txt>
-          <Txt variant="num" align="center" style={{ fontSize: 24 }}>
-            {rating?.matches_played ?? 0}
-          </Txt>
-          <Txt variant="tiny" align="center">
-            ranqueadas
-          </Txt>
-        </Card>
-      </View>
-      <Card>
-        <Txt variant="h3">Times</Txt>
-        <Row between style={{ marginTop: 8 }}>
-          <Txt variant="tiny">Time A · {participants.filter((item) => item.team === 1).length}</Txt>
-          <Txt variant="tiny">Time B · {participants.filter((item) => item.team === 2).length}</Txt>
-        </Row>
-        <View style={{ flexDirection: 'row', marginTop: 8 }}>
-          {participantNames.map((name, index) => (
-            <View key={index} style={{ marginLeft: index === 0 ? 0 : -6 }}>
-              <IdentityBadge size={34} identity={identityFromSeed(name)} palette={palette} />
-            </View>
-          ))}
+    <Page
+      brandHeader
+      rightNode={<IconBtn icon="share" label="Compartilhar" modal="share" />}
+      footer={
+        <View style={{ gap: 12 }}>
+          <Btn onPress={() => nav.go('match-history')}>Voltar às partidas</Btn>
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              paddingHorizontal: 8,
+            }}
+          >
+            {[
+              { label: 'Contestar resultado', go: 'dispute' },
+              { label: 'Compartilhar', go: null },
+              { label: 'Suporte', go: 'support' },
+            ].map((item) => (
+              <Pressable
+                key={item.label}
+                onPress={() => {
+                  if (item.go) {
+                    nav.go(item.go, { matchId: match?.id });
+                    return;
+                  }
+                  nav.openModal('share');
+                }}
+                accessibilityRole="button"
+                style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+              >
+                <Text
+                  style={{
+                    fontSize: 12.5,
+                    lineHeight: 17,
+                    fontWeight: '500',
+                    color: palette.muted,
+                  }}
+                >
+                  {item.label}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
         </View>
-      </Card>
-      <Card>
-        <Kv
-          label="Presença"
-          value={
-            participants.length
-              ? `${participants.filter((item) => item.status === 'checked_in').length} de ${participants.length}`
-              : '—'
-          }
-        />
-        <Kv
-          label="Duração"
-          value={
-            match
-              ? `${Math.max(
-                  0,
-                  Math.round(
-                    (new Date(match.scheduled_end_at).getTime() -
-                      new Date(match.scheduled_start_at).getTime()) /
-                      60_000,
-                  ),
-                )} min`
-              : '—'
-          }
-        />
-        <Kv
-          label="Resultado"
-          value={
-            result?.final_result === 'TEAM_1'
-              ? 'Time A venceu'
-              : result?.final_result === 'TEAM_2'
-                ? 'Time B venceu'
-                : result?.final_result === 'DRAW'
-                  ? 'Empate'
-                  : 'Não registrado'
-          }
-        />
-      </Card>
-      <BtnRow>
-        <Btn tone="ghost" go="booking-history">
-          Ver recibo
-        </Btn>
-        <Btn tone="ghost" go="support">
-          Reportar problema
-        </Btn>
-      </BtnRow>
+      }
+    >
+      <View style={{ gap: 12, paddingTop: 2 }}>
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+          }}
+        >
+          <Kicker tone="ink">
+            {`${outcome === 'DRAW' ? 'Empate' : someoneWon ? 'Resultado' : 'Partida'} · Ranqueado`}
+          </Kicker>
+          <Text
+            style={{
+              fontSize: 12,
+              lineHeight: 16,
+              color: palette.muted,
+              fontVariant: ['tabular-nums'],
+            }}
+          >
+            {rating ? `${matchElo.label} · ` : ''}
+            {`${participants.length} jogadores`}
+          </Text>
+        </View>
+
+        {matchElo.barPercent != null ? (
+          <View
+            style={{
+              height: 4,
+              borderRadius: 2,
+              backgroundColor: palette.line,
+              overflow: 'hidden',
+              marginTop: -2,
+            }}
+          >
+            <View
+              style={{
+                width: `${matchElo.barPercent}%`,
+                height: 4,
+                backgroundColor: palette.lime,
+              }}
+            />
+          </View>
+        ) : null}
+
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 16,
+            paddingVertical: 6,
+          }}
+        >
+          <Text
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            maxFontSizeMultiplier={1.1}
+            style={{
+              flexShrink: 1,
+              fontFamily: displayFamily,
+              fontSize: 66,
+              lineHeight: 60,
+              letterSpacing: -1.4,
+              textTransform: 'uppercase',
+              color: won ? palette.limeDeep : palette.ink,
+            }}
+          >
+            {headline}
+          </Text>
+          <View style={{ alignItems: 'flex-end' }}>
+            <Text
+              style={{
+                fontFamily: displayFamily,
+                fontSize: 28,
+                lineHeight: 30,
+                color: palette.ink,
+                fontVariant: ['tabular-nums'],
+              }}
+            >
+              {`${checkedIn}/${participants.length || '—'}`}
+            </Text>
+            <Text style={{ fontSize: 11, lineHeight: 15, color: palette.muted }}>presenças</Text>
+          </View>
+        </View>
+
+        <Text style={{ fontSize: 14, lineHeight: 20, fontWeight: '500', color: palette.muted }}>
+          {someoneWon
+            ? `${outcome === 'TEAM_1' ? 'Time A' : 'Time B'} venceu a partida. ${
+                checkedIn === participants.length && participants.length > 0
+                  ? 'Presença validada para todos os jogadores.'
+                  : 'A presença é validada no check-in.'
+              }`
+            : outcome === 'DRAW'
+              ? 'A partida terminou empatada.'
+              : 'O resultado é registrado após o check-in dos jogadores.'}
+        </Text>
+      </View>
+
+      {honorStatus === 'open' && !honorDone ? (
+        <Card tone="flat" padding={16}>
+          <Row between gap={8}>
+            <Badge tone="lime">ATÉ 2</Badge>
+            <Txt variant="tiny">Janela de 48 h após a partida</Txt>
+          </Row>
+          <Txt variant="h3" style={{ marginTop: 8 }}>
+            Honre quem jogou bem
+          </Txt>
+          <Txt variant="tiny" style={{ marginTop: 4 }}>
+            Escolha até 2 jogadores, colegas ou adversários. Um único tipo de honra, sem contagem
+            pública.
+          </Txt>
+          <Btn
+            small
+            block={false}
+            tone="primary"
+            onPress={() => nav.go('honor', { matchId: match?.id })}
+          >
+            Honrar jogadores · até 2
+          </Btn>
+        </Card>
+      ) : null}
+
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 16,
+          borderTopWidth: 1,
+          borderBottomWidth: 1,
+          borderColor: palette.line,
+          paddingVertical: 16,
+        }}
+      >
+        <View style={{ flex: 1 }}>
+          <Text
+            style={{
+              fontSize: 11,
+              lineHeight: 15,
+              fontWeight: '800',
+              letterSpacing: 1.2,
+              textTransform: 'uppercase',
+              color: palette.ink,
+            }}
+          >
+            {`Time A · ${someoneWon && outcome === 'TEAM_1' ? 'Vencedor' : 'Adversário'}`}
+          </Text>
+          <Text
+            style={{
+              fontFamily: displayFamily,
+              fontSize: 30,
+              lineHeight: 32,
+              color: palette.ink,
+              marginTop: 2,
+              fontVariant: ['tabular-nums'],
+            }}
+          >
+            {`${teamA.length} jogadores`}
+          </Text>
+        </View>
+        <Text
+          style={{
+            fontSize: 11,
+            lineHeight: 15,
+            fontWeight: '800',
+            letterSpacing: 1.2,
+            textTransform: 'uppercase',
+            color: palette.muted,
+          }}
+        >
+          vs
+        </Text>
+        <View style={{ flex: 1, alignItems: 'flex-end' }}>
+          <Text
+            style={{
+              fontSize: 11,
+              lineHeight: 15,
+              fontWeight: '800',
+              letterSpacing: 1.2,
+              textTransform: 'uppercase',
+              color: palette.muted,
+            }}
+          >
+            {`Time B · ${someoneWon && outcome === 'TEAM_2' ? 'Vencedor' : 'Adversário'}`}
+          </Text>
+          <Text
+            style={{
+              fontFamily: displayFamily,
+              fontSize: 30,
+              lineHeight: 32,
+              color: palette.ink,
+              marginTop: 2,
+              fontVariant: ['tabular-nums'],
+            }}
+          >
+            {`${teamB.length} jogadores`}
+          </Text>
+        </View>
+      </View>
+
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 12,
+        }}
+      >
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={{ fontSize: 15, lineHeight: 21, fontWeight: '800', color: palette.ink }}>
+            {match ? `Partida · ${dateOnly(match.scheduled_start_at)}` : 'Partida'}
+          </Text>
+          <Text
+            style={{
+              fontSize: 13,
+              lineHeight: 18,
+              color: palette.muted,
+              fontVariant: ['tabular-nums'],
+            }}
+          >
+            {match
+              ? `${timeOnly(match.scheduled_start_at)} · ${participants.length} jogadores`
+              : 'Horário indisponível'}
+          </Text>
+        </View>
+        {myTeam != null ? (
+          <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: '800', color: palette.ink }}>
+            {participants.find((item) => item.user_id === profile?.user_id)?.status === 'checked_in'
+              ? 'Presença OK ✓'
+              : 'Check-in pendente'}
+          </Text>
+        ) : null}
+      </View>
+
+      <View style={{ gap: 16, borderTopWidth: 1, borderTopColor: palette.line, paddingTop: 16 }}>
+        {[
+          { label: 'Elenco Time A', list: teamA, winner: someoneWon && outcome === 'TEAM_1' },
+          { label: 'Elenco Time B', list: teamB, winner: someoneWon && outcome === 'TEAM_2' },
+        ].map((team) => (
+          <View
+            key={team.label}
+            style={{
+              paddingLeft: 12,
+              borderLeftWidth: 2,
+              borderLeftColor: team.winner ? palette.ink : palette.line,
+              gap: 4,
+            }}
+          >
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+              }}
+            >
+              <Text
+                style={{
+                  fontSize: 11,
+                  lineHeight: 15,
+                  fontWeight: '800',
+                  letterSpacing: 1.2,
+                  textTransform: 'uppercase',
+                  color: team.winner ? palette.ink : palette.muted,
+                }}
+              >
+                {`${team.label}${team.winner ? ' · vencedor' : ''}`}
+              </Text>
+              <Text
+                style={{
+                  fontSize: 12,
+                  lineHeight: 16,
+                  color: palette.muted,
+                  fontVariant: ['tabular-nums'],
+                }}
+              >
+                {`${team.list.length} jogadores`}
+              </Text>
+            </View>
+            <Text
+              numberOfLines={3}
+              style={{
+                fontSize: 15,
+                lineHeight: 21,
+                fontWeight: team.winner ? '700' : '500',
+                color: team.winner ? palette.ink : palette.muted,
+              }}
+            >
+              {team.list.length
+                ? team.list.map((item) => item.display_name ?? 'Jogador').join(' · ')
+                : 'Elenco ainda não definido'}
+            </Text>
+          </View>
+        ))}
+      </View>
     </Page>
   );
 }
@@ -2908,7 +3400,7 @@ function BookingPayment() {
 
   if (loading) {
     return (
-      <Page title="Pagamento da reserva">
+      <Page brandHeader title="Pagamento da reserva">
         <LoadingState label="Buscando a cobrança da reserva." variant="cards" />
       </Page>
     );
@@ -2916,7 +3408,7 @@ function BookingPayment() {
 
   if (failed || !booking) {
     return (
-      <Page title="Pagamento da reserva">
+      <Page brandHeader title="Pagamento da reserva">
         <StateScreen
           icon="wifi-off"
           title="Não foi possível carregar a reserva"
@@ -2933,7 +3425,7 @@ function BookingPayment() {
 
   if (!payment) {
     return (
-      <Page title="Pagamento da reserva">
+      <Page brandHeader title="Pagamento da reserva">
         <EmptyState
           title="Nenhuma cobrança aberta"
           text="Sua vaga não tem Pix pendente. Se a quadra abrir uma cobrança, ela aparece aqui."
@@ -2953,7 +3445,7 @@ function BookingPayment() {
   }
 
   return (
-    <Page title="Pagamento da reserva">
+    <Page brandHeader title="Pagamento da reserva">
       <Card>
         <Txt variant="h3">{booking.organization_venue_name}</Txt>
         <Txt variant="tiny" style={{ marginTop: 4 }}>
@@ -3038,14 +3530,14 @@ function BookingHistory() {
   };
   if (loading) {
     return (
-      <Page title="Reservas">
+      <Page brandHeader title="Reservas">
         <LoadingState label="Buscando suas reservas." variant="list" />
       </Page>
     );
   }
   if (rows.length === 0) {
     return (
-      <Page title="Reservas">
+      <Page brandHeader title="Reservas">
         <EmptyState
           title="Nenhuma reserva ainda"
           text="Quando você solicitar uma quadra, a reserva aparece aqui com status e comprovantes."
@@ -3054,7 +3546,7 @@ function BookingHistory() {
     );
   }
   return (
-    <Page title="Reservas">
+    <Page brandHeader title="Reservas">
       <CardList>
         {rows.map((row, index) => (
           <ListRow
@@ -3111,6 +3603,7 @@ export const venueScreens: ScreenDef[] = [
   { id: 'result-review', tab: 'jogar', render: () => <ResultReview /> },
   { id: 'matches', tab: 'partidas', render: () => <Matches /> },
   { id: 'match-history', tab: 'partidas', render: () => <MatchHistory /> },
-  { id: 'match-detail', tab: 'partidas', render: () => <MatchDetail /> },
+  { id: 'match-detail', tab: 'partidas', immersive: true, render: () => <MatchDetail /> },
+  { id: 'honor', tab: 'partidas', immersive: true, render: () => <HonorScreen /> },
   { id: 'booking-history', tab: 'perfil', render: () => <BookingHistory /> },
 ];

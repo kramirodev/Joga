@@ -119,7 +119,7 @@ function Settings() {
     },
   ];
   return (
-    <Page title="Configurações">
+    <Page brandHeader title="Configurações">
       <CardList>
         {items.map((item, index) => (
           <ListRow
@@ -164,7 +164,7 @@ function Accessibility() {
   };
 
   return (
-    <Page title="Acessibilidade">
+    <Page brandHeader title="Acessibilidade">
       <Card>
         <Row between>
           <Txt variant="h3">Tamanho do texto</Txt>
@@ -204,25 +204,41 @@ function Accessibility() {
 }
 
 function Customization() {
-  const { themeId, setTheme, palette } = useTheme();
+  const { themeId, setTheme, cardThemeId, setCardTheme, palette } = useTheme();
   const [density, setDensity] = useState('Confortável');
   const [sounds, setSounds] = useState(true);
   const [animations, setAnimations] = useState(true);
+  const cardThemes = themes.filter((theme) => theme.id !== 'claro' && theme.id !== 'escuro');
   return (
-    <Page title="Personalização">
+    <Page brandHeader title="Personalização">
       <Row between>
         <Badge tone="green">GRÁTIS</Badge>
         <Badge>APARÊNCIA</Badge>
       </Row>
       <Card>
-        <Txt variant="h3">Tema</Txt>
+        <Txt variant="h3">Tema do app</Txt>
         <Txt variant="tiny" style={{ marginTop: 4 }}>
-          Troca as cores do app inteiro e a arte do seu perfil na hora.
+          Aplica ao app inteiro: claro ou escuro.
+        </Txt>
+        <View style={{ marginTop: 12 }}>
+          <Seg>
+            <SegBtn on={themeId !== 'escuro'} onPress={() => setTheme('claro')}>
+              Claro
+            </SegBtn>
+            <SegBtn on={themeId === 'escuro'} onPress={() => setTheme('escuro')}>
+              Escuro
+            </SegBtn>
+          </Seg>
+        </View>
+      </Card>
+      <Card>
+        <Txt variant="h3">Card do perfil</Txt>
+        <Txt variant="tiny" style={{ marginTop: 4 }}>
+          Muda as cores do card do seu perfil e do card compartilhável.
         </Txt>
         <View style={{ marginTop: 12, gap: 8 }}>
-          {themes.map((theme) => {
-            const selected = theme.id === themeId;
-            const isBase = theme.id === 'claro' || theme.id === 'escuro';
+          {cardThemes.map((theme) => {
+            const selected = theme.id === cardThemeId;
             const samples = [theme.palette.bg, theme.palette.brand, theme.palette.ink];
             return (
               <Pressable
@@ -230,7 +246,7 @@ function Customization() {
                 accessibilityRole="radio"
                 accessibilityState={{ selected }}
                 accessibilityLabel={`Tema ${theme.name}`}
-                onPress={() => setTheme(theme.id)}
+                onPress={() => setCardTheme(theme.id)}
                 style={({ pressed }) => ({
                   flexDirection: 'row',
                   alignItems: 'center',
@@ -262,7 +278,7 @@ function Customization() {
                     {theme.name}
                   </Text>
                   <Text style={{ fontSize: 12, color: palette.muted, marginTop: 1 }}>
-                    {isBase ? 'Base do app' : 'Tema com arte'}
+                    Arte do card
                   </Text>
                   <View style={{ flexDirection: 'row', gap: 4, marginTop: 6 }}>
                     {samples.map((color, index) => (
@@ -426,7 +442,7 @@ function Security() {
     }
   };
   return (
-    <Page title="Segurança">
+    <Page brandHeader title="Segurança">
       <Card>
         <Row between>
           <Txt variant="h3">Passkeys</Txt>
@@ -558,7 +574,7 @@ function Devices() {
     }
   };
   return (
-    <Page title="Dispositivos">
+    <Page brandHeader title="Dispositivos">
       {list.length === 0 ? (
         <Card>
           <Txt variant="tiny">Nenhuma sessão ativa encontrada.</Txt>
@@ -591,7 +607,7 @@ function Privacy() {
   const [invites, setInvites] = useState('Amigos');
   const [showRegion, setShowRegion] = useState(true);
   return (
-    <Page title="Privacidade">
+    <Page brandHeader title="Privacidade">
       <Card>
         <Row between>
           <Txt variant="h3">Quem pode me convidar</Txt>
@@ -723,14 +739,14 @@ function Cpf() {
 
   if (loading) {
     return (
-      <Page title="CPF para nota fiscal">
+      <Page brandHeader title="CPF para nota fiscal">
         <LoadingState label="Consultando o CPF do perfil." variant="cards" />
       </Page>
     );
   }
 
   return (
-    <Page title="CPF para nota fiscal">
+    <Page brandHeader title="CPF para nota fiscal">
       <Card>
         <Row between>
           <Txt variant="h3">CPF no perfil</Txt>
@@ -776,7 +792,7 @@ function Cpf() {
 function LgpdExport() {
   const { palette } = useTheme();
   return (
-    <Page title="Exportar dados">
+    <Page brandHeader title="Exportar dados">
       <Card>
         <Txt variant="h3">O que entra</Txt>
         <View style={{ marginTop: 6 }}>
@@ -822,7 +838,7 @@ function LgpdDelete() {
   const [confirmation, setConfirmation] = useState('');
   const canDelete = confirmation.trim().toUpperCase() === 'EXCLUIR';
   return (
-    <Page title="Excluir conta">
+    <Page brandHeader title="Excluir conta">
       <Card tone="red">
         <Txt variant="h3">O que acontece</Txt>
         <Txt variant="tiny" style={{ marginTop: 6 }}>
@@ -911,7 +927,7 @@ function TermsPrivacy() {
     },
   ];
   return (
-    <Page title="Termos e privacidade">
+    <Page brandHeader title="Termos e privacidade">
       <CardList>
         {items.map((item, index) => (
           <ListRow
@@ -980,7 +996,7 @@ function Support() {
     },
   ];
   return (
-    <Page title="Ajuda e suporte">
+    <Page brandHeader title="Ajuda e suporte">
       <CardList>
         {items.map((item, index) => (
           <ListRow
@@ -1019,11 +1035,11 @@ function Support() {
 
 function About() {
   const nav = useNav();
-  const { palette } = useTheme();
+  const { palette, dark } = useTheme();
   const { profile, session, progress } = useApp();
   const tag = profileTagLabel(profile?.tag);
   return (
-    <Page title="Sobre">
+    <Page brandHeader title="Sobre">
       <Card tone="ink">
         <Text
           style={{
@@ -1032,10 +1048,10 @@ function About() {
             fontWeight: '900',
             letterSpacing: -2,
             textTransform: 'uppercase',
-            color: '#F1F3F0',
+            color: dark ? palette.ink : palette.onInk,
           }}
         >
-          JOGA<Text style={{ color: '#E53935' }}>.</Text>
+          JOGA<Text style={{ color: palette.lime }}>.</Text>
         </Text>
         <Txt variant="tiny" color="softOnInk" style={{ marginTop: 6 }}>
           Futebol e vôlei, quadra de verdade.
@@ -1104,7 +1120,7 @@ function About() {
 
 function Offline() {
   return (
-    <Page title="Conexão">
+    <Page brandHeader title="Conexão">
       <StateScreen
         icon="wifi-off"
         title="Sem conexão"
@@ -1126,7 +1142,7 @@ function Offline() {
 
 function Error403() {
   return (
-    <Page title="Acesso">
+    <Page brandHeader title="Acesso">
       <StateScreen
         icon="lock"
         title="Sem permissão"
@@ -1148,7 +1164,7 @@ function Error403() {
 
 function ErrorGeneric() {
   return (
-    <Page title="Erro">
+    <Page brandHeader title="Erro">
       <StateScreen
         icon="alert"
         title="Algo deu errado"
@@ -1185,7 +1201,7 @@ function Loading() {
     />
   );
   return (
-    <Page title="Carregando">
+    <Page brandHeader title="Carregando">
       <Card>
         {skeleton({ width: '60%' })}
         <View style={{ height: 10 }} />
@@ -1276,7 +1292,7 @@ function Decisions() {
     ['12', '5 abas + seletor', 'Jogar, Partidas, Temporada, Social e Perfil.'],
   ];
   return (
-    <Page title="Decisões da v3">
+    <Page brandHeader title="Decisões da v3">
       <Card>
         <View>
           {items.map(([num, title, sub], index) => (

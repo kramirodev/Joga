@@ -1,11 +1,14 @@
 import * as SplashScreen from 'expo-splash-screen';
+import { useFonts } from 'expo-font';
 import { StatusBar as ExpoStatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
   Animated,
   Appearance,
+  AppState,
   BackHandler,
+  NativeModules,
   Pressable,
   StyleSheet,
   View,
@@ -44,13 +47,13 @@ import { systemScreens } from './src/screens/system';
 import type { ScreenDef } from './src/screens/types';
 import { api, ApiError } from './src/api/client';
 import {
-  configureNotifications,
-  registerForPushNotificationsAsync,
-  routeColdStartNotification,
-  scheduleLocalTestNotification,
-  setNotificationNavigator,
-  subscribeToNotificationResponses,
-} from './src/notifications';
+  BETA_MONEY_DETAIL,
+  BETA_MONEY_MODAL_ID,
+  BETA_MONEY_NOTICE,
+  BETA_MONEY_TITLE,
+  betaMoneyBlockedRoute,
+} from './src/state/betaMoney';
+import { BottomScrim } from './src/ui/editorial';
 import {
   Badge,
   Btn,
@@ -81,7 +84,7 @@ import {
   useReducedMotion,
   useSystemReducedMotion,
 } from './src/ui/motion';
-import { themeById } from './src/ui/themes';
+import { dark as baseDark, light as baseLight, shadowColor } from './src/ui/theme';
 import { Icon } from './src/ui/icons';
 
 // Mantém o splash nativo até fontes e sessão estarem prontas, para não haver
@@ -103,6 +106,11 @@ const ALL_SCREENS: ScreenDef[] = [
 
 const REGISTRY: Record<string, ScreenDef> = Object.fromEntries(
   ALL_SCREENS.map((screen) => [screen.id, screen]),
+);
+
+/** Telas que nunca mostram a tab bar inferior, inclusive em navegação por id. */
+const IMMERSIVE_ROUTE_IDS = new Set(
+  ALL_SCREENS.filter((screen) => screen.immersive).map((screen) => screen.id),
 );
 
 const TABS: { key: TabKey; label: string; icon: 'home' | 'cal' | 'trophy' | 'users' | 'user' }[] = [
@@ -164,11 +172,11 @@ function TabButton({
       accessibilityState={{ selected: active }}
       style={({ pressed }) => ({
         flex: 1,
-        minHeight: largeTargets ? 56 : 48,
+        minHeight: largeTargets ? 56 : 46,
         borderRadius: 12,
         alignItems: 'center',
         justifyContent: 'center',
-        gap: 1,
+        gap: 2,
         opacity: pressed ? 0.86 : 1,
         transform: pressed ? [{ scale: scale.press }] : [],
       })}
@@ -182,7 +190,12 @@ function TabButton({
           ],
         }}
       >
-        <Icon name={icon} size={24} color={active ? palette.lime : palette.muted} />
+        <Icon
+          name={icon}
+          size={23}
+          strokeWidth={active ? 2.3 : 1.8}
+          color={active ? palette.lime : palette.muted}
+        />
       </Animated.View>
       <Text
         numberOfLines={1}
@@ -192,8 +205,8 @@ function TabButton({
         style={{
           fontSize: 11,
           lineHeight: 14,
-          fontWeight: active ? '900' : '700',
-          letterSpacing: 0.2,
+          fontWeight: active ? '800' : '500',
+          letterSpacing: 0,
           color: active ? palette.ink : palette.muted,
         }}
       >
@@ -212,81 +225,36 @@ function TabBar({
   onSelect: (tab: TabKey) => void;
   bottomInset: number;
 }) {
-  const { palette } = useTheme();
-  const reduceMotion = useReducedMotion();
-  const paddingBottom = Math.max(0, bottomInset);
-  const activeIndex = Math.max(
-    0,
-    TABS.findIndex((item) => item.key === tab),
-  );
-  const [barWidth, setBarWidth] = useState(0);
-  const [slot] = useState(() => new Animated.Value(activeIndex));
-
-  useEffect(() => {
-    if (reduceMotion) {
-      slot.stopAnimation();
-      slot.setValue(activeIndex);
-      return;
-    }
-    const animation = Animated.timing(slot, {
-      toValue: activeIndex,
-      duration: duration.medium,
-      easing: easing.standard,
-      useNativeDriver: true,
-    });
-    animation.start();
-    return () => animation.stop();
-  }, [activeIndex, reduceMotion, slot]);
-
-  // Mesmo trilho do conteúdo: 5 alvos iguais, gap de 3 e padding de 5.
-  const tabGap = 3;
-  const tabPadding = 5;
-  const innerWidth = Math.max(0, barWidth - tabPadding * 2 - tabGap * (TABS.length - 1));
-  const itemWidth = innerWidth / TABS.length;
-  const indicatorWidth = itemWidth * 0.56;
-  const indicatorTravel = slot.interpolate({
-    inputRange: [0, TABS.length - 1],
-    outputRange: [0, (itemWidth + tabGap) * (TABS.length - 1)],
-  });
-
+  const { palette, dark } = useTheme();
+  const paddingBottom = Math.max(bottomInset, 6);
   return (
-    <View style={{ flexShrink: 0, backgroundColor: palette.bg }}>
+    <View
+      style={{
+        flexShrink: 0,
+        paddingHorizontal: 16,
+        paddingTop: 6,
+        paddingBottom,
+      }}
+    >
       <View
-        onLayout={(event) => {
-          const next = event.nativeEvent.layout.width;
-          if (Math.abs(next - barWidth) > 0.5) {
-            setBarWidth(next);
-          }
-        }}
         style={{
-          minHeight: 54,
-          borderTopWidth: 1,
-          borderTopColor: palette.lineSubtle,
+          minHeight: 58,
+          borderRadius: 18,
+          borderWidth: 1,
+          borderColor: palette.line,
           backgroundColor: palette.surface,
           flexDirection: 'row',
-          gap: tabGap,
-          paddingTop: 3,
-          paddingHorizontal: tabPadding,
-          paddingBottom: 3,
-          position: 'relative',
+          alignItems: 'center',
+          gap: 2,
+          paddingHorizontal: 12,
+          paddingVertical: 6,
+          shadowColor,
+          shadowOpacity: dark ? 0 : 0.07,
+          shadowRadius: 16,
+          shadowOffset: { width: 0, height: 6 },
+          elevation: dark ? 0 : 6,
         }}
       >
-        {indicatorWidth > 0.5 ? (
-          <Animated.View
-            pointerEvents="none"
-            style={{
-              position: 'absolute',
-              top: 0,
-              left: tabPadding + (itemWidth - indicatorWidth) / 2,
-              width: indicatorWidth,
-              height: 3,
-              borderBottomLeftRadius: 3,
-              borderBottomRightRadius: 3,
-              backgroundColor: palette.lime,
-              transform: [{ translateX: indicatorTravel }],
-            }}
-          />
-        ) : null}
         {TABS.map((item) => (
           <TabButton
             key={item.key}
@@ -297,9 +265,6 @@ function TabBar({
           />
         ))}
       </View>
-      {paddingBottom > 0 ? (
-        <View style={{ height: paddingBottom, backgroundColor: palette.bg }} />
-      ) : null}
     </View>
   );
 }
@@ -364,6 +329,10 @@ function Sheet({
   };
   const item = content[id] ?? content.confirm;
 
+  if (id === BETA_MONEY_MODAL_ID) {
+    return <BetaMoneySheet onClose={onClose} />;
+  }
+
   return (
     <BottomSheetFrame
       visible
@@ -382,6 +351,31 @@ function Sheet({
         </Card>
       ) : null}
     </BottomSheetFrame>
+  );
+}
+
+/** Modal único da beta sem dinheiro, aberto por qualquer CTA financeiro. */
+function BetaMoneySheet({ onClose }: { onClose: () => void }) {
+  return (
+    <BottomSheetFrame
+      visible
+      onClose={onClose}
+      title={BETA_MONEY_TITLE}
+      subtitle={BETA_MONEY_NOTICE}
+      accessibilityLabel={`${BETA_MONEY_TITLE}. ${BETA_MONEY_NOTICE}`}
+      footer={<BetaMoneyActions />}
+    >
+      <Txt variant="tiny">{BETA_MONEY_DETAIL}</Txt>
+    </BottomSheetFrame>
+  );
+}
+
+function BetaMoneyActions() {
+  const close = useSheetClose();
+  return (
+    <Btn tone="primary" onPress={() => close()}>
+      Entendi
+    </Btn>
   );
 }
 
@@ -408,8 +402,7 @@ function SheetActions({
 
 function useAppTheme() {
   const app = useApp();
-  const theme = themeById(app.themeId);
-  return { palette: theme.palette, dark: theme.dark };
+  return { palette: app.dark ? baseDark : baseLight, dark: app.dark };
 }
 
 type TabStacks = Record<TabKey, StackEntry[]>;
@@ -762,15 +755,23 @@ function Shell() {
   const [modal, setModal] = useState<{ id: string; onConfirm?: () => void } | null>(null);
   const [toast, setToast] = useState<{ message: string; id: number } | null>(null);
   const toastSeq = useRef(0);
+  const showToast = useCallback((message: string) => {
+    toastSeq.current += 1;
+    setToast({ message, id: toastSeq.current });
+  }, []);
   const signedInRef = useRef(signedIn);
   const tabRef = useRef<TabKey>(tab);
   const phaseRef = useRef<ScreenPhase>('idle');
   const transitionId = useRef(0);
   /** Lobby já levado ao usuário pela precedência global; nunca repete. */
   const handledMatchLobby = useRef<string | null>(null);
+  const notificationsRef = useRef<typeof import('./src/notifications') | null>(null);
+  const notificationNavigator = useRef<
+    ((route: import('./src/notifications').NotificationRoute) => void) | null
+  >(null);
   const [phase, setPhase] = useState<ScreenPhase>('idle');
   const [motion, setMotion] = useState<ScreenMotion>('push');
-  const palette = themeById(app.themeId).palette;
+  const palette = app.dark ? baseDark : baseLight;
   const systemReducedMotion = useSystemReducedMotion();
   const reducedMotion = combineReducedMotion(app.accessibility.reducedMotion, systemReducedMotion);
   const { width: screenWidth } = useWindowDimensions();
@@ -783,7 +784,12 @@ function Shell() {
     [stack, signedIn],
   );
   const screen = REGISTRY[current.id] ?? REGISTRY.welcome;
-  const showTabBar = !app.suspended && signedIn && !!screen.tab;
+  const showTabBar =
+    !app.suspended &&
+    signedIn &&
+    !!screen.tab &&
+    !screen.immersive &&
+    !IMMERSIVE_ROUTE_IDS.has(current.id);
   const canGoBack = stack.length > 1 && !app.suspended;
   // Regra única do indicador: aparece sempre que há sessão ativa, nenhuma
   // suspensão e alguma busca/aviso — inclusive em `queue` e `queue-search`,
@@ -796,7 +802,7 @@ function Shell() {
   const compactQueueIndicator = current.id === 'queue' || current.id === 'queue-search';
   const toastBottom = (showTabBar ? 80 : 20) + insets.bottom;
   // Fonte única do inset inferior: a tab bar já reserva o espaço do sistema.
-  const contentBottomInset = showTabBar ? 0 : insets.bottom;
+  const contentBottomInset = showTabBar ? 78 + insets.bottom : insets.bottom;
 
   const [anim] = useState(() => new Animated.Value(1));
 
@@ -887,6 +893,10 @@ function Shell() {
       params: current.params,
       canGoBack,
       go: (id, params) => {
+        if (betaMoneyBlockedRoute(id)) {
+          setModal({ id: BETA_MONEY_MODAL_ID });
+          return;
+        }
         const nextParams = params ?? {};
         // Tocar de novo na mesma tela/params não empilha outra camada.
         if (!shouldPush(current, id, nextParams)) {
@@ -923,6 +933,10 @@ function Shell() {
         beginTransition('enter', 'push');
       },
       replace: (id, params) => {
+        if (betaMoneyBlockedRoute(id)) {
+          setModal({ id: BETA_MONEY_MODAL_ID });
+          return;
+        }
         const nextParams = params ?? {};
         if (!shouldPush(current, id, nextParams)) {
           return;
@@ -996,11 +1010,10 @@ function Shell() {
       },
       openModal: (id, onConfirm) => setModal({ id, onConfirm }),
       toast: (message) => {
-        toastSeq.current += 1;
-        setToast({ message, id: toastSeq.current });
+        showToast(message);
       },
     }),
-    [current, tab, canGoBack, screen.tab, stack, beginTransition],
+    [current, tab, canGoBack, screen.tab, stack, beginTransition, showToast],
   );
 
   useEffect(() => {
@@ -1018,31 +1031,81 @@ function Shell() {
     return () => subscription.remove();
   }, [modal, canGoBack, nav]);
 
-  // Notificações: handler, canal e token uma única vez por boot. Nada disto
-  // bloqueia a abertura do app nem pede permissão em loop (o pedido é
-  // memorizado em `notifications.ts`).
+  // Presença global: um heartbeat a cada 60 s e ao voltar do background.
+  // Erros são ignorados (backend antigo pode não ter a rota).
   useEffect(() => {
-    configureNotifications();
-    void registerForPushNotificationsAsync();
-    void scheduleLocalTestNotification().catch(() => undefined);
+    const token = app.session?.accessToken;
+    if (!token) {
+      return;
+    }
+    let active = true;
+    const beat = () => {
+      if (active) {
+        void api.presence.heartbeat(token).catch(() => undefined);
+      }
+    };
+    beat();
+    const timer = setInterval(beat, 60_000);
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        beat();
+      }
+    });
+    return () => {
+      active = false;
+      clearInterval(timer);
+      subscription.remove();
+    };
+  }, [app.session?.accessToken]);
+
+  // Notificações: carregadas só depois do boot. Assim um dev build sem o
+  // módulo nativo ainda abre o app; quando o módulo existe, o comportamento é
+  // o mesmo (handler, canal, token, listener e cold start).
+  useEffect(() => {
+    // Dev builds antigos podem não ter o módulo nativo; não tente importar.
+    if (!NativeModules.ExpoPushTokenManager) {
+      return;
+    }
+    let active = true;
+    let subscription: { remove: () => void } | null = null;
+    import('./src/notifications')
+      .then((mod) => {
+        if (!active) {
+          return;
+        }
+        notificationsRef.current = mod;
+        mod.configureNotifications();
+        void mod.registerForPushNotificationsAsync();
+        void mod.scheduleLocalTestNotification().catch(() => undefined);
+        mod.setNotificationNavigator(notificationNavigator.current);
+        subscription = mod.subscribeToNotificationResponses();
+      })
+      .catch(() => {
+        // Build/dev client sem o módulo nativo: notificações ficam desligadas.
+      });
+    return () => {
+      active = false;
+      subscription?.remove();
+      notificationsRef.current?.setNotificationNavigator(null);
+      notificationsRef.current = null;
+    };
   }, []);
 
   // Ponto único de navegação do toque na notificação. `reset` porque o destino
   // pode viver em outra aba (ex.: `friends`); sem sessão, nada acontece.
   useEffect(() => {
-    setNotificationNavigator((route) => {
-      if (!app.ready || !signedIn) {
-        return;
-      }
-      nav.reset(route.screen, route.params);
-    });
-    return () => setNotificationNavigator(null);
+    notificationNavigator.current =
+      app.ready && signedIn
+        ? (route) => {
+            nav.reset(route.screen, route.params);
+          }
+        : null;
+    notificationsRef.current?.setNotificationNavigator(notificationNavigator.current);
+    return () => {
+      notificationNavigator.current = null;
+      notificationsRef.current?.setNotificationNavigator(null);
+    };
   }, [app.ready, nav, signedIn]);
-
-  useEffect(() => {
-    const subscription = subscribeToNotificationResponses();
-    return () => subscription.remove();
-  }, []);
 
   // Toque que abriu o app (cold start): a resposta já foi capturada antes do
   // listener ao vivo e é entregue uma única vez, quando sessão e navegação
@@ -1051,7 +1114,7 @@ function Shell() {
     if (!app.ready || !signedIn) {
       return;
     }
-    routeColdStartNotification();
+    notificationsRef.current?.routeColdStartNotification();
   }, [app.ready, signedIn]);
 
   // Precedência global da fila: uma partida encontrada tira o usuário de
@@ -1075,6 +1138,8 @@ function Shell() {
     () => ({
       themeId: app.themeId,
       setTheme: app.setTheme,
+      cardThemeId: app.cardThemeId,
+      setCardTheme: app.setCardTheme,
       palette,
       dark: app.dark,
       setDark: app.setDark,
@@ -1086,7 +1151,9 @@ function Shell() {
     [
       palette,
       app.themeId,
+      app.cardThemeId,
       app.setTheme,
+      app.setCardTheme,
       app.dark,
       app.setDark,
       app.accessibility,
@@ -1181,7 +1248,7 @@ function Shell() {
             paddingTop: statusInset,
           }}
         >
-          <View style={{ flex: 1 }}>
+          <View style={{ flex: 1, position: 'relative' }}>
             <View style={{ flex: 1, overflow: 'hidden', backgroundColor: palette.bg }}>
               {app.updateRequired ? (
                 <UpdateRequiredScreen />
@@ -1208,7 +1275,20 @@ function Shell() {
             </View>
             {showQueueIndicator ? <QueueIndicator compact={compactQueueIndicator} /> : null}
             {showTabBar ? (
-              <TabBar tab={tab} onSelect={nav.tabTo} bottomInset={insets.bottom} />
+              <View
+                pointerEvents="box-none"
+                style={{
+                  position: 'absolute',
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  zIndex: 20,
+                  elevation: 20,
+                }}
+              >
+                <BottomScrim height={96 + insets.bottom} color={palette.bg} />
+                <TabBar tab={tab} onSelect={nav.tabTo} bottomInset={insets.bottom} />
+              </View>
             ) : null}
           </View>
           {toast ? (
@@ -1231,6 +1311,21 @@ function Shell() {
 }
 
 export default function App() {
+  const [fontsLoaded] = useFonts({
+    Anton_400Regular: require('./assets/fonts/Anton-Regular.ttf'),
+    Jakarta_400Regular: require('./assets/fonts/PlusJakartaSans-Regular.ttf'),
+    Jakarta_500Medium: require('./assets/fonts/PlusJakartaSans-Medium.ttf'),
+    Jakarta_600SemiBold: require('./assets/fonts/PlusJakartaSans-SemiBold.ttf'),
+    Jakarta_700Bold: require('./assets/fonts/PlusJakartaSans-Bold.ttf'),
+    Jakarta_800ExtraBold: require('./assets/fonts/PlusJakartaSans-ExtraBold.ttf'),
+  });
+  if (!fontsLoaded) {
+    return (
+      <SafeAreaProvider>
+        <BrandLoader />
+      </SafeAreaProvider>
+    );
+  }
   return (
     <SafeAreaProvider>
       <AppProvider>

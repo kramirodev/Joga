@@ -1,4 +1,5 @@
 import type { ClanJoinPolicy, ClanMessage } from '../api/types';
+import { canonicalTagValue } from './profileState.ts';
 
 /**
  * Regras puras de clã compartilhadas pelas telas sociais.
@@ -21,14 +22,16 @@ export type ChatRow = {
   body: string;
   createdAt: string;
   status: ChatRowStatus;
+  /** Foto do Instagram, quando o backend expõe; ausente = identidade. */
+  avatarUrl?: string | null;
   /** Motivo curto e acionável quando o envio falha (sessão, rede, limite). */
   errorText?: string;
 };
 
-const TAG_MAX = 7;
-const TAG_MIN = 2;
+const TAG_MAX = 4;
+const TAG_MIN = 4;
 
-/** Só `[A-Z0-9]`, em maiúsculas, no máximo 7 caracteres (miolo sem `#`). */
+/** Tag gerada pelo servidor: 4 caracteres hexadecimais (miolo sem `#`). */
 export function normalizeTagInput(raw: string): string {
   return raw
     .toUpperCase()
@@ -37,7 +40,7 @@ export function normalizeTagInput(raw: string): string {
     .slice(0, TAG_MAX);
 }
 
-/** O backend faz `strip().upper()` e aceita 2–8 com `#`. */
+/** O backend gera a tag; este helper só existe para exibição/legado. */
 export function tagPayload(core: string): string {
   return `#${normalizeTagInput(core)}`;
 }
@@ -48,11 +51,11 @@ export function tagIsValid(core: string): boolean {
 
 /** Exibe sempre `#TAG`, inclusive para tags legadas gravadas sem `#`. */
 export function displayClanTag(tag: string | null | undefined): string {
-  const clean = (tag ?? '').trim();
+  const clean = canonicalTagValue(tag);
   if (!clean) {
     return '#—';
   }
-  return clean.startsWith('#') ? clean : `#${clean}`;
+  return `#${clean}`;
 }
 
 /** `approval` não é `closed`: a UI nunca deve achatar as duas políticas. */
@@ -261,6 +264,7 @@ export function chatRowFromMessage(message: ClanMessage): ChatRow {
     body: message.body,
     createdAt: message.created_at,
     status: 'sent',
+    avatarUrl: message.sender_avatar_url ?? message.avatar_url ?? null,
   };
 }
 

@@ -12,6 +12,7 @@ import {
 import {
   Animated,
   KeyboardAvoidingView,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -37,7 +38,7 @@ import type { VisualIdentity } from '../api/types';
 import { useNav, useTheme } from '../state/context';
 import { Appear } from './Appear';
 import { BottomSheetFrame as SheetFrame, useSheetClose } from './BottomSheetFrame';
-import { IdentityBadge } from './IdentityBadge';
+import { PlayerAvatar } from './PlayerAvatar';
 import { Icon, type IconName } from './icons';
 import {
   duration,
@@ -51,7 +52,17 @@ import {
   useSelectionScale,
 } from './motion';
 import { Text } from './text';
-import { space, type, type TextVariant } from './theme';
+import {
+  bodyFamilyFor,
+  courtArt,
+  displayFamily,
+  shadowColor,
+  space,
+  type,
+  type TextVariant,
+  visualTones,
+} from './theme';
+import { BottomScrim } from './editorial';
 
 type ColorToken = 'ink' | 'soft' | 'onInk' | 'softOnInk' | 'lime' | 'limeDeep' | 'white' | 'red';
 
@@ -83,7 +94,7 @@ export function Txt({
     softOnInk: palette.softOnInk,
     lime: palette.lime,
     limeDeep: palette.limeDeep,
-    white: '#F1F3F0',
+    white: visualTones.paper,
     red: palette.red,
   };
   const softByDefault: TextVariant[] = ['lead', 'sub', 'tiny', 'topbarSub'];
@@ -91,6 +102,8 @@ export function Txt({
   const flat = StyleSheet.flatten(style) as TextStyle | undefined;
   const size = flat?.fontSize ?? spec.fontSize;
   const line = flat?.lineHeight ?? (flat?.fontSize ? Math.round(size * 1.02) : spec.lineHeight);
+  const effectiveWeight = weight ?? spec.fontWeight;
+  const family = spec.family === 'display' ? displayFamily : bodyFamilyFor(effectiveWeight);
   return (
     <Text
       numberOfLines={numberOfLines}
@@ -102,7 +115,8 @@ export function Txt({
           fontSize: size,
           lineHeight: line,
           letterSpacing: spec.letterSpacing,
-          fontWeight: weight ?? spec.fontWeight,
+          fontWeight: effectiveWeight,
+          fontFamily: family,
           textTransform: spec.uppercase ? 'uppercase' : 'none',
           color: tokens[color ?? (softByDefault.includes(variant) ? 'soft' : 'ink')],
           includeFontPadding: false,
@@ -177,36 +191,26 @@ export function Card({
   accessibilityLabel?: string;
 }>) {
   const { palette, dark } = useTheme();
-  // Contêiner estático usa `lineSubtle` (visível sem competir com interativo);
-  // card clicável usa `lineStrong`. No claro os três tokens têm o mesmo pixel.
-  const outline = onPress ? palette.lineStrong : palette.lineSubtle;
   const toneStyle: Record<CardTone, ViewStyle> = {
-    surface: { backgroundColor: palette.surface, borderColor: outline },
+    surface: { backgroundColor: palette.surface2, borderColor: 'transparent' },
     flat: {
       backgroundColor: palette.surface2,
-      borderColor: dark ? palette.lineSubtle : palette.surface2,
+      borderColor: 'transparent',
     },
-    ink: { backgroundColor: dark ? palette.surface2 : palette.ink, borderColor: outline },
-    lime: { backgroundColor: palette.limeSoft, borderColor: outline },
-    blue: { backgroundColor: palette.blueSoft, borderColor: outline },
-    green: { backgroundColor: palette.greenSoft, borderColor: outline },
-    orange: { backgroundColor: palette.orangeSoft, borderColor: outline },
-    red: { backgroundColor: palette.redSoft, borderColor: outline },
+    ink: { backgroundColor: dark ? palette.surface2 : palette.ink, borderColor: 'transparent' },
+    lime: { backgroundColor: palette.limeSoft, borderColor: 'transparent' },
+    blue: { backgroundColor: palette.blueSoft, borderColor: 'transparent' },
+    green: { backgroundColor: palette.greenSoft, borderColor: 'transparent' },
+    orange: { backgroundColor: palette.orangeSoft, borderColor: 'transparent' },
+    red: { backgroundColor: palette.redSoft, borderColor: 'transparent' },
   };
   const cardStyle = [
     {
       borderRadius: space.radius,
-      borderWidth: 1.5,
+      borderWidth: 1,
       padding,
-      shadowColor: '#17191B',
-      // No escuro a separação é o contorno, não sombra/brilho.
-      shadowOpacity: dark ? 0 : 0.04,
-      shadowRadius: 12,
-      shadowOffset: { width: 0, height: 8 },
-      elevation: dark ? 0 : 1,
     },
     toneStyle[tone],
-    tone === 'flat' ? { shadowOpacity: 0, elevation: 0 } : null,
     style,
   ];
 
@@ -236,21 +240,15 @@ type BadgeTone = 'default' | 'lime' | 'blue' | 'green' | 'orange' | 'red' | 'ink
 export function Badge({ children, tone = 'default' }: PropsWithChildren<{ tone?: BadgeTone }>) {
   const { palette, dark } = useTheme();
   let bg = palette.surface2;
-  let border = dark ? palette.lineSubtle : palette.line;
-  let color = palette.ink;
+  let color = palette.muted;
   if (tone === 'lime') {
-    bg = dark ? palette.surface2 : palette.ink;
-    border = dark ? palette.lineSubtle : palette.ink;
-    // Marca como texto pequeno sobre superfície escura exige `brandStrong`.
-    color = palette.brandStrong;
+    bg = palette.limeSoft;
+    color = dark ? palette.brandStrong : palette.lime;
   } else if (tone === 'ink') {
-    bg = dark ? palette.surface2 : palette.ink;
-    border = dark ? palette.lineSubtle : palette.ink;
-    color = dark ? palette.brandStrong : palette.onInk;
+    bg = dark ? palette.surface3 : palette.ink;
+    color = dark ? palette.ink : palette.onInk;
   } else if (tone !== 'default') {
     bg = palette.surface2;
-    border = palette.lineSubtle;
-    // Semânticos têm papel próprio: não viram vermelho de marca.
     color = dark
       ? tone === 'blue'
         ? palette.info
@@ -266,19 +264,17 @@ export function Badge({ children, tone = 'default' }: PropsWithChildren<{ tone?:
       style={{
         alignSelf: 'flex-start',
         backgroundColor: bg,
-        borderColor: border,
-        borderWidth: 1,
-        borderRadius: 5,
-        paddingHorizontal: 7,
+        borderRadius: 999,
+        paddingHorizontal: 9,
         paddingVertical: 4,
       }}
     >
       <Text
         style={{
-          fontSize: 10.5,
-          lineHeight: 11,
+          fontSize: 10,
+          lineHeight: 12,
           fontWeight: '800',
-          letterSpacing: 0.6,
+          letterSpacing: 0.5,
           textTransform: 'uppercase',
           color,
         }}
@@ -390,9 +386,7 @@ export function Progress({ value, tone }: { value: number; tone?: string }) {
   return (
     <View
       style={{
-        height: 14,
-        borderWidth: 1.5,
-        borderColor: palette.lineSubtle,
+        height: 8,
         borderRadius: 999,
         backgroundColor: palette.progressTrack,
         overflow: 'hidden',
@@ -402,9 +396,8 @@ export function Progress({ value, tone }: { value: number; tone?: string }) {
         style={{
           height: '100%',
           width: `${clamped}%`,
-          backgroundColor: palette.lime,
-          borderRightWidth: clamped > 0 ? 1.5 : 0,
-          borderRightColor: palette.line,
+          backgroundColor: tone === 'ink' ? palette.ink : palette.lime,
+          borderRadius: 999,
         }}
       />
     </View>
@@ -489,46 +482,26 @@ export function Btn({
   const { palette, dark, largeTargets } = useTheme();
   const run = useAction();
   const inRow = useContext(BtnRowContext);
-  const cardTone = useContext(CardToneContext);
-  const ghostOutline =
-    tone === 'ghost' &&
-    ((dark && cardTone === 'ink') ||
-      cardTone === 'lime' ||
-      cardTone === 'blue' ||
-      cardTone === 'green' ||
-      cardTone === 'orange' ||
-      cardTone === 'red');
   const textColor =
     action.disabled && dark
       ? palette.muted
-      : tone === 'primary'
+      : tone === 'primary' || tone === 'danger'
         ? palette.brandInk
-        : tone === 'danger'
-          ? dark
-            ? palette.brandInk
-            : '#F1F3F0'
-          : tone === 'ghost' || tone === 'soft'
-            ? palette.ink
-            : dark
-              ? palette.bg
-              : palette.onInk;
+        : tone === 'ghost' || tone === 'soft'
+          ? palette.ink
+          : dark
+            ? palette.bg
+            : palette.onInk;
   let backgroundColor = palette.ink;
-  let borderColor: string = palette.lineStrong;
   if (tone === 'primary') {
     backgroundColor = palette.lime;
-    borderColor = dark ? palette.lime : palette.lineStrong;
-  } else if (tone === 'ghost') {
+  } else if (tone === 'ghost' || tone === 'soft') {
     backgroundColor = palette.surface2;
-    borderColor = dark ? palette.lineStrong : ghostOutline ? palette.lime : 'transparent';
-  } else if (tone === 'soft') {
-    backgroundColor = dark ? palette.surface3 : palette.surface2;
-    borderColor = dark ? palette.lineStrong : palette.surface3;
   } else if (tone === 'danger') {
-    backgroundColor = palette.red;
-    borderColor = palette.red;
+    backgroundColor = palette.lime;
   }
   // Desabilitado no escuro não usa opacidade (que apaga o texto): vira uma
-  // placa neutra com contorno, mantendo o texto legível e a geometria.
+  // placa neutra, mantendo o texto legível e a geometria.
   const disabledNeutral = !!action.disabled && dark;
   return (
     <Pressable
@@ -539,34 +512,32 @@ export function Btn({
       style={({ pressed }) => ({
         width: inRow ? undefined : block ? '100%' : small ? undefined : '100%',
         flex: inRow ? 1 : undefined,
-        // Fora de `BtnRow` o botão mantém a largura do rótulo: sem isto, um
-        // nome em duas linhas espreme o texto e corta "Adicionar" na linha.
-        flexShrink: inRow ? 1 : 0,
-        minHeight: largeTargets ? (small ? 54 : 60) : small ? 46 : 52,
-        borderRadius: small ? 11 : 14,
-        borderWidth: 1.5,
-        borderColor: disabledNeutral ? palette.lineStrong : borderColor,
+        minHeight: largeTargets ? (small ? 50 : 56) : small ? 40 : 50,
+        borderRadius: 999,
+        borderWidth: 0,
+        borderColor: 'transparent',
         backgroundColor: disabledNeutral ? palette.surface3 : backgroundColor,
-        opacity: action.disabled ? (dark ? 1 : 0.38) : pressed ? 0.92 : 1,
+        opacity: action.disabled ? (dark ? 1 : 0.38) : pressed ? 0.9 : 1,
         transform: pressed && !action.disabled ? [{ scale: scale.button }] : [],
-        paddingHorizontal: small ? 14 : 16,
+        paddingHorizontal: small ? 16 : 20,
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
-        gap: 9,
+        gap: 8,
       })}
     >
-      {icon ? <Icon name={icon} size={18} color={textColor} /> : null}
+      {icon ? <Icon name={icon} size={17} color={textColor} /> : null}
       <Text
         numberOfLines={1}
         adjustsFontSizeToFit
         minimumFontScale={0.8}
         maxFontSizeMultiplier={1.2}
         style={{
-          flexShrink: inRow ? 1 : 0,
-          fontSize: small ? 14 : 15,
-          lineHeight: small ? 18 : 20,
-          fontWeight: '800',
+          flexShrink: 1,
+          fontSize: small ? 13 : 14.5,
+          lineHeight: small ? 17 : 19,
+          fontWeight: '700',
+          letterSpacing: 0,
           color: textColor,
           textAlign: 'center',
         }}
@@ -653,8 +624,8 @@ export function IconBtn({
 }) {
   const { palette, dark, largeTargets } = useTheme();
   const run = useAction();
-  let bg = palette.surface;
-  let border = palette.lineStrong;
+  let bg = palette.surface2;
+  let border = 'transparent';
   let color = palette.ink;
   if (plain) {
     bg = 'transparent';
@@ -672,20 +643,20 @@ export function IconBtn({
       accessibilityLabel={label}
       accessibilityState={{ disabled: !!action.disabled, expanded: !!expanded }}
       style={({ pressed }) => ({
-        width: largeTargets ? 54 : 48,
-        height: largeTargets ? 54 : 48,
+        width: largeTargets ? 50 : 38,
+        height: largeTargets ? 50 : 38,
         flexShrink: 0,
-        borderRadius: largeTargets ? 27 : 24,
-        borderWidth: 1.5,
+        borderRadius: largeTargets ? 25 : 19,
+        borderWidth: 1,
         borderColor: border,
         backgroundColor: bg,
         alignItems: 'center',
         justifyContent: 'center',
-        opacity: action.disabled ? 0.38 : pressed ? 0.85 : 1,
+        opacity: action.disabled ? 0.38 : pressed ? 0.75 : 1,
         transform: pressed && !action.disabled ? [{ scale: scale.iconButton }] : [],
       })}
     >
-      <Icon name={icon} size={20} color={color} />
+      <Icon name={icon} size={19} color={color} />
     </Pressable>
   );
 }
@@ -740,16 +711,13 @@ export function Chip({
   const { palette, dark, largeTargets } = useTheme();
   const nav = useNav();
   const selectionScale = useSelectionScale(!!on);
-  let bg = palette.surface;
-  let border = palette.lineStrong;
+  let bg = palette.surface2;
   let color = palette.ink;
   if (on && tone === 'lime') {
     bg = palette.lime;
-    border = dark ? palette.lime : palette.ink;
     color = palette.brandInk;
   } else if (on) {
     bg = dark ? palette.surface3 : palette.ink;
-    border = dark ? palette.lime : palette.ink;
     color = dark ? palette.ink : palette.onInk;
   }
   const press = () => {
@@ -774,12 +742,12 @@ export function Chip({
         accessibilityLabel={accessibilityLabel}
         accessibilityState={{ selected: !!on, disabled: !!disabled }}
         style={({ pressed }) => ({
-          minHeight: largeTargets ? 54 : 48,
+          minHeight: largeTargets ? 54 : 42,
           borderRadius: 999,
-          borderWidth: 1.5,
-          borderColor: border,
+          borderWidth: 0,
+          borderColor: 'transparent',
           backgroundColor: bg,
-          paddingHorizontal: 12,
+          paddingHorizontal: 14,
           paddingVertical: 9,
           flexDirection: 'row',
           alignItems: 'center',
@@ -805,7 +773,7 @@ export function ChipRow({ children, style }: PropsWithChildren<{ style?: StylePr
 }
 
 /** Medidas do trilho; o indicador usa as mesmas bordas/padding/gap do container. */
-const SEG_BORDER = 1.5;
+const SEG_BORDER = 0;
 const SEG_PADDING = 4;
 const SEG_GAP = 4;
 
@@ -870,9 +838,7 @@ export function Seg({ children, style }: PropsWithChildren<{ style?: StyleProp<V
         {
           flexDirection: 'row',
           backgroundColor: palette.surface2,
-          borderWidth: SEG_BORDER,
-          borderColor: palette.lineStrong,
-          borderRadius: 12,
+          borderRadius: 14,
           padding: SEG_PADDING,
           gap: SEG_GAP,
           position: 'relative',
@@ -889,11 +855,14 @@ export function Seg({ children, style }: PropsWithChildren<{ style?: StyleProp<V
             bottom: SEG_BORDER + SEG_PADDING,
             left: SEG_BORDER + SEG_PADDING,
             width: itemWidth,
-            borderRadius: 8,
-            backgroundColor: dark ? palette.lime : palette.ink,
-            // Mesma largura nos dois temas: transparente no claro não pinta.
-            borderWidth: 1,
-            borderColor: dark ? palette.lime : 'transparent',
+            borderRadius: 11,
+            backgroundColor: dark ? palette.surface3 : palette.surface,
+            shadowColor,
+            shadowOpacity: dark ? 0 : 0.06,
+            shadowRadius: 6,
+            shadowOffset: { width: 0, height: 2 },
+            elevation: 0,
+            zIndex: 0,
             transform: [{ translateX: travel }],
           }}
         />
@@ -908,12 +877,22 @@ export function SegBtn({
   on,
   go,
   onPress,
-}: PropsWithChildren<{ on?: boolean; go?: string; onPress?: () => void }>) {
-  const { palette, dark, largeTargets } = useTheme();
+  count,
+}: PropsWithChildren<{
+  on?: boolean;
+  go?: string;
+  onPress?: () => void;
+  /** Contagem em slot de largura fixa: não muda a geometria das abas. */
+  count?: number;
+}>) {
+  const { palette, largeTargets } = useTheme();
   const nav = useNav();
   const selectionScale = useSelectionScale(!!on);
+  const color = on ? palette.ink : palette.muted;
   return (
-    <Animated.View style={{ flex: 1, minWidth: 0, transform: [{ scale: selectionScale }] }}>
+    <Animated.View
+      style={{ flex: 1, minWidth: 0, zIndex: 1, transform: [{ scale: selectionScale }] }}
+    >
       <Pressable
         onPress={() => (go ? nav.go(go) : onPress?.())}
         accessibilityRole="button"
@@ -921,8 +900,8 @@ export function SegBtn({
         style={({ pressed }) => ({
           flex: 1,
           minWidth: 0,
-          minHeight: largeTargets ? 54 : 48,
-          borderRadius: 8,
+          minHeight: largeTargets ? 54 : 38,
+          borderRadius: 11,
           paddingHorizontal: 4,
           paddingVertical: 6,
           alignItems: 'center',
@@ -931,21 +910,49 @@ export function SegBtn({
           opacity: pressed ? 0.88 : 1,
         })}
       >
-        <Text
-          numberOfLines={1}
-          adjustsFontSizeToFit
-          minimumFontScale={0.78}
-          maxFontSizeMultiplier={1.2}
+        <View
           style={{
-            fontSize: 13,
-            lineHeight: 17,
-            fontWeight: '800',
-            color: on ? (dark ? palette.brandInk : palette.onInk) : palette.muted,
-            textAlign: 'center',
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 4,
+            minWidth: 0,
           }}
         >
-          {children}
-        </Text>
+          <Text
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.78}
+            maxFontSizeMultiplier={1.2}
+            style={{
+              flexShrink: 1,
+              fontSize: 13,
+              lineHeight: 17,
+              fontWeight: on ? '800' : '600',
+              color,
+              textAlign: 'center',
+            }}
+          >
+            {children}
+          </Text>
+          {count !== undefined ? (
+            <Text
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.2}
+              style={{
+                minWidth: 16,
+                textAlign: 'right',
+                fontSize: 11,
+                lineHeight: 15,
+                fontWeight: '800',
+                fontVariant: ['tabular-nums'],
+                color,
+              }}
+            >
+              {count > 99 ? '99+' : count}
+            </Text>
+          ) : null}
+        </View>
       </Pressable>
     </Animated.View>
   );
@@ -2129,9 +2136,7 @@ export function CardList({ children }: PropsWithChildren) {
   return (
     <View
       style={{
-        backgroundColor: palette.surface,
-        borderWidth: 1.5,
-        borderColor: palette.lineSubtle,
+        backgroundColor: palette.surface2,
         borderRadius: space.radius,
         overflow: 'hidden',
       }}
@@ -2187,19 +2192,21 @@ export function PlayerRow({
   name,
   role,
   identity,
+  avatarUrl,
   cap,
   badge,
 }: {
   name: string;
   role: string;
   identity?: Partial<VisualIdentity> | null;
+  avatarUrl?: string | null;
   cap?: boolean;
   badge?: ReactNode;
 }) {
   const { palette } = useTheme();
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 6 }}>
-      <IdentityBadge identity={identity} size={30} palette={palette} />
+      <PlayerAvatar size={30} avatarUrl={avatarUrl} identity={identity} />
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text style={{ fontSize: 12.5, lineHeight: 14, fontWeight: '700', color: palette.ink }}>
           {name}
@@ -2218,7 +2225,12 @@ export function TeamCard({
   badge,
 }: {
   name: string;
-  players: { name: string; role: string; identity?: Partial<VisualIdentity> | null }[];
+  players: {
+    name: string;
+    role: string;
+    identity?: Partial<VisualIdentity> | null;
+    avatarUrl?: string | null;
+  }[];
   badge?: ReactNode;
 }) {
   const { palette } = useTheme();
@@ -2259,6 +2271,7 @@ export function TeamCard({
           name={player.name}
           role={player.role}
           identity={player.identity}
+          avatarUrl={player.avatarUrl}
         />
       ))}
     </View>
@@ -2280,6 +2293,8 @@ export function Page({
   hideHeader,
   scroll = true,
   onBack,
+  brandHeader,
+  footer,
   refreshControl,
 }: PropsWithChildren<{
   title?: string;
@@ -2298,10 +2313,19 @@ export function Page({
    * formulário sujo). Sem a prop, o comportamento continua sendo `nav.back()`.
    */
   onBack?: () => void;
+  /**
+   * Cabeçalho editorial das telas do protótipo: wordmark JOGA + ponto vermelho
+   * à esquerda, ações circulares e voltar à direita. O título da página não é
+   * impresso — o herói da própria tela cumpre esse papel.
+   */
+  brandHeader?: boolean;
+  /** Ação fixa fora do scroll (CTA de rodapé do protótipo). */
+  footer?: ReactNode;
   /** Pull-to-refresh opcional; o indicador não esconde o conteúdo atual. */
   refreshControl?: ReactElement<RefreshControlProps>;
 }>) {
   const { palette, contentBottomInset } = useTheme();
+  const [footerHeight, setFooterHeight] = useState(0);
   const nav = useNav();
   const scrollRef = useRef<ScrollViewInstance>(null);
   const scrollKey = `${nav.id}:${JSON.stringify(nav.params ?? {})}`;
@@ -2319,7 +2343,88 @@ export function Page({
     }
   };
 
-  const header = hideHeader ? null : (
+  const backButton =
+    back && nav.canGoBack ? (
+      onBack ? (
+        <IconBtn icon="back" label="Voltar" plain onPress={onBack} />
+      ) : (
+        <IconBtn icon="back" label="Voltar" plain back />
+      )
+    ) : null;
+
+  const header = hideHeader ? null : brandHeader ? (
+    <View style={{ gap: 6, paddingBottom: title ? 4 : 0, zIndex: 5 }}>
+      <View
+        style={{
+          minHeight: 54,
+          paddingTop: 8,
+          paddingBottom: 2,
+          marginHorizontal: flush ? 16 : 0,
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 10,
+          backgroundColor: 'transparent',
+        }}
+      >
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+          <Text
+            accessibilityRole={title ? undefined : 'header'}
+            accessibilityLabel="JOGA"
+            maxFontSizeMultiplier={1.2}
+            style={{
+              fontFamily: displayFamily,
+              fontSize: 24,
+              lineHeight: 26,
+              letterSpacing: 0.6,
+              textTransform: 'uppercase',
+              color: palette.ink,
+              includeFontPadding: false,
+            }}
+          >
+            JOGA
+          </Text>
+          <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: palette.lime }} />
+        </View>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          {rightNode ??
+            (right ? <IconBtn icon={right} label={title ?? 'Ação'} go={rightGo} /> : null)}
+          {backButton}
+        </View>
+      </View>
+      {title ? (
+        <View style={{ paddingTop: 2, gap: 4 }}>
+          <Text
+            accessibilityRole="header"
+            numberOfLines={2}
+            adjustsFontSizeToFit
+            minimumFontScale={0.65}
+            maxFontSizeMultiplier={1.1}
+            style={{
+              fontFamily: displayFamily,
+              fontSize: 40,
+              lineHeight: 36,
+              letterSpacing: -0.9,
+              textTransform: 'uppercase',
+              color: palette.ink,
+              includeFontPadding: false,
+            }}
+          >
+            {title}
+          </Text>
+          {sub ? (
+            <Text
+              numberOfLines={2}
+              maxFontSizeMultiplier={1.3}
+              style={{ fontSize: 13, lineHeight: 18, color: palette.muted }}
+            >
+              {sub}
+            </Text>
+          ) : null}
+        </View>
+      ) : null}
+    </View>
+  ) : (
     <View
       style={{
         minHeight: 54,
@@ -2329,17 +2434,11 @@ export function Page({
         flexDirection: 'row',
         alignItems: 'center',
         gap: 10,
-        backgroundColor: palette.bg,
+        backgroundColor: 'transparent',
         zIndex: 5,
       }}
     >
-      {back && nav.canGoBack ? (
-        onBack ? (
-          <IconBtn icon="back" label="Voltar" plain onPress={onBack} />
-        ) : (
-          <IconBtn icon="back" label="Voltar" plain back />
-        )
-      ) : null}
+      {backButton}
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text
           accessibilityRole="header"
@@ -2349,10 +2448,9 @@ export function Page({
           maxFontSizeMultiplier={1.2}
           style={{
             fontSize: 16,
-            lineHeight: 18,
-            fontWeight: '900',
-            letterSpacing: 0.4,
-            textTransform: 'uppercase',
+            lineHeight: 19,
+            fontWeight: '800',
+            letterSpacing: -0.1,
             color: palette.ink,
           }}
         >
@@ -2372,26 +2470,56 @@ export function Page({
     </View>
   );
 
+  const footerNode = footer ? (
+    <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom: 0 }}>
+      <BottomScrim height={footerHeight + 28} color={palette.bg} />
+      <View
+        onLayout={(event) => {
+          const next = Math.round(event.nativeEvent.layout.height);
+          if (Math.abs(next - footerHeight) > 1) {
+            setFooterHeight(next);
+          }
+        }}
+        style={{
+          paddingHorizontal: flush ? 0 : space.screenX,
+          paddingTop: 10,
+          paddingBottom: 12 + contentBottomInset,
+        }}
+      >
+        {footer}
+      </View>
+    </View>
+  ) : null;
+
   if (!scroll) {
     return (
-      <KeyboardAvoidingView style={{ flex: 1, backgroundColor: palette.bg }} behavior="padding">
+      <KeyboardAvoidingView
+        style={{ flex: 1, backgroundColor: palette.bg, position: 'relative' }}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        keyboardVerticalOffset={0}
+      >
         <View
           style={{
             flex: 1,
-            paddingHorizontal: flush ? 0 : 16,
-            paddingBottom: contentBottomInset,
+            paddingHorizontal: flush ? 0 : space.screenX,
+            paddingBottom: footerNode ? footerHeight + 16 : contentBottomInset,
             alignItems: center ? 'center' : 'stretch',
           }}
         >
           {header}
-          <View style={{ flex: 1, gap: 14 }}>{children}</View>
+          <View style={{ flex: 1, gap: space.gap }}>{children}</View>
         </View>
+        {footerNode}
       </KeyboardAvoidingView>
     );
   }
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: palette.bg }} behavior="padding">
+    <KeyboardAvoidingView
+      style={{ flex: 1, backgroundColor: palette.bg, position: 'relative' }}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={0}
+    >
       <ScrollView
         ref={scrollRef}
         style={{ flex: 1 }}
@@ -2405,9 +2533,9 @@ export function Page({
         onLayout={restoreOffset}
         onContentSizeChange={restoreOffset}
         contentContainerStyle={{
-          paddingHorizontal: flush ? 0 : 16,
-          paddingBottom: 26 + contentBottomInset,
-          gap: 14,
+          paddingHorizontal: flush ? 0 : space.screenX,
+          paddingBottom: footerNode ? footerHeight + 16 : 26 + contentBottomInset,
+          gap: space.gap,
           alignItems: center ? 'center' : 'stretch',
         }}
         showsVerticalScrollIndicator={false}
@@ -2415,6 +2543,7 @@ export function Page({
         {header}
         {children}
       </ScrollView>
+      {footerNode}
     </KeyboardAvoidingView>
   );
 }
@@ -2431,23 +2560,28 @@ export function Range({
   onChange: (value: number) => void;
 }) {
   const { palette } = useTheme();
-  const [width, setWidth] = useState(0);
-  const ratio = (value - min) / (max - min);
+  const widthRef = useRef(0);
+  const ratio = Math.max(0, Math.min(1, (value - min) / Math.max(1, max - min)));
+  const update = (x: number) => {
+    const width = widthRef.current;
+    if (!width) {
+      return;
+    }
+    const next = Math.max(0, Math.min(1, x / width));
+    onChange(Math.round(min + next * (max - min)));
+  };
   return (
-    <Pressable
-      onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
-      onPress={(event) => {
-        if (!width) {
-          return;
-        }
-        const next = Math.max(0, Math.min(1, event.nativeEvent.locationX / width));
-        onChange(Math.round(min + next * (max - min)));
+    <View
+      onStartShouldSetResponder={() => true}
+      onMoveShouldSetResponder={() => true}
+      onResponderGrant={(event) => update(event.nativeEvent.locationX)}
+      onResponderMove={(event) => update(event.nativeEvent.locationX)}
+      onLayout={(event) => {
+        widthRef.current = event.nativeEvent.layout.width;
       }}
-      style={({ pressed }) => ({
-        height: 40,
-        justifyContent: 'center',
-        opacity: pressed ? 0.85 : 1,
-      })}
+      style={{ height: 44, justifyContent: 'center' }}
+      accessibilityRole="adjustable"
+      accessibilityValue={{ min, max, now: value }}
     >
       <View style={{ height: 4, borderRadius: 2, backgroundColor: palette.progressTrack }}>
         <View
@@ -2472,33 +2606,49 @@ export function Range({
           borderColor: palette.surface,
         }}
       />
-    </Pressable>
+    </View>
   );
 }
 
 export function WelcomeCourt() {
   return (
     <Svg viewBox="0 0 340 150" width="100%" height={150}>
-      <SvgRect width="340" height="150" fill="#15171A" />
+      <SvgRect width="340" height="150" fill={courtArt.welcomeBg} />
       <SvgRect
         x="24"
         y="14"
         width="292"
         height="100"
         rx="5"
-        fill="#1E2125"
-        stroke="#383D43"
+        fill={courtArt.welcomeSurface}
+        stroke={courtArt.line}
         strokeWidth={2}
       />
-      <SvgPath d="M170 14v100M24 64h292" stroke="#383D43" strokeWidth={2} />
-      <SvgCircle cx="170" cy="64" r="22" fill="none" stroke="#383D43" strokeWidth={2} />
-      <SvgRect x="24" y="38" width="38" height="52" fill="none" stroke="#383D43" strokeWidth={2} />
-      <SvgRect x="278" y="38" width="38" height="52" fill="none" stroke="#383D43" strokeWidth={2} />
-      <SvgCircle cx="296" cy="32" r="10" fill="#E53935" />
-      <SvgText x="24" y="136" fontSize="9" fontFamily="Arial" fill="#A6ABB1">
+      <SvgPath d="M170 14v100M24 64h292" stroke={courtArt.line} strokeWidth={2} />
+      <SvgCircle cx="170" cy="64" r="22" fill="none" stroke={courtArt.line} strokeWidth={2} />
+      <SvgRect
+        x="24"
+        y="38"
+        width="38"
+        height="52"
+        fill="none"
+        stroke={courtArt.line}
+        strokeWidth={2}
+      />
+      <SvgRect
+        x="278"
+        y="38"
+        width="38"
+        height="52"
+        fill="none"
+        stroke={courtArt.line}
+        strokeWidth={2}
+      />
+      <SvgCircle cx="296" cy="32" r="10" fill={courtArt.accent} />
+      <SvgText x="24" y="136" fontSize="9" fontFamily="Arial" fill={courtArt.caption}>
         QUADRA · ILUSTRAÇÃO
       </SvgText>
-      <SvgText x="250" y="136" fontSize="9" fontFamily="Arial" fill="#A6ABB1">
+      <SvgText x="250" y="136" fontSize="9" fontFamily="Arial" fill={courtArt.caption}>
         JOGA
       </SvgText>
     </Svg>
@@ -2507,9 +2657,9 @@ export function WelcomeCourt() {
 
 export function PhotoCourt({ tone = 'green' }: { tone?: 'green' | 'blue' | 'orange' }) {
   const tones: Record<'green' | 'blue' | 'orange', [string, string, string]> = {
-    green: ['#E7EAE7', '#D5D9D6', '#62686E'],
-    blue: ['#E7EAE7', '#D5D9D6', '#62686E'],
-    orange: ['#E7EAE7', '#D5D9D6', '#E53935'],
+    green: [courtArt.photoBg, courtArt.photoSurface, courtArt.photoStroke],
+    blue: [courtArt.photoBg, courtArt.photoSurface, courtArt.photoStroke],
+    orange: [courtArt.photoBg, courtArt.photoSurface, courtArt.accent],
   };
   const [bg, surface, stroke] = tones[tone];
   return (
@@ -2630,7 +2780,7 @@ export function QrSvg({ seed = 7, size = 168 }: { seed?: number; size?: number }
   }
   return (
     <Svg width={size} height={size} viewBox="0 0 84 84">
-      <SvgRect width="84" height="84" fill="#F1F3F0" />
+      <SvgRect width="84" height="84" fill={courtArt.placeholderLight} />
       {cells.map((cell, index) => (
         <SvgRect
           key={index}
@@ -2638,7 +2788,7 @@ export function QrSvg({ seed = 7, size = 168 }: { seed?: number; size?: number }
           y={cell.y}
           width={cellSize}
           height={cellSize}
-          fill="#17191B"
+          fill={courtArt.placeholderInk}
         />
       ))}
     </Svg>

@@ -3,8 +3,11 @@ import {
   AccessibilityInfo,
   BackHandler,
   FlatList,
+  Image,
+  Keyboard,
   Pressable,
   RefreshControl,
+  useWindowDimensions,
   View,
 } from 'react-native';
 
@@ -51,13 +54,23 @@ import {
   memberDisplayName,
   mergeChatRows,
   myRoleLabel,
-  normalizeTagInput,
   sortMembers,
-  tagIsValid,
-  tagPayload,
   type ChatRow,
 } from '../state/clanSocial';
 import { lobbyIdFromQueue } from '../state/queueState';
+import { createFocusPoll } from '../state/focusPoll';
+import {
+  EMPTY_SOCIAL_OVERLAY,
+  acceptRequestOverlay,
+  handleIncomingOverlay,
+  handleOutgoingOverlay,
+  reconcileOverlay,
+  removeFriendOverlay,
+  visibleFriends,
+  visibleIncoming,
+  visibleOutgoing,
+} from '../state/socialOverlay';
+import { eloFromProgress } from '../state/elo';
 import { notificationRouteFor } from '../state/notificationRoutes';
 import { friendSearchPrefill } from '../state/profileState';
 import {
@@ -74,6 +87,10 @@ import { IdentityBadge } from '../ui/IdentityBadge';
 import { catalogVersionOf, identityFromSeed, isLocalVisualCatalog } from '../ui/identity';
 import { chatEmoteOptions, emoteSpokenText, emoteToken, parseEmoteBody } from '../ui/emote';
 import { Icon } from '../ui/icons';
+import { useEditorialArt, Kicker, Muted, SectionTitle } from '../ui/editorial';
+import { PlayerAvatar } from '../ui/PlayerAvatar';
+import { friendIsOnline } from '../state/avatar';
+import { displayFamily } from '../ui/theme';
 import {
   Badge,
   Btn,
@@ -102,7 +119,7 @@ import {
   TextBtn,
   Txt,
 } from '../ui/kit';
-import { divisionLabel, formatTime, number, shortDateTime } from '../ui/datetime';
+import { divisionLabel, dateOnly, formatTime, number, shortDateTime } from '../ui/datetime';
 import { Text } from '../ui/text';
 import type { ScreenDef } from './types';
 
@@ -221,6 +238,8 @@ function FormatPicker({
   );
 }
 
+let friendsTabCache = 'Amigos';
+
 function Friends() {
   const nav = useNav();
   const { palette } = useTheme();
@@ -232,14 +251,47 @@ function Friends() {
     blocks,
     socialFailures,
     loadSocial,
+    unreadNotifications,
   } = useApp();
   const token = session?.accessToken ?? null;
-  const [tab, setTab] = useState('Amigos');
+  const { width: screenWidth } = useWindowDimensions();
+  const heroHeight = 310;
+  const [heroWidth, setHeroWidth] = useState(screenWidth + 40);
+  const socialArt = useEditorialArt('socialAlt');
+  const [tab, setTabState] = useState(friendsTabCache);
+  const setTab = useCallback((next: string) => {
+    friendsTabCache = next;
+    setTabState(next);
+  }, []);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<{ id: string; action: string } | null>(null);
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
   const mutationLock = useRef(false);
+  const pendingIds = useRef<Set<string>>(new Set());
+  const [overlay, setOverlay] = useState(EMPTY_SOCIAL_OVERLAY);
   const mounted = useRef(true);
+
+  const friendsList = useMemo(() => visibleFriends(friends, overlay), [friends, overlay]);
+  const incoming = useMemo(
+    () => visibleIncoming(friendRequestsIncoming, overlay),
+    [friendRequestsIncoming, overlay],
+  );
+  const outgoing = useMemo(
+    () => visibleOutgoing(friendRequestsOutgoing, overlay),
+    [friendRequestsOutgoing, overlay],
+  );
+
+  // Remove do overlay o que o GET já refletiu; mantém o que ainda está stale.
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setOverlay((current) =>
+      reconcileOverlay(current, {
+        friends,
+        incoming: friendRequestsIncoming,
+        outgoing: friendRequestsOutgoing,
+      }),
+    );
+  }, [friends, friendRequestsIncoming, friendRequestsOutgoing]);
 
   useEffect(() => {
     mounted.current = true;
@@ -274,8 +326,18 @@ function Friends() {
     void refresh();
   });
 
+  // Enquanto a aba de amigos estiver no topo, um refresh leve mantém a presença
+  // (online/offline) próxima do servidor. O foco imediato é do useScreenFocus.
+  useEffect(() => {
+    const poll = createFocusPoll({ refresh: () => refresh(), immediate: false });
+    if (nav.id === 'friends') {
+      poll.focus();
+    }
+    return () => poll.blur();
+  }, [nav.id, refresh]);
+
   const friendsFailed = socialFailures.includes('friends');
-  const friendsFatal = !loading && friendsFailed && friends.length === 0;
+  const friendsFatal = !loading && friendsFailed && friendsList.length === 0;
   const partialFailure = !loading && !friendsFatal && socialFailures.length > 0;
 
   const retry = () => {
@@ -308,15 +370,19 @@ function Friends() {
     action: string,
     run: (value: string) => Promise<unknown>,
     successMessage: string,
+    optimistic?: () => void,
   ) => {
-    if (!token || mutationLock.current) {
+    if (!token || mutationLock.current || pendingIds.current.has(id)) {
       return;
     }
     mutationLock.current = true;
+    pendingIds.current.add(id);
     setBusy({ id, action });
     clearRowError(id);
     try {
       await run(token);
+      // Antes do GET: a lista/contador refletem a ação imediatamente.
+      optimistic?.();
       if (mounted.current) {
         nav.toast(successMessage);
       }
@@ -326,12 +392,20 @@ function Friends() {
         return;
       }
       const code = apiErrorCode(error);
-      setRowErrors((current) => ({ ...current, [id]: friendErrorCopy(code) }));
-      if (code === 'friendship_not_found' || code === 'user_not_found') {
+      // Corrida: o servidor já concluiu a ação; reconciliar sem erro enganoso.
+      if (
+        code === 'friendship_not_found' ||
+        code === 'user_not_found' ||
+        code === 'already_friends'
+      ) {
+        optimistic?.();
         void refresh();
+      } else {
+        setRowErrors((current) => ({ ...current, [id]: friendErrorCopy(code) }));
       }
     } finally {
       mutationLock.current = false;
+      pendingIds.current.delete(id);
       if (mounted.current) {
         setBusy(null);
       }
@@ -344,6 +418,7 @@ function Friends() {
       'accept',
       (value) => api.social.acceptFriend(value, request.id),
       'Pedido aceito. Agora vocês são amigos.',
+      () => setOverlay((current) => acceptRequestOverlay(current, request)),
     );
 
   const declineRequest = (request: FriendRequest) =>
@@ -352,6 +427,7 @@ function Friends() {
       'decline',
       (value) => api.social.declineFriendRequest(value, request.id),
       'Pedido recusado.',
+      () => setOverlay((current) => handleIncomingOverlay(current, request.id)),
     );
 
   const cancelRequest = (request: FriendRequest) =>
@@ -360,6 +436,7 @@ function Friends() {
       'cancel',
       (value) => api.social.cancelFriendRequest(value, request.id),
       'Pedido cancelado.',
+      () => setOverlay((current) => handleOutgoingOverlay(current, request.id)),
     );
 
   const removeFriend = (friendId: string) =>
@@ -368,6 +445,7 @@ function Friends() {
       'remove',
       (value) => api.social.removeFriend(value, friendId),
       'Amizade removida.',
+      () => setOverlay((current) => removeFriendOverlay(current, friendId)),
     );
 
   const unblock = (userId: string) =>
@@ -379,48 +457,238 @@ function Friends() {
     );
 
   const tabs = ['Amigos', 'Solicitações', 'Bloqueados'];
-  const tabLabel = (item: string) =>
-    item === 'Solicitações' && friendRequestsIncoming.length > 0
-      ? `${item} (${friendRequestsIncoming.length})`
-      : item;
+  const countFor = (item: string) => {
+    if (item === 'Amigos') {
+      return friendsList.length;
+    }
+    if (item === 'Solicitações') {
+      return incoming.length;
+    }
+    return blocks.length;
+  };
 
   const isBusy = (id: string, action: string) => busy?.id === id && busy.action === action;
+  const orderedFriends = [...friendsList].sort((left, right) => {
+    const presence = Number(friendIsOnline(right.online)) - Number(friendIsOnline(left.online));
+    if (presence !== 0) {
+      return presence;
+    }
+    return playerHandle(left.display_name, left.tag).localeCompare(
+      playerHandle(right.display_name, right.tag),
+      'pt-BR',
+    );
+  });
+  const onlineFriends = orderedFriends.filter((friend) => friendIsOnline(friend.online));
+  const offlineFriends = orderedFriends.filter((friend) => !friendIsOnline(friend.online));
+  const renderFriendRow = (
+    friend: (typeof friends)[number],
+    index: number,
+    all: (typeof friends)[number][],
+  ) => (
+    <ListRow
+      key={friend.user_id}
+      last={index === all.length - 1}
+      onPress={() =>
+        nav.go('profile-other', {
+          userId: friend.user_id,
+          name: friend.display_name ?? 'Jogador',
+          tag: friend.tag,
+        })
+      }
+    >
+      <View>
+        <PlayerAvatar
+          size={34}
+          identity={identityFromSeed(friend.user_id)}
+          avatarUrl={friend.avatar_url}
+        />
+        {friendIsOnline(friend.online) ? (
+          <View
+            pointerEvents="none"
+            style={{
+              position: 'absolute',
+              right: -1,
+              bottom: -1,
+              width: 10,
+              height: 10,
+              borderRadius: 5,
+              backgroundColor: palette.green,
+              borderWidth: 2,
+              borderColor: palette.surface,
+            }}
+          />
+        ) : null}
+      </View>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
+          {playerHandle(friend.display_name, friend.tag)}
+        </Text>
+        <Text style={{ fontSize: 13, color: palette.muted }}>
+          {friendIsOnline(friend.online) ? 'Online agora' : 'Offline'}
+        </Text>
+        {rowErrors[friend.user_id] ? (
+          <Txt variant="tiny" color="red">
+            {rowErrors[friend.user_id]}
+          </Txt>
+        ) : null}
+      </View>
+      <Btn
+        tone="ghost"
+        small
+        block={false}
+        disabled={isBusy(friend.user_id, 'remove')}
+        onPress={() => removeFriend(friend.user_id)}
+      >
+        {isBusy(friend.user_id, 'remove') ? 'Removendo.' : 'Remover'}
+      </Btn>
+    </ListRow>
+  );
+  const heroScale = Math.max(heroWidth / 512, heroHeight / 382);
+  const artWidth = 512 * heroScale;
+  const artHeight = 382 * heroScale;
+
+  const headerActions = (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+      <Pressable
+        onPress={() => nav.go('add-friend')}
+        accessibilityRole="button"
+        style={({ pressed }) => ({
+          paddingHorizontal: 14,
+          paddingVertical: 8,
+          borderRadius: 999,
+          backgroundColor: palette.lime,
+          opacity: pressed ? 0.85 : 1,
+        })}
+      >
+        <Text style={{ fontSize: 12, lineHeight: 15, fontWeight: '800', color: palette.brandInk }}>
+          + Adicionar amigo
+        </Text>
+      </Pressable>
+      <View>
+        <IconBtn icon="bell" label="Notificações" go="notifications" />
+        {unreadNotifications > 0 ? (
+          <View
+            pointerEvents="none"
+            style={{
+              position: 'absolute',
+              top: -3,
+              right: -3,
+              minWidth: 18,
+              height: 18,
+              borderRadius: 9,
+              paddingHorizontal: 4,
+              backgroundColor: palette.lime,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Text
+              style={{
+                color: palette.brandInk,
+                fontSize: 10,
+                fontWeight: '900',
+                fontVariant: ['tabular-nums'],
+              }}
+            >
+              {unreadNotifications > 9 ? '9+' : unreadNotifications}
+            </Text>
+          </View>
+        ) : null}
+      </View>
+    </View>
+  );
 
   return (
-    <Page title="Amigos">
-      <CardList>
+    <Page brandHeader rightNode={headerActions}>
+      <View style={{ marginTop: -4 }}>
+        <View
+          onLayout={(event) => {
+            const next = Math.round(event.nativeEvent.layout.width);
+            if (next > 0 && next !== heroWidth) {
+              setHeroWidth(next);
+            }
+          }}
+          style={{ marginHorizontal: -20, height: heroHeight, overflow: 'hidden' }}
+        >
+          <Image
+            source={socialArt}
+            resizeMode="cover"
+            accessibilityIgnoresInvertColors
+            style={{
+              position: 'absolute',
+              left: heroWidth / 2 - 0.505 * artWidth,
+              top: (heroHeight - artHeight) / 2,
+              width: artWidth,
+              height: artHeight,
+            }}
+          />
+        </View>
+        <View style={{ marginTop: 8, gap: 6 }}>
+          <Kicker>
+            {`${friendsList.length} ${friendsList.length === 1 ? 'amigo' : 'amigos'} · comunidade`}
+          </Kicker>
+          <Text
+            maxFontSizeMultiplier={1.1}
+            style={{
+              fontFamily: displayFamily,
+              fontSize: 64,
+              lineHeight: 58,
+              letterSpacing: -1.2,
+              textTransform: 'uppercase',
+              color: palette.ink,
+              includeFontPadding: false,
+            }}
+          >
+            SOCIAL
+          </Text>
+          <Text style={{ maxWidth: 300, fontSize: 13, lineHeight: 18, color: palette.muted }}>
+            Gerencie amigos e solicitações, acesse seu clã e acompanhe o ranking da comunidade.
+          </Text>
+        </View>
+      </View>
+
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          borderTopWidth: 1,
+          borderBottomWidth: 1,
+          borderColor: palette.line,
+          paddingVertical: 10,
+        }}
+      >
         {[
-          {
-            icon: 'clan' as const,
-            title: 'Meu clã',
-            sub: 'Perfil, membros e chat do grupo',
-            go: 'clan',
-          },
-          {
-            icon: 'plus' as const,
-            title: 'Descobrir clãs',
-            sub: 'Entrar em um clã aberto ou criar o seu',
-            go: 'clan-discovery',
-          },
-          {
-            icon: 'trophy' as const,
-            title: 'Ranking',
-            sub: 'Sua posição individual por modalidade',
-            go: 'ranking',
-          },
-        ].map((item, index, all) => (
-          <ListRow key={item.title} last={index === all.length - 1} onPress={() => nav.go(item.go)}>
-            <ListIcon icon={item.icon} />
-            <View style={{ flex: 1 }}>
-              <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
-                {item.title}
-              </Text>
-              <Text style={{ fontSize: 13, color: palette.muted }}>{item.sub}</Text>
-            </View>
-            <Text style={{ color: palette.muted }}>›</Text>
-          </ListRow>
+          { label: 'Meu Clã', go: 'clan' },
+          { label: 'Descobrir clãs', go: 'clan-discovery' },
+          { label: 'Ranking', go: 'ranking' },
+        ].map((item) => (
+          <Pressable
+            key={item.label}
+            onPress={() => nav.go(item.go)}
+            accessibilityRole="button"
+            style={({ pressed }) => ({
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 3,
+              opacity: pressed ? 0.6 : 1,
+            })}
+          >
+            <Text
+              style={{
+                fontSize: 12,
+                lineHeight: 16,
+                fontWeight: item.label === 'Meu Clã' ? '700' : '600',
+                color: item.label === 'Meu Clã' ? palette.ink : palette.muted,
+              }}
+            >
+              {item.label}
+            </Text>
+            <Text style={{ fontSize: 12, color: palette.muted }}>→</Text>
+          </Pressable>
         ))}
-      </CardList>
+      </View>
+
       {loading ? (
         <LoadingState label="Buscando seus amigos." variant="social" />
       ) : friendsFatal ? (
@@ -446,55 +714,53 @@ function Friends() {
           ) : null}
           <Seg>
             {tabs.map((item) => (
-              <SegBtn key={item} on={tab === item} onPress={() => setTab(item)}>
-                {tabLabel(item)}
+              <SegBtn
+                key={item}
+                on={tab === item}
+                count={countFor(item)}
+                onPress={() => setTab(item)}
+              >
+                {item}
               </SegBtn>
             ))}
           </Seg>
           <SegContent value={tab}>
             {tab === 'Amigos' ? (
-              friends.length ? (
-                <CardList>
-                  {friends.map((friend, index) => (
-                    <ListRow
-                      key={friend.user_id}
-                      last={index === friends.length - 1}
-                      onPress={() =>
-                        nav.go('profile-other', {
-                          userId: friend.user_id,
-                          name: friend.display_name ?? 'Jogador',
-                          tag: friend.tag,
-                        })
-                      }
-                    >
-                      <IdentityBadge
-                        size={34}
-                        identity={identityFromSeed(friend.user_id)}
-                        palette={palette}
-                      />
-                      <View style={{ flex: 1, minWidth: 0 }}>
-                        <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
-                          {playerHandle(friend.display_name, friend.tag)}
-                        </Text>
-                        <Text style={{ fontSize: 13, color: palette.muted }}>Amigo</Text>
-                        {rowErrors[friend.user_id] ? (
-                          <Txt variant="tiny" color="red">
-                            {rowErrors[friend.user_id]}
-                          </Txt>
-                        ) : null}
-                      </View>
-                      <Btn
-                        tone="ghost"
-                        small
-                        block={false}
-                        disabled={isBusy(friend.user_id, 'remove')}
-                        onPress={() => removeFriend(friend.user_id)}
+              friendsList.length ? (
+                <View style={{ gap: 12 }}>
+                  {onlineFriends.length ? (
+                    <View style={{ gap: 6 }}>
+                      <Text
+                        style={{
+                          fontSize: 11,
+                          lineHeight: 15,
+                          fontWeight: '800',
+                          letterSpacing: 1.2,
+                          color: palette.muted,
+                        }}
                       >
-                        {isBusy(friend.user_id, 'remove') ? 'Removendo.' : 'Remover'}
-                      </Btn>
-                    </ListRow>
-                  ))}
-                </CardList>
+                        ONLINE
+                      </Text>
+                      <CardList>{onlineFriends.map(renderFriendRow)}</CardList>
+                    </View>
+                  ) : null}
+                  {offlineFriends.length ? (
+                    <View style={{ gap: 6 }}>
+                      <Text
+                        style={{
+                          fontSize: 11,
+                          lineHeight: 15,
+                          fontWeight: '800',
+                          letterSpacing: 1.2,
+                          color: palette.muted,
+                        }}
+                      >
+                        OFFLINE
+                      </Text>
+                      <CardList>{offlineFriends.map(renderFriendRow)}</CardList>
+                    </View>
+                  ) : null}
+                </View>
               ) : (
                 <EmptyState
                   title="Nenhum amigo ainda"
@@ -504,10 +770,10 @@ function Friends() {
             ) : tab === 'Solicitações' ? (
               <>
                 <Txt variant="h3">Recebidos</Txt>
-                {friendRequestsIncoming.length ? (
+                {incoming.length ? (
                   <CardList>
-                    {friendRequestsIncoming.map((request, index) => (
-                      <ListRow key={request.id} last={index === friendRequestsIncoming.length - 1}>
+                    {incoming.map((request, index) => (
+                      <ListRow key={request.id} last={index === incoming.length - 1}>
                         <IdentityBadge
                           size={34}
                           identity={identityFromSeed(request.counterpart_id)}
@@ -561,10 +827,10 @@ function Friends() {
                   </Card>
                 )}
                 <Txt variant="h3">Enviados</Txt>
-                {friendRequestsOutgoing.length ? (
+                {outgoing.length ? (
                   <CardList>
-                    {friendRequestsOutgoing.map((request, index) => (
-                      <ListRow key={request.id} last={index === friendRequestsOutgoing.length - 1}>
+                    {outgoing.map((request, index) => (
+                      <ListRow key={request.id} last={index === outgoing.length - 1}>
                         <IdentityBadge
                           size={34}
                           identity={identityFromSeed(request.counterpart_id)}
@@ -653,9 +919,6 @@ function Friends() {
       <Notice tone="blue" icon="shield">
         Convidar para lobby só é possível com amizade aceita e sem bloqueio.
       </Notice>
-      <Btn tone="primary" icon="plus" go="add-friend">
-        Adicionar amigo
-      </Btn>
     </Page>
   );
 }
@@ -916,7 +1179,7 @@ function AddFriend() {
     busy?.userId === userId && busy.action === action;
 
   return (
-    <Page title="Adicionar amigo">
+    <Page brandHeader title="Adicionar amigo">
       <Txt variant="lead">
         Procure pelo nome de exibição, pela tag, ou pelos dois. O telefone nunca é usado como busca.
       </Txt>
@@ -1081,7 +1344,7 @@ function AddFriend() {
 
 function ClanProfile() {
   const nav = useNav();
-  const { palette } = useTheme();
+  const { palette, dark } = useTheme();
   const { clan, clanMembers, clanMessages, loadClan, session } = useApp();
   const token = session?.accessToken ?? null;
   const clanId = clan?.id ?? null;
@@ -1146,14 +1409,14 @@ function ClanProfile() {
   }, [loadClan, retryTick]);
   if (loading && !clan) {
     return (
-      <Page title="Clã">
+      <Page brandHeader title="Clã">
         <LoadingState label="Buscando seu clã." variant="clan" />
       </Page>
     );
   }
   if (failed && !clan) {
     return (
-      <Page title="Clã">
+      <Page brandHeader title="Clã">
         <StateScreen
           icon="wifi-off"
           title="Não foi possível carregar seu clã"
@@ -1175,7 +1438,7 @@ function ClanProfile() {
   }
   if (!clan) {
     return (
-      <Page title="Clã">
+      <Page brandHeader title="Clã">
         <EmptyState
           title="Você ainda não tem clã"
           text="Entre em um clã aberto ou crie o seu para jogar com o grupo."
@@ -1193,6 +1456,8 @@ function ClanProfile() {
       </Page>
     );
   }
+  const lastMessage = clanMessages.length ? clanMessages[clanMessages.length - 1] : null;
+  const roster = clanMembers.slice(0, 4);
   const requestsInfoForClan = requestsInfo?.clanId === clanId ? requestsInfo : null;
   const pendingRequests = requestsInfoForClan?.count ?? null;
   const requestsFailed = !!requestsInfoForClan?.failed;
@@ -1227,9 +1492,28 @@ function ClanProfile() {
       go: 'clan-settings',
     },
   ];
-
   return (
-    <Page title={clan.name}>
+    <Page
+      brandHeader
+      rightNode={
+        <Pressable
+          onPress={() => nav.go('clan-settings')}
+          accessibilityRole="button"
+          accessibilityLabel="Configurações do clã"
+          style={({ pressed }) => ({
+            width: 38,
+            height: 38,
+            borderRadius: 19,
+            backgroundColor: palette.surface2,
+            alignItems: 'center',
+            justifyContent: 'center',
+            opacity: pressed ? 0.75 : 1,
+          })}
+        >
+          <Icon name="gear" size={18} color={palette.ink} />
+        </Pressable>
+      }
+    >
       {failed ? (
         <View style={{ gap: 6 }}>
           <Notice tone="orange" icon="alert">
@@ -1238,65 +1522,171 @@ function ClanProfile() {
           <TextBtn onPress={() => setRetryTick((value) => value + 1)}>Tentar novamente</TextBtn>
         </View>
       ) : null}
-      <Card tone="ink">
-        <Row between>
-          <Badge tone={clan.join_policy === 'open' ? 'lime' : 'default'}>
-            {joinPolicyLabel(clan.join_policy)}
-          </Badge>
-          <Badge>
-            {clan.members}/{clan.max_members}
-          </Badge>
-        </Row>
-        <Row style={{ marginTop: 12 }}>
+
+      <View
+        style={{
+          backgroundColor: palette.surface2,
+          borderRadius: 24,
+          padding: 20,
+          gap: 18,
+        }}
+      >
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'flex-start',
+            justifyContent: 'space-between',
+            gap: 16,
+          }}
+        >
+          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+            <Kicker>{`Clã · ${joinPolicyLabel(clan.join_policy)}`}</Kicker>
+            <Text
+              maxFontSizeMultiplier={1.15}
+              style={{
+                fontFamily: displayFamily,
+                fontSize: 42,
+                lineHeight: 38,
+                letterSpacing: -0.8,
+                textTransform: 'uppercase',
+                color: palette.ink,
+                marginTop: 4,
+                includeFontPadding: false,
+              }}
+            >
+              {clan.name}
+            </Text>
+            <Text
+              style={{
+                fontSize: 14,
+                lineHeight: 20,
+                fontWeight: '600',
+                color: palette.muted,
+                marginTop: 2,
+              }}
+            >
+              {`${displayClanTag(clan.tag)} · ${clan.members} de ${clan.max_members} membros`}
+            </Text>
+          </View>
           <View
             style={{
               width: 64,
               height: 64,
-              borderRadius: 32,
-              backgroundColor: palette.lime,
-              borderWidth: 1.5,
-              borderColor: palette.lime,
+              borderRadius: 18,
+              backgroundColor: palette.ink,
               alignItems: 'center',
               justifyContent: 'center',
             }}
           >
-            <Icon name="clan" size={26} color={palette.brandInk} />
+            <Icon name="clan" size={32} color={dark ? palette.bg : palette.onInk} />
           </View>
-          <View style={{ flex: 1 }}>
-            <Txt variant="display" color="onInk" style={{ fontSize: 28 }}>
-              {clan.name}
-            </Txt>
-            <Txt variant="tiny" color="softOnInk">
-              {displayClanTag(clan.tag)} · {clan.members} de {clan.max_members} membros
-            </Txt>
-          </View>
-        </Row>
-        <View style={{ flexDirection: 'row', gap: 6, marginTop: 12, flexWrap: 'wrap' }}>
-          <Badge>TROFÉUS {number(clan.trophies)}</Badge>
         </View>
-      </Card>
-      <Card>
-        <Txt variant="h3">Sobre</Txt>
-        <Txt variant="sub" style={{ marginTop: 5 }}>
-          {clan.description ?? 'Sem descrição.'}
-        </Txt>
-      </Card>
-      <View style={{ flexDirection: 'row', gap: 8 }}>
-        <Card style={{ flex: 1 }} onPress={() => nav.go('clan-chat')}>
-          <Icon name="chat" size={20} color={palette.ink} />
-          <Txt variant="h3" style={{ marginTop: 6 }}>
-            Chat
-          </Txt>
-          <Txt variant="tiny">{clanMessages.length} mensagens</Txt>
-        </Card>
-        <Card style={{ flex: 1 }} onPress={() => nav.go('clan-ranking')}>
-          <Icon name="trophy" size={20} color={palette.ink} />
-          <Txt variant="h3" style={{ marginTop: 6 }}>
-            Troféus
-          </Txt>
-          <Txt variant="tiny">{number(clan.trophies)}</Txt>
-        </Card>
+
+        {clan.description ? (
+          <Text style={{ fontSize: 13.5, lineHeight: 19, color: palette.muted }}>
+            {clan.description}
+          </Text>
+        ) : null}
+
+        <View
+          style={{
+            borderTopWidth: 1,
+            borderTopColor: palette.line,
+            paddingTop: 14,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 16,
+          }}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            <Text
+              style={{
+                fontFamily: displayFamily,
+                fontSize: 32,
+                lineHeight: 34,
+                color: palette.ink,
+                fontVariant: ['tabular-nums'],
+              }}
+            >
+              {number(clan.trophies)}
+            </Text>
+            <View>
+              <Text
+                style={{
+                  fontSize: 11,
+                  lineHeight: 15,
+                  fontWeight: '800',
+                  letterSpacing: 0.6,
+                  textTransform: 'uppercase',
+                  color: palette.ink,
+                }}
+              >
+                Troféus
+              </Text>
+              <Text style={{ fontSize: 12, lineHeight: 16, color: palette.muted }}>
+                na temporada
+              </Text>
+            </View>
+          </View>
+          <View style={{ alignItems: 'flex-end' }}>
+            <Text
+              style={{
+                fontSize: 12.5,
+                lineHeight: 17,
+                fontWeight: '800',
+                color: palette.ink,
+                fontVariant: ['tabular-nums'],
+              }}
+            >
+              {`${clan.members}/${clan.max_members} membros`}
+            </Text>
+            <Text style={{ fontSize: 12, lineHeight: 16, color: palette.muted }}>
+              {`Entrada ${joinPolicyLabel(clan.join_policy).toLowerCase()}`}
+            </Text>
+          </View>
+        </View>
+
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+            <Icon name="shield" size={14} color={palette.ink} />
+            <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: '600', color: palette.ink }}>
+              {displayClanTag(clan.tag)}
+            </Text>
+          </View>
+          <Text style={{ fontSize: 12, color: palette.muted }}>·</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+            <Icon name="trophy" size={14} color={palette.ink} />
+            <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: '600', color: palette.ink }}>
+              {`${number(clan.trophies)} troféus`}
+            </Text>
+          </View>
+        </View>
+
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+            paddingTop: 2,
+          }}
+        >
+          <Btn small block={false} tone="primary" go="clan-invite">
+            Convidar para o clã
+          </Btn>
+          <Pressable
+            onPress={() => nav.go('clan-chat')}
+            accessibilityRole="button"
+            style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+          >
+            <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: '700', color: palette.ink }}>
+              Abrir chat →
+            </Text>
+          </Pressable>
+        </View>
       </View>
+
       <CardList>
         {rows.map((item, index, all) => (
           <ListRow key={item.title} last={index === all.length - 1} onPress={() => nav.go(item.go)}>
@@ -1311,9 +1701,144 @@ function ClanProfile() {
           </ListRow>
         ))}
       </CardList>
-      <Notice tone="blue" icon="info">
-        O escudo aparece no perfil do clã. O destaque extra é do passe.
-      </Notice>
+
+      <View style={{ gap: 12 }}>
+        <SectionTitle right={<Muted>{`${clanMembers.length} membros`}</Muted>}>
+          Vestiário
+        </SectionTitle>
+
+        <Pressable
+          onPress={() => nav.go('clan-chat')}
+          accessibilityRole="button"
+          style={({ pressed }) => ({
+            borderTopWidth: 1,
+            borderBottomWidth: 1,
+            borderColor: palette.line,
+            paddingVertical: 12,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+            opacity: pressed ? 0.7 : 1,
+          })}
+        >
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text
+              style={{
+                fontSize: 11,
+                lineHeight: 15,
+                fontWeight: '800',
+                letterSpacing: 1.2,
+                textTransform: 'uppercase',
+                color: palette.muted,
+              }}
+            >
+              Última mensagem
+            </Text>
+            <Text
+              numberOfLines={1}
+              style={{
+                fontSize: 14.5,
+                lineHeight: 20,
+                fontWeight: '500',
+                color: palette.ink,
+                marginTop: 2,
+              }}
+            >
+              {lastMessage
+                ? `${lastMessage.display_name ?? 'Membro'}: "${lastMessage.body}"`
+                : 'Nenhuma mensagem ainda.'}
+            </Text>
+          </View>
+          <Icon name="next" size={18} color={palette.muted} />
+        </Pressable>
+
+        <View style={{ borderBottomWidth: 1, borderBottomColor: palette.line }}>
+          {roster.length ? (
+            roster.map((member) => (
+              <Pressable
+                key={member.user_id}
+                onPress={() =>
+                  nav.go('profile-other', {
+                    userId: member.user_id,
+                    name: memberDisplayName(member),
+                  })
+                }
+                accessibilityRole="button"
+                style={({ pressed }) => ({
+                  paddingVertical: 12,
+                  borderTopWidth: 1,
+                  borderTopColor: palette.line,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 12,
+                  opacity: pressed ? 0.7 : 1,
+                })}
+              >
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text
+                    numberOfLines={1}
+                    style={{
+                      fontSize: 14.5,
+                      lineHeight: 20,
+                      fontWeight: '800',
+                      color: palette.ink,
+                    }}
+                  >
+                    {memberDisplayName(member)}
+                  </Text>
+                  <Text style={{ fontSize: 12.5, lineHeight: 17, color: palette.muted }}>
+                    {`${myRoleLabel(member.role)} · desde ${dateOnly(member.joined_at)}`}
+                  </Text>
+                </View>
+                <Text
+                  style={{ fontSize: 12, lineHeight: 16, fontWeight: '600', color: palette.muted }}
+                >
+                  {member.role === 'owner' ? 'Capitão' : 'Membro'}
+                </Text>
+              </Pressable>
+            ))
+          ) : (
+            <Text
+              style={{ paddingVertical: 12, fontSize: 13, lineHeight: 18, color: palette.muted }}
+            >
+              Nenhum membro carregado.
+            </Text>
+          )}
+        </View>
+
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+            paddingTop: 2,
+          }}
+        >
+          <Pressable
+            onPress={() => nav.go('clan-members')}
+            accessibilityRole="button"
+            style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+          >
+            <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: '700', color: palette.ink }}>
+              {`Ver todos os ${clan.members} membros →`}
+            </Text>
+          </Pressable>
+          <Pressable
+            onPress={() => nav.go('clan-settings')}
+            accessibilityRole="button"
+            style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+          >
+            <Text
+              style={{ fontSize: 12.5, lineHeight: 17, fontWeight: '500', color: palette.muted }}
+            >
+              Sair do clã
+            </Text>
+          </Pressable>
+        </View>
+      </View>
     </Page>
   );
 }
@@ -1516,7 +2041,7 @@ function ClanDiscovery() {
 
   if (!token) {
     return (
-      <Page title="Descobrir clãs">
+      <Page brandHeader title="Descobrir clãs">
         <StateScreen
           icon="lock"
           title="Entre na sua conta"
@@ -1532,7 +2057,7 @@ function ClanDiscovery() {
   }
 
   return (
-    <Page title="Descobrir clãs">
+    <Page brandHeader title="Descobrir clãs">
       <Field label="Buscar clã">
         <Input
           value={query}
@@ -1756,14 +2281,13 @@ function ClanDiscovery() {
 
 function ClanCreate() {
   const nav = useNav();
+  const { palette } = useTheme();
   const { session, loadClan } = useApp();
   const [name, setName] = useState('');
-  const [tagCore, setTagCore] = useState('');
   const [description, setDescription] = useState('');
   const [busy, setBusy] = useState(false);
   const [attempted, setAttempted] = useState(false);
   const [nameError, setNameError] = useState<string | null>(null);
-  const [tagError, setTagError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const submitLock = useRef(false);
   const mounted = useRef(true);
@@ -1777,20 +2301,14 @@ function ClanCreate() {
 
   const trimmedName = name.trim();
   const nameOk = trimmedName.length >= 3 && trimmedName.length <= 40;
-  const tagOk = tagIsValid(tagCore);
   const showNameError = nameError ?? (attempted && !nameOk ? 'Use de 3 a 40 caracteres.' : null);
-  const showTagError =
-    tagError ??
-    (tagCore.length > 0 && !tagOk ? 'Use de 2 a 7 letras ou números.' : null) ??
-    (attempted && !tagOk ? 'A tag é obrigatória: 2 a 7 letras ou números.' : null);
-  const canSubmit = nameOk && tagOk && !busy;
+  const canSubmit = nameOk && !busy;
 
   const submit = async () => {
     setAttempted(true);
     setNameError(null);
-    setTagError(null);
     setFormError(null);
-    if (!nameOk || !tagOk || submitLock.current) {
+    if (!nameOk || submitLock.current) {
       return;
     }
     if (!session) {
@@ -1800,10 +2318,10 @@ function ClanCreate() {
     submitLock.current = true;
     setBusy(true);
     try {
+      // A tag é gerada pelo backend; o app não envia `tag` no payload.
       await api.clans.create(
         session.accessToken,
         trimmedName,
-        tagPayload(tagCore),
         description.trim().length > 0 ? description.trim() : null,
       );
       try {
@@ -1821,17 +2339,12 @@ function ClanCreate() {
         return;
       }
       const code = apiErrorCode(error);
-      if (code === 'tag_invalid') {
-        setTagError('Tag inválida: use 2 a 7 letras ou números.');
-      } else if (code === 'tag_taken') {
-        setTagError('Esta tag já está em uso. Escolha outra.');
-      } else if (code === 'name_invalid') {
+      if (code === 'name_invalid') {
         setNameError('Nome inválido: use de 3 a 40 caracteres.');
       } else if (code === 'name_taken') {
         setNameError('Já existe um clã com este nome.');
       } else if (code === 'name_or_tag_taken') {
-        setNameError('Nome ou tag já em uso.');
-        setTagError('Nome ou tag já em uso.');
+        setNameError('Nome ou tag gerada já está em uso. Tente novamente.');
       } else if (code === 'already_in_clan') {
         setFormError('Você já está em um clã. Saia do atual antes de criar outro.');
       } else if (code === 'network_unavailable' || code === 'request_timeout') {
@@ -1848,7 +2361,7 @@ function ClanCreate() {
   };
 
   return (
-    <Page title="Criar clã">
+    <Page brandHeader title="Criar clã">
       <Field label="Nome">
         <Input
           value={name}
@@ -1868,34 +2381,27 @@ function ClanCreate() {
           </Txt>
         ) : null}
       </Row>
-      <Field label="Tag">
-        <InputPrefix
-          input={
-            <Input
-              value={tagCore}
-              onChangeText={(value) => {
-                setTagCore(normalizeTagInput(value));
-                setTagError(null);
-              }}
-              maxLength={7}
-              autoCapitalize="characters"
-              autoCorrect={false}
-              placeholder="TAG"
-              style={{ borderWidth: 0, borderRadius: 0, minHeight: 50 }}
-            />
-          }
+      <Card tone="flat" padding={14}>
+        <Row between gap={10}>
+          <Txt variant="label">Tag do clã</Txt>
+          <Badge>GERADA PELO SERVIDOR</Badge>
+        </Row>
+        <Text
+          style={{
+            marginTop: 6,
+            fontFamily: displayFamily,
+            fontSize: 28,
+            lineHeight: 30,
+            letterSpacing: 0.4,
+            color: palette.ink,
+          }}
         >
-          #
-        </InputPrefix>
-      </Field>
-      <Row between>
-        <Txt variant="tiny">{`#${tagCore || '—'} · ${tagCore.length}/7`}</Txt>
-        {showTagError ? (
-          <Txt variant="tiny" align="right" style={{ flexShrink: 1 }}>
-            {showTagError}
-          </Txt>
-        ) : null}
-      </Row>
+          #····
+        </Text>
+        <Txt variant="tiny" style={{ marginTop: 4 }}>
+          A tag tem 4 caracteres e é criada automaticamente. Você não escolhe nem edita.
+        </Txt>
+      </Card>
       <Field label="Descrição">
         <Textarea
           value={description}
@@ -2072,7 +2578,7 @@ function ClanJoin() {
 
   if (!clanId) {
     return (
-      <Page title="Entrar em clã">
+      <Page brandHeader title="Entrar em clã">
         <StateScreen
           icon="users"
           title="Clã não selecionado"
@@ -2094,7 +2600,7 @@ function ClanJoin() {
 
   if (!session) {
     return (
-      <Page title="Entrar em clã">
+      <Page brandHeader title="Entrar em clã">
         <StateScreen
           icon="lock"
           title="Entre na sua conta"
@@ -2111,7 +2617,7 @@ function ClanJoin() {
 
   if (status === 'loading') {
     return (
-      <Page title="Entrar em clã">
+      <Page brandHeader title="Entrar em clã">
         <LoadingState label="Buscando o clã." variant="clan" />
       </Page>
     );
@@ -2119,7 +2625,7 @@ function ClanJoin() {
 
   if (status === 'error' || !detail) {
     return (
-      <Page title="Entrar em clã">
+      <Page brandHeader title="Entrar em clã">
         <StateScreen
           icon="wifi-off"
           title="Clã indisponível"
@@ -2141,7 +2647,7 @@ function ClanJoin() {
 
   if (joinStep === 'pending') {
     return (
-      <Page title={detail.name}>
+      <Page brandHeader title={detail.name}>
         <StateScreen
           icon="clock"
           title="Solicitação enviada"
@@ -2162,7 +2668,7 @@ function ClanJoin() {
   }
 
   return (
-    <Page title={detail.name}>
+    <Page brandHeader title={detail.name}>
       <Card tone="ink">
         <Row between>
           <Badge tone={detail.join_policy === 'open' ? 'lime' : 'default'}>
@@ -2402,7 +2908,7 @@ function ClanRequests() {
 
   if (!clan) {
     return (
-      <Page title="Pedidos de entrada">
+      <Page brandHeader title="Pedidos de entrada">
         <EmptyState
           title="Você não está em um clã"
           text="Entre em um clã para acompanhar os pedidos de entrada."
@@ -2418,7 +2924,7 @@ function ClanRequests() {
 
   if (!canManage) {
     return (
-      <Page title="Pedidos de entrada" sub={clan.name}>
+      <Page brandHeader title="Pedidos de entrada" sub={clan.name}>
         <StateScreen
           icon="shield"
           title="Sem permissão para ver pedidos"
@@ -2445,7 +2951,7 @@ function ClanRequests() {
   };
 
   return (
-    <Page title="Pedidos de entrada" sub={clan.name}>
+    <Page brandHeader title="Pedidos de entrada" sub={clan.name}>
       <Seg>
         <SegBtn
           on={tab === 'pending'}
@@ -2628,7 +3134,7 @@ type MemberAction = { kind: 'remove' | 'transfer'; member: ClanMember };
 function ClanMembers() {
   const nav = useNav();
   const { palette } = useTheme();
-  const { clan, clanMembers, session, profile, loadClan } = useApp();
+  const { clan, clanMembers, session, profile, loadClan, visualCatalog } = useApp();
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [openFor, setOpenFor] = useState<string | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
@@ -2758,7 +3264,7 @@ function ClanMembers() {
 
   if (status === 'loading' && members.length === 0) {
     return (
-      <Page title="Membros">
+      <Page brandHeader title="Membros">
         <LoadingState label="Buscando membros." variant="list" />
       </Page>
     );
@@ -2766,7 +3272,7 @@ function ClanMembers() {
 
   if (status === 'error' && members.length === 0) {
     return (
-      <Page title="Membros">
+      <Page brandHeader title="Membros">
         <StateScreen
           icon="wifi-off"
           title="Não foi possível carregar os membros"
@@ -2788,7 +3294,7 @@ function ClanMembers() {
   }
 
   return (
-    <Page title="Membros">
+    <Page brandHeader title="Membros">
       <Row between>
         <Txt variant="h3">
           {clan?.members ?? members.length} {members.length === 1 ? 'membro' : 'membros'}
@@ -2828,10 +3334,11 @@ function ClanMembers() {
           return (
             <View key={member.user_id}>
               <ListRow last={!expanded && last}>
-                <IdentityBadge
+                <PlayerAvatar
                   size={34}
+                  avatarUrl={member.avatar_url}
                   identity={identityFromSeed(member.user_id)}
-                  palette={palette}
+                  catalog={visualCatalog}
                 />
                 <View style={{ flex: 1 }}>
                   <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
@@ -3278,7 +3785,7 @@ function ClanSettings() {
   if (!clan) {
     if (loadFailed) {
       return (
-        <Page title="Configurações do clã">
+        <Page brandHeader title="Configurações do clã">
           <StateScreen
             icon="wifi-off"
             title="Não foi possível carregar o clã"
@@ -3301,7 +3808,7 @@ function ClanSettings() {
     }
     if (!fetching) {
       return (
-        <Page title="Configurações do clã">
+        <Page brandHeader title="Configurações do clã">
           <EmptyState
             title="Você não está em um clã"
             text="Entre em um clã ou crie o seu para acessar as configurações."
@@ -3315,14 +3822,14 @@ function ClanSettings() {
       );
     }
     return (
-      <Page title="Configurações do clã">
+      <Page brandHeader title="Configurações do clã">
         <LoadingState label="Buscando seu clã." variant="clan" />
       </Page>
     );
   }
 
   return (
-    <Page title="Configurações do clã" onBack={requestExit}>
+    <Page brandHeader title="Configurações do clã" onBack={requestExit}>
       <Card>
         <Row between>
           <Txt variant="h2" numberOfLines={2} style={{ flex: 1 }}>
@@ -3616,6 +4123,13 @@ function ClanChat() {
     requestAnimationFrame(() => listRef.current?.scrollToEnd({ animated }));
   };
 
+  // O teclado reduz a área da lista; manter a última mensagem visível evita
+  // que o campo pareça ter "sumido" atrás do teclado.
+  useEffect(() => {
+    const subscription = Keyboard.addListener('keyboardDidShow', () => scrollToEnd(false));
+    return () => subscription.remove();
+  }, []);
+
   const deliver = async (localKey: string, body: string) => {
     if (!session || !clanId || delivering.current.has(localKey)) {
       return;
@@ -3640,6 +4154,7 @@ function ClanChat() {
                 body: saved.body,
                 createdAt: saved.created_at,
                 displayName: saved.display_name,
+                avatarUrl: saved.sender_avatar_url ?? row.avatarUrl,
               }
             : row,
         ),
@@ -3970,7 +4485,12 @@ function ClanChat() {
               ) : null}
             </View>
           ) : null}
-          <IdentityBadge size={24} identity={identityFromSeed(item.senderId)} palette={palette} />
+          <PlayerAvatar
+            size={24}
+            avatarUrl={item.avatarUrl}
+            identity={identityFromSeed(item.senderId)}
+            catalog={visualCatalog}
+          />
           <Txt variant="tiny">
             <Text style={{ fontWeight: '800', color: palette.ink }}>{author}</Text>
             {sentAt ? ` · ${sentAt}` : ''}
@@ -4032,7 +4552,7 @@ function ClanChat() {
 
   if (status === 'loading') {
     return (
-      <Page title="Chat do clã">
+      <Page brandHeader title="Chat do clã">
         <LoadingState label="Buscando mensagens." variant="social" />
       </Page>
     );
@@ -4040,7 +4560,7 @@ function ClanChat() {
 
   if (status === 'error') {
     return (
-      <Page title="Chat do clã">
+      <Page brandHeader title="Chat do clã">
         <StateScreen
           icon="wifi-off"
           title="Não foi possível abrir o chat"
@@ -4057,7 +4577,7 @@ function ClanChat() {
 
   if (!clan) {
     return (
-      <Page title="Chat do clã">
+      <Page brandHeader title="Chat do clã">
         <EmptyState
           title="Você ainda não tem clã"
           text="Entre em um clã para conversar com o grupo."
@@ -4072,20 +4592,7 @@ function ClanChat() {
   }
 
   return (
-    <Page title={clan.name} scroll={false}>
-      <Card tone="flat" padding={9}>
-        <Row between wrap gap={6}>
-          <Txt variant="tiny" style={{ flexShrink: 1, minWidth: 0 }}>
-            {clan.members} membros · chat permanente
-          </Txt>
-          <Badge tone="green">SÓ MEMBROS</Badge>
-        </Row>
-        {selecting ? null : (
-          <Txt variant="tiny" style={{ marginTop: 6 }}>
-            Pressione e segure uma mensagem para denunciar.
-          </Txt>
-        )}
-      </Card>
+    <Page brandHeader title={clan.name} scroll={false}>
       {refreshError ? (
         <View style={{ gap: 4 }}>
           <Notice tone="orange" icon="alert">
@@ -4165,6 +4672,21 @@ function ClanChat() {
             tintColor={palette.ink}
             colors={[palette.ink]}
           />
+        }
+        ListHeaderComponent={
+          <Card tone="flat" padding={9}>
+            <Row between wrap gap={6}>
+              <Txt variant="tiny" style={{ flexShrink: 1, minWidth: 0 }}>
+                {clan.members} membros · chat permanente
+              </Txt>
+              <Badge tone="green">SÓ MEMBROS</Badge>
+            </Row>
+            {selecting ? null : (
+              <Txt variant="tiny" style={{ marginTop: 6 }}>
+                Pressione e segure uma mensagem para denunciar.
+              </Txt>
+            )}
+          </Card>
         }
         ListEmptyComponent={
           <Notice tone="blue" icon="chat">
@@ -4311,7 +4833,7 @@ function ClanRanking() {
   const list = data?.entries ?? [];
 
   return (
-    <Page title="Ranking de clãs">
+    <Page brandHeader title="Ranking de clãs">
       <Field label="Esporte e formato">
         <FormatPicker
           formats={formats}
@@ -4390,16 +4912,31 @@ function ClanRanking() {
 
 function Ranking() {
   const { palette } = useTheme();
-  const { session, primaryFormatId, loadRating } = useApp();
+  const { session, primaryFormatId, loadRating, clan, visualCatalog } = useApp();
   const token = session?.accessToken ?? null;
   const { formats, busy: catalogBusy, failed: catalogFailed, retry } = useFormatOptions();
   const [selected, setSelected] = useState<string | null>(null);
+  const [tab, setTab] = useState<'Jogadores' | 'Clãs'>('Jogadores');
   const [result, setResult] = useState<{
     key: string;
     status: 'ready' | 'error';
-    entries?: { position: number; name: string; division: string; matches: number }[];
+    entries?: {
+      position: number;
+      name: string;
+      division: string;
+      divisionCode?: string;
+      divisionProgress?: number | null;
+      matches: number;
+      avatarUrl?: string | null;
+      userId?: string;
+    }[];
     myRating?: MyRating | null;
     ratingError?: boolean;
+  } | null>(null);
+  const [clanResult, setClanResult] = useState<{
+    key: string;
+    status: 'ready' | 'error';
+    data?: ClanRankingData;
   } | null>(null);
   const [retryTick, setRetryTick] = useState(0);
   const requestSeq = useRef(0);
@@ -4423,6 +4960,11 @@ function Ranking() {
   const entries = result?.key === requestKey ? (result.entries ?? []) : [];
   const myRating = result?.key === requestKey ? (result.myRating ?? null) : null;
   const ratingError = result?.key === requestKey ? !!result.ratingError : false;
+  const myElo = eloFromProgress(
+    myRating?.division ?? null,
+    myRating?.progress ?? null,
+    !!myRating?.provisional,
+  );
 
   useEffect(() => {
     if (!token || !formatId) {
@@ -4446,7 +4988,11 @@ function Ranking() {
             position: item.position,
             name: item.display_name ?? 'Jogador',
             division: divisionLabel(item.division),
+            divisionCode: item.division,
+            divisionProgress: item.progress ?? null,
             matches: item.matches_played,
+            avatarUrl: item.avatar_url ?? null,
+            userId: item.user_id,
           })),
           myRating: mine.value,
           ratingError: !mine.ok,
@@ -4460,93 +5006,480 @@ function Ranking() {
       });
   }, [token, formatId, requestKey, loadRating]);
 
+  const clanRequestKey = `${formatId ?? 'none'}|${retryTick}`;
+  const clanStatus: 'idle' | 'loading' | 'ready' | 'error' =
+    tab !== 'Clãs'
+      ? 'idle'
+      : !formatId
+        ? 'idle'
+        : clanResult?.key === clanRequestKey
+          ? clanResult.status
+          : 'loading';
+  useEffect(() => {
+    if (tab !== 'Clãs' || !token || !formatId) {
+      return;
+    }
+    const run = ++requestSeq.current;
+    api.clans
+      .ranking(token, formatId, 20)
+      .then((response) => {
+        if (run !== requestSeq.current) {
+          return;
+        }
+        setClanResult({ key: clanRequestKey, status: 'ready', data: response });
+      })
+      .catch(() => {
+        if (run !== requestSeq.current) {
+          return;
+        }
+        setClanResult({ key: clanRequestKey, status: 'error' });
+      });
+  }, [tab, token, formatId, clanRequestKey]);
+
   const hasMatches = (myRating?.matches_played ?? 0) > 0;
   const formatName = formats.find((format) => format.id === formatId)?.name ?? 'Formato';
+  const clanEntries = clanResult?.key === clanRequestKey ? (clanResult.data?.entries ?? []) : [];
+  const myClanEntry = clan ? clanEntries.find((item) => item.clan_id === clan.id) : undefined;
+  const art = useEditorialArt('ranking');
+  const seasonCode = `T${Math.floor(new Date().getMonth() / 3) + 1}`;
 
   return (
-    <Page title="Ranking">
-      <Field label="Esporte e formato">
-        <FormatPicker
-          formats={formats}
-          busy={catalogBusy}
-          failed={catalogFailed}
-          retry={() => void retry()}
-          value={formatId}
-          onChange={setSelected}
-        />
-      </Field>
-      {status === 'loading' ? <LoadingState label="Carregando ranking." variant="cards" /> : null}
-      {status === 'error' ? (
+    <Page brandHeader rightNode={<Muted>{formatName}</Muted>}>
+      <View style={{ marginTop: -2 }}>
+        <View style={{ minHeight: 148, justifyContent: 'center' }}>
+          <View style={{ width: '68%', zIndex: 2, gap: 6 }}>
+            <Kicker tone="muted">{`Temporada ${seasonCode} · ELO`}</Kicker>
+            <Text
+              style={{
+                fontFamily: displayFamily,
+                fontSize: 48,
+                lineHeight: 44,
+                letterSpacing: -1,
+                textTransform: 'uppercase',
+                color: palette.ink,
+                includeFontPadding: false,
+              }}
+            >
+              RANKING
+            </Text>
+            <Text style={{ fontSize: 13, lineHeight: 18, color: palette.muted }}>
+              Classificação oficial por ELO e sequência de vitórias.
+            </Text>
+          </View>
+          <Image
+            source={art}
+            resizeMode="contain"
+            style={{ position: 'absolute', right: -22, top: 0, width: 132, height: 150, zIndex: 1 }}
+          />
+        </View>
+
+        <View style={{ flexDirection: 'row', gap: 12, paddingTop: 4 }}>
+          <View
+            style={{
+              flex: 1,
+              borderRadius: 16,
+              backgroundColor: palette.surface2,
+              padding: 14,
+              gap: 2,
+            }}
+          >
+            <Text
+              style={{
+                fontSize: 11,
+                lineHeight: 15,
+                fontWeight: '800',
+                letterSpacing: 1,
+                textTransform: 'uppercase',
+                color: palette.muted,
+              }}
+            >
+              Você
+            </Text>
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'baseline',
+                justifyContent: 'space-between',
+                gap: 6,
+              }}
+            >
+              <Text
+                style={{
+                  fontFamily: displayFamily,
+                  fontSize: 32,
+                  lineHeight: 34,
+                  color: palette.ink,
+                  fontVariant: ['tabular-nums'],
+                }}
+              >
+                {myRating?.position ? `#${myRating.position}` : '—'}
+              </Text>
+              <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: '800', color: palette.ink }}>
+                {`${myRating?.matches_played ?? 0} partidas`}
+              </Text>
+            </View>
+            <Text numberOfLines={1} style={{ fontSize: 12, lineHeight: 16, color: palette.muted }}>
+              {ratingError
+                ? 'Posição indisponível'
+                : hasMatches
+                  ? `${myElo.label}`
+                  : 'Sem partidas neste formato'}
+            </Text>
+          </View>
+
+          <View
+            style={{
+              flex: 1,
+              borderRadius: 16,
+              backgroundColor: palette.surface2,
+              padding: 14,
+              gap: 2,
+            }}
+          >
+            <Text
+              style={{
+                fontSize: 11,
+                lineHeight: 15,
+                fontWeight: '800',
+                letterSpacing: 1,
+                textTransform: 'uppercase',
+                color: palette.muted,
+              }}
+            >
+              Seu clã
+            </Text>
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'baseline',
+                justifyContent: 'space-between',
+                gap: 6,
+              }}
+            >
+              <Text
+                numberOfLines={1}
+                style={{
+                  fontFamily: displayFamily,
+                  fontSize: 32,
+                  lineHeight: 34,
+                  color: palette.ink,
+                  fontVariant: ['tabular-nums'],
+                }}
+              >
+                {myClanEntry ? `#${myClanEntry.position}` : '—'}
+              </Text>
+              <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: '800', color: palette.ink }}>
+                {clan ? `${number(clan.trophies)} troféus` : 'Sem clã'}
+              </Text>
+            </View>
+            <Text numberOfLines={1} style={{ fontSize: 12, lineHeight: 16, color: palette.muted }}>
+              {clan?.name ?? 'Entre em um clã para competir'}
+            </Text>
+          </View>
+        </View>
+      </View>
+
+      {formats.length > 1 ? (
+        <ChipRow>
+          {formats.map((format) => (
+            <Chip
+              key={format.id}
+              on={format.id === formatId}
+              onPress={() => setSelected(format.id)}
+              accessibilityLabel={`Ranking de ${format.name}`}
+            >
+              {format.name}
+            </Chip>
+          ))}
+        </ChipRow>
+      ) : catalogBusy ? (
+        <Text style={{ fontSize: 12, lineHeight: 16, color: palette.muted }}>
+          Carregando formatos…
+        </Text>
+      ) : catalogFailed ? (
+        <TextBtn onPress={() => void retry()}>Tentar carregar formatos</TextBtn>
+      ) : null}
+
+      <View
+        style={{
+          flexDirection: 'row',
+          gap: 24,
+          borderBottomWidth: 1,
+          borderBottomColor: palette.line,
+        }}
+      >
+        {(['Jogadores', 'Clãs'] as const).map((item) => {
+          const active = tab === item;
+          return (
+            <Pressable
+              key={item}
+              onPress={() => setTab(item)}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
+              style={({ pressed }) => ({
+                paddingBottom: 10,
+                borderBottomWidth: 2,
+                borderBottomColor: active ? palette.ink : 'transparent',
+                opacity: pressed ? 0.7 : 1,
+              })}
+            >
+              <Text
+                style={{
+                  fontSize: 14,
+                  lineHeight: 19,
+                  fontWeight: active ? '800' : '500',
+                  color: active ? palette.ink : palette.muted,
+                }}
+              >
+                {item}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      {tab === 'Jogadores' ? (
+        status === 'loading' ? (
+          <LoadingState label="Carregando ranking." variant="cards" />
+        ) : status === 'error' ? (
+          <StateScreen
+            icon="wifi-off"
+            title="Ranking indisponível"
+            text="Não foi possível buscar o ranking deste formato."
+            actions={
+              <Btn tone="primary" onPress={() => setRetryTick((value) => value + 1)}>
+                Tentar novamente
+              </Btn>
+            }
+          />
+        ) : entries.length === 0 ? (
+          <EmptyState
+            title="Ranking vazio"
+            text="Jogadores aparecem aqui depois das primeiras partidas ranqueadas neste formato."
+          />
+        ) : (
+          <View style={{ borderBottomWidth: 1, borderBottomColor: palette.line }}>
+            {entries.map((item) => {
+              const mine = myRating?.position === item.position;
+              const elo = eloFromProgress(
+                item.divisionCode ?? item.division,
+                item.divisionProgress ?? null,
+              );
+              return (
+                <View
+                  key={item.position}
+                  style={{
+                    paddingVertical: 12,
+                    paddingHorizontal: mine ? 12 : 0,
+                    marginHorizontal: mine ? -12 : 0,
+                    borderTopWidth: 1,
+                    borderTopColor: palette.line,
+                    borderLeftWidth: mine ? 4 : 0,
+                    borderLeftColor: mine ? palette.ink : 'transparent',
+                    backgroundColor: mine ? palette.surface2 : 'transparent',
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 12,
+                  }}
+                >
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 12,
+                      flex: 1,
+                      minWidth: 0,
+                    }}
+                  >
+                    <Text
+                      style={{
+                        width: 34,
+                        fontFamily: displayFamily,
+                        fontSize: 20,
+                        lineHeight: 22,
+                        color: mine ? palette.ink : palette.muted,
+                        fontVariant: ['tabular-nums'],
+                      }}
+                    >
+                      {`#${String(item.position).padStart(2, '0')}`}
+                    </Text>
+                    <PlayerAvatar
+                      size={34}
+                      avatarUrl={item.avatarUrl}
+                      identity={identityFromSeed(item.userId ?? item.name)}
+                      catalog={visualCatalog}
+                    />
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text
+                        numberOfLines={1}
+                        style={{
+                          fontSize: 14.5,
+                          lineHeight: 20,
+                          fontWeight: '800',
+                          color: palette.ink,
+                        }}
+                      >
+                        {mine ? `${item.name} (Você)` : item.name}
+                      </Text>
+                      <Text
+                        style={{
+                          fontSize: 12.5,
+                          lineHeight: 17,
+                          color: palette.muted,
+                          fontVariant: ['tabular-nums'],
+                        }}
+                      >
+                        {`${elo.label} · ${item.matches} partidas`}
+                      </Text>
+                      {elo.barPercent != null ? (
+                        <View
+                          style={{
+                            marginTop: 4,
+                            height: 3,
+                            borderRadius: 2,
+                            backgroundColor: palette.line,
+                            overflow: 'hidden',
+                          }}
+                        >
+                          <View
+                            style={{
+                              width: `${elo.barPercent}%`,
+                              height: 3,
+                              backgroundColor: palette.lime,
+                            }}
+                          />
+                        </View>
+                      ) : null}
+                    </View>
+                  </View>
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      lineHeight: 16,
+                      fontWeight: '700',
+                      color: palette.muted,
+                      fontVariant: ['tabular-nums'],
+                    }}
+                  >
+                    {`${item.matches} jogos`}
+                  </Text>
+                </View>
+              );
+            })}
+          </View>
+        )
+      ) : clanStatus === 'loading' ? (
+        <LoadingState label="Carregando ranking de clãs." variant="cards" />
+      ) : clanStatus === 'error' ? (
         <StateScreen
           icon="wifi-off"
-          title="Ranking indisponível"
-          text="Não foi possível buscar o ranking deste formato."
+          title="Ranking de clãs indisponível"
+          text="Não foi possível buscar o ranking de clãs deste formato."
           actions={
             <Btn tone="primary" onPress={() => setRetryTick((value) => value + 1)}>
               Tentar novamente
             </Btn>
           }
         />
-      ) : null}
-      {status === 'ready' ? (
-        <>
-          <Card tone="blue">
-            <Row between>
-              <Badge tone="blue">SUA POSIÇÃO</Badge>
-              <Badge>{myRating?.position ? `#${myRating.position}` : '—'}</Badge>
-            </Row>
-            <Txt variant="h2" style={{ marginTop: 8 }}>
-              {ratingError
-                ? 'Posição indisponível'
-                : hasMatches
-                  ? myRating?.provisional
-                    ? 'Provisório'
-                    : myRating
-                      ? divisionLabel(myRating.division)
-                      : '—'
-                  : 'Sem partidas neste formato'}
-            </Txt>
-            <Txt variant="tiny">
-              {ratingError
-                ? 'Não foi possível carregar sua posição neste formato.'
-                : hasMatches
-                  ? `${myRating?.matches_played ?? 0} partidas · ${formatName}`
-                  : `Jogue uma partida ranqueada de ${formatName} para entrar no ranking.`}
-            </Txt>
-            {ratingError ? (
-              <TextBtn onPress={() => setRetryTick((value) => value + 1)}>
-                Tentar carregar minha posição
-              </TextBtn>
-            ) : null}
-          </Card>
-          {entries.length === 0 ? (
-            <EmptyState
-              title="Ranking vazio"
-              text="Jogadores aparecem aqui depois das primeiras partidas ranqueadas neste formato."
-            />
-          ) : (
-            <CardList>
-              {entries.map((item, index) => (
-                <ListRow key={item.position} last={index === entries.length - 1}>
-                  <Text style={{ width: 28, fontWeight: '900', color: palette.ink }}>
-                    #{item.position}
+      ) : clanEntries.length === 0 ? (
+        <EmptyState
+          title="Nenhum clã ranqueado"
+          text="Clãs aparecem aqui quando tiverem partidas neste formato."
+          actions={
+            <Btn tone="primary" go="clan-ranking">
+              Abrir ranking de clãs
+            </Btn>
+          }
+        />
+      ) : (
+        <View style={{ borderBottomWidth: 1, borderBottomColor: palette.line }}>
+          {clanEntries.map((item) => {
+            const mine = clan?.id === item.clan_id;
+            return (
+              <View
+                key={`${item.position}-${item.clan_id}`}
+                style={{
+                  paddingVertical: 12,
+                  paddingHorizontal: mine ? 12 : 0,
+                  marginHorizontal: mine ? -12 : 0,
+                  borderTopWidth: 1,
+                  borderTopColor: palette.line,
+                  borderLeftWidth: mine ? 4 : 0,
+                  borderLeftColor: mine ? palette.ink : 'transparent',
+                  backgroundColor: mine ? palette.surface2 : 'transparent',
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 12,
+                }}
+              >
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 12,
+                    flex: 1,
+                    minWidth: 0,
+                  }}
+                >
+                  <Text
+                    style={{
+                      width: 34,
+                      fontFamily: displayFamily,
+                      fontSize: 20,
+                      lineHeight: 22,
+                      color: mine ? palette.ink : palette.muted,
+                      fontVariant: ['tabular-nums'],
+                    }}
+                  >
+                    {`#${String(item.position).padStart(2, '0')}`}
                   </Text>
-                  <View style={{ flex: 1 }}>
-                    <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
-                      {item.name}
-                    </Text>
-                    <Text style={{ fontSize: 13, color: palette.muted }}>{item.division}</Text>
+                  <View
+                    style={{
+                      width: 34,
+                      height: 34,
+                      borderRadius: 10,
+                      backgroundColor: mine ? palette.ink : palette.surface2,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <Icon name="shield" size={16} color={mine ? palette.onInk : palette.ink} />
                   </View>
-                  <Txt variant="tiny">{item.matches} partidas</Txt>
-                </ListRow>
-              ))}
-            </CardList>
-          )}
-        </>
-      ) : null}
-      <Notice tone="blue" icon="info">
-        As 5 primeiras ranqueadas aparecem como “Provisório”.
-      </Notice>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text
+                      numberOfLines={1}
+                      style={{
+                        fontSize: 14.5,
+                        lineHeight: 20,
+                        fontWeight: '800',
+                        color: palette.ink,
+                      }}
+                    >
+                      {mine ? `${item.name} (Seu clã)` : item.name}
+                    </Text>
+                    <Text style={{ fontSize: 12.5, lineHeight: 17, color: palette.muted }}>
+                      {displayClanTag(item.tag)}
+                    </Text>
+                  </View>
+                </View>
+                <Text
+                  style={{
+                    fontSize: 13,
+                    lineHeight: 17,
+                    fontWeight: '800',
+                    color: palette.ink,
+                    fontVariant: ['tabular-nums'],
+                  }}
+                >
+                  {`${number(item.trophies)} troféus`}
+                </Text>
+              </View>
+            );
+          })}
+        </View>
+      )}
     </Page>
   );
 }
@@ -4863,7 +5796,7 @@ function Notifications() {
 
   if (loading) {
     return (
-      <Page title="Notificações">
+      <Page brandHeader title="Notificações">
         <LoadingState label="Buscando notificações." variant="list" />
       </Page>
     );
@@ -4871,7 +5804,7 @@ function Notifications() {
 
   if (failed && invitesFailed) {
     return (
-      <Page title="Notificações">
+      <Page brandHeader title="Notificações">
         <StateScreen
           icon="wifi-off"
           title="Não foi possível carregar as notificações"
@@ -5206,7 +6139,7 @@ function ReportProfile() {
 
   if (!targetUserId) {
     return (
-      <Page title="Denunciar jogador">
+      <Page brandHeader title="Denunciar jogador">
         <StateScreen
           icon="shield"
           title="Escolha o jogador"
@@ -5223,7 +6156,7 @@ function ReportProfile() {
 
   if (!lobbyId) {
     return (
-      <Page title="Denunciar jogador">
+      <Page brandHeader title="Denunciar jogador">
         <StateScreen
           icon="users"
           title="Escolha um lobby"
@@ -5244,7 +6177,7 @@ function ReportProfile() {
   }
 
   return (
-    <Page title="Denunciar jogador">
+    <Page brandHeader title="Denunciar jogador">
       <Txt variant="lead">{targetName} · contexto do lobby</Txt>
       <Card>
         <Txt variant="h3">Categoria</Txt>
@@ -5366,7 +6299,7 @@ function ReportMessage() {
 
   if (!session) {
     return (
-      <Page title="Selecionar mensagens">
+      <Page brandHeader title="Selecionar mensagens">
         <StateScreen
           icon="lock"
           title="Entre na sua conta"
@@ -5383,7 +6316,7 @@ function ReportMessage() {
 
   if (!lobbyId) {
     return (
-      <Page title="Selecionar mensagens">
+      <Page brandHeader title="Selecionar mensagens">
         <StateScreen
           icon="chat"
           title="Lobby não informado"
@@ -5400,7 +6333,7 @@ function ReportMessage() {
 
   if (loading) {
     return (
-      <Page title="Selecionar mensagens">
+      <Page brandHeader title="Selecionar mensagens">
         <LoadingState label="Buscando mensagens do lobby." variant="list" />
       </Page>
     );
@@ -5408,7 +6341,7 @@ function ReportMessage() {
 
   if (failed) {
     return (
-      <Page title="Selecionar mensagens">
+      <Page brandHeader title="Selecionar mensagens">
         <StateScreen
           icon="wifi-off"
           title="Não foi possível carregar as mensagens"
@@ -5425,7 +6358,7 @@ function ReportMessage() {
 
   if (!messages.length) {
     return (
-      <Page title="Selecionar mensagens">
+      <Page brandHeader title="Selecionar mensagens">
         <EmptyState
           title="Nenhuma mensagem no lobby"
           text="Você ainda pode descrever o ocorrido no campo de contexto da denúncia."
@@ -5440,7 +6373,7 @@ function ReportMessage() {
   }
 
   return (
-    <Page title="Selecionar mensagens">
+    <Page brandHeader title="Selecionar mensagens">
       <Txt variant="lead">
         Escolha até 5 mensagens. A triagem é interna e usa apenas o contexto selecionado; não há
         upload de mídia.
@@ -5587,7 +6520,7 @@ function ModerationStatus() {
 
   if (loading) {
     return (
-      <Page title="Moderação">
+      <Page brandHeader title="Moderação">
         <LoadingState label="Buscando suas denúncias e medidas." variant="list" />
       </Page>
     );
@@ -5595,7 +6528,7 @@ function ModerationStatus() {
 
   if (failed) {
     return (
-      <Page title="Moderação">
+      <Page brandHeader title="Moderação">
         <StateScreen
           icon="wifi-off"
           title="Não foi possível carregar a moderação"
@@ -5612,7 +6545,7 @@ function ModerationStatus() {
 
   if (!reports.length && !actions.length) {
     return (
-      <Page title="Moderação">
+      <Page brandHeader title="Moderação">
         <EmptyState
           title="Nenhuma denúncia ou medida"
           text="Suas denúncias e medidas aparecem aqui. A triagem não é exposta."
@@ -5624,7 +6557,7 @@ function ModerationStatus() {
   const appealAction = actions.find((item) => item.id === appealActionId) ?? null;
 
   return (
-    <Page title="Moderação">
+    <Page brandHeader title="Moderação">
       <Txt variant="lead">
         Acompanhe apenas status, categoria, data e decisão. Prioridade, severidade e quem denunciou
         não são expostos.
@@ -5746,7 +6679,7 @@ function ModerationStatus() {
 function BlockUser() {
   const { palette } = useTheme();
   return (
-    <Page title="Bloquear">
+    <Page brandHeader title="Bloquear">
       <Card>
         <Row>
           <IdentityBadge size={86} identity={identityFromSeed('Marcus_rise')} palette={palette} />
@@ -6017,7 +6950,7 @@ function ClanInvite() {
 
   if (!clan) {
     return (
-      <Page title="Convidar membros">
+      <Page brandHeader title="Convidar membros">
         <EmptyState
           title="Você não está em um clã"
           text="Entre em um clã para convidar seus amigos."
@@ -6033,7 +6966,7 @@ function ClanInvite() {
 
   if (!canInvite) {
     return (
-      <Page title="Convidar membros">
+      <Page brandHeader title="Convidar membros">
         <StateScreen
           icon="shield"
           title="Sem permissão para convidar"
@@ -6051,7 +6984,7 @@ function ClanInvite() {
   const matching = friends.filter((friend) => matchesSearch(nameOf(friend), query));
 
   return (
-    <Page title="Convidar membros" sub={clan.name}>
+    <Page brandHeader title="Convidar membros" sub={clan.name}>
       {isFull ? (
         <Notice tone="orange" icon="alert">
           Seu clã está cheio. Libere uma vaga para convidar.
@@ -6240,7 +7173,7 @@ function ClanInvite() {
 
 function ClanFull() {
   return (
-    <Page title="Clã cheio">
+    <Page brandHeader title="Clã cheio">
       <StateScreen
         icon="users"
         title="Este clã está cheio"
@@ -6263,16 +7196,16 @@ function ClanFull() {
 export const socialScreens: ScreenDef[] = [
   { id: 'friends', tab: 'social', render: () => <Friends /> },
   { id: 'add-friend', tab: 'social', render: () => <AddFriend /> },
-  { id: 'clan', tab: 'social', render: () => <ClanProfile /> },
+  { id: 'clan', tab: 'social', immersive: true, render: () => <ClanProfile /> },
   { id: 'clan-discovery', tab: 'social', render: () => <ClanDiscovery /> },
   { id: 'clan-create', tab: 'social', render: () => <ClanCreate /> },
   { id: 'clan-join', tab: 'social', render: () => <ClanJoin /> },
   { id: 'clan-requests', tab: 'social', render: () => <ClanRequests /> },
   { id: 'clan-members', tab: 'social', render: () => <ClanMembers /> },
   { id: 'clan-settings', tab: 'social', render: () => <ClanSettings /> },
-  { id: 'clan-chat', tab: 'social', render: () => <ClanChat /> },
+  { id: 'clan-chat', tab: 'social', immersive: true, render: () => <ClanChat /> },
   { id: 'clan-ranking', tab: 'social', render: () => <ClanRanking /> },
-  { id: 'ranking', tab: 'social', render: () => <Ranking /> },
+  { id: 'ranking', tab: 'social', immersive: true, render: () => <Ranking /> },
   { id: 'notifications', tab: 'social', render: () => <Notifications /> },
   { id: 'report-profile', tab: 'social', render: () => <ReportProfile /> },
   { id: 'report-message', tab: 'social', render: () => <ReportMessage /> },

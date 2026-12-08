@@ -3,6 +3,8 @@ import * as SecureStore from 'expo-secure-store';
 import { isThemeId, type ThemeId } from '../ui/themes';
 
 export const THEME_KEY = 'joga.theme';
+/** Card do perfil é independente do tema claro/escuro do app. */
+export const CARD_THEME_KEY = 'joga.cardTheme';
 
 /**
  * Marca que o último PUT `/me/theme` falhou. Sem ela, a próxima carga do perfil
@@ -26,6 +28,23 @@ export async function saveThemeId(themeId: ThemeId): Promise<void> {
     await SecureStore.setItemAsync(THEME_KEY, themeId);
   } catch {
     // Preferência local apenas; a troca de tema não depende de persistência.
+  }
+}
+
+export async function loadCardThemeId(): Promise<ThemeId | null> {
+  try {
+    const raw = await SecureStore.getItemAsync(CARD_THEME_KEY);
+    return raw && isThemeId(raw) ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveCardThemeId(themeId: ThemeId): Promise<void> {
+  try {
+    await SecureStore.setItemAsync(CARD_THEME_KEY, themeId);
+  } catch {
+    // Preferência do card é local; falha não bloqueia a UI.
   }
 }
 

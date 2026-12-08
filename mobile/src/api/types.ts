@@ -264,12 +264,14 @@ export type QueueSelectionPayload = {
 export type MatchParticipant = {
   user_id: string;
   display_name: string | null;
+  tag?: string | null;
   team: number;
   level: string;
   status: string;
   is_substitute: boolean;
   confirmed_at: string | null;
   checked_in_at: string | null;
+  avatar_url?: string | null;
 };
 
 export type MatchSummary = {
@@ -306,6 +308,9 @@ export type RankingEntry = {
   display_name: string | null;
   division: string;
   matches_played: number;
+  avatar_url?: string | null;
+  /** `progress` 0..1 dentro da divisão, quando o backend expõe. */
+  progress?: number | null;
 };
 
 export type Ranking = {
@@ -844,9 +849,34 @@ export type ChatMessage = {
   sender_id: string;
   body: string;
   created_at: string;
+  sender_avatar_url?: string | null;
 };
 
-export type Friend = { user_id: string; display_name: string | null; tag: string };
+export type Friend = {
+  user_id: string;
+  display_name: string | null;
+  tag: string;
+  /** Presença do backend novo; ausente = offline. */
+  online?: boolean;
+  avatar_url?: string | null;
+};
+
+/** Metadados do avatar importado (foto do Instagram). */
+export type AvatarMetadata = {
+  source: string;
+  avatar_url: string | null;
+  username: string | null;
+  width: number | null;
+  height: number | null;
+  size_bytes: number | null;
+  updated_at: string | null;
+};
+
+export type InstagramAvatarResult = {
+  source: string;
+  avatar_url: string;
+  username: string | null;
+};
 
 /** Relação de amizade devolvida pela busca de jogador. */
 export type PlayerRelation = 'friend' | 'incoming_request' | 'outgoing_request' | 'none';
@@ -885,6 +915,8 @@ export type PublicPlayerCard = {
   level: number | null;
   qualifier: string | null;
   season_label: string | null;
+  /** `progress` 0..1 dentro da divisão, quando o backend expõe. */
+  progress?: number | null;
   /** Número exibido no bloco de recorde do cartão (hoje, total de partidas). */
   record: number | null;
   /** Sequência atual de vitórias (`/me/progress.streak.current`). */
@@ -904,6 +936,7 @@ export type PublicPlayer = {
   tag: string;
   relation: PlayerRelation;
   clan: PublicClan | null;
+  avatar_url?: string | null;
   /** Opcional até o backend publicar o snapshot; ausente = cartão incompleto. */
   card?: PublicPlayerCard | null;
 };
@@ -913,6 +946,7 @@ export type FriendRequest = {
   counterpart_id: string;
   counterpart_name: string | null;
   counterpart_tag: string;
+  counterpart_avatar_url?: string | null;
   direction: 'incoming' | 'outgoing';
   status: string;
   created_at: string;
@@ -1062,6 +1096,7 @@ export type ClanMember = {
   tag: string;
   role: string;
   joined_at: string;
+  avatar_url?: string | null;
 };
 
 export type ClanMessage = {
@@ -1071,12 +1106,80 @@ export type ClanMessage = {
   body: string;
   hidden: boolean;
   created_at: string;
+  sender_avatar_url?: string | null;
+  avatar_url?: string | null;
 };
 
 export type ClanRanking = {
   season_code: string | null;
   format_id: string | null;
   entries: { clan_id: string; name: string; tag: string; trophies: number; position: number }[];
+};
+
+export type LobbyKeyLedgerEntry = {
+  id?: string;
+  kind?: string;
+  reason?: string;
+  label?: string;
+  description?: string;
+  occurred_at?: string;
+  created_at?: string;
+  amount?: number;
+  delta?: number;
+};
+
+export type LobbyKey = {
+  id: string;
+  source: string;
+  status: string;
+  season_id?: string | null;
+  lobby_id?: string | null;
+  granted_at: string;
+  consumed_at?: string | null;
+  expires_at: string;
+};
+
+export type LobbyKeyEvent = {
+  id: string;
+  key_id: string;
+  kind: 'granted' | 'held' | 'consumed' | 'released' | 'expired' | string;
+  lobby_id?: string | null;
+  created_at: string;
+  metadata: Record<string, unknown>;
+};
+
+/**
+ * `GET /me/lobby-keys` (backend #147): saldo + chaves + extrato append-only.
+ * Campos legados são aceitos apenas como leitura defensiva.
+ */
+export type LobbyKeys = {
+  balance?: number;
+  keys?: LobbyKey[];
+  events?: LobbyKeyEvent[];
+  available?: number;
+  ledger?: LobbyKeyLedgerEntry[];
+  history?: LobbyKeyLedgerEntry[];
+  entries?: LobbyKeyLedgerEntry[];
+  expires_at?: string | null;
+  active_lobby?: { id?: string; lobby_id?: string; name?: string } | null;
+};
+
+export type HonorResult = { honors?: number };
+
+export type ClosedLobbyCreatePayload = {
+  format_id: string;
+  court_type: 'PUBLIC' | 'PRIVATE';
+  payment_split?: 'OWNER_100' | 'OWNER_50' | 'ALL';
+  level?: 'beginner' | 'intermediate' | 'advanced';
+  scheduled_start_at: string;
+  duration_minutes?: number;
+  queue_join_mode: 'CLOSED' | 'AUTO' | 'APPROVAL';
+};
+
+export type ClosedLobbySummary = {
+  id: string;
+  queue_join_mode?: string;
+  starts_at?: string;
 };
 
 export type Substitute = {

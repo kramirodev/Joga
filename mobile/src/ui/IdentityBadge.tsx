@@ -1,4 +1,4 @@
-import { View } from 'react-native';
+import { Image, View } from 'react-native';
 
 import type { VisualCatalog, VisualIdentity } from '../api/types';
 
@@ -11,6 +11,8 @@ import {
   visualItem,
 } from './identity';
 import type { Palette } from './theme';
+import { identityContrast } from './theme';
+import { EMBLEM_ART, emblemKeyForTier } from './tierArt';
 
 export type IdentityBadgeProps = {
   size?: number;
@@ -20,6 +22,8 @@ export type IdentityBadgeProps = {
   /** Sobrescreve o selo do contrato (ex.: conquista temporária na tela). */
   badgeKey?: string | null;
   showBadge?: boolean;
+  /** Emblema de perfil novo (iniciado…em-colocacao); ausente = moldura atual. */
+  emblemTier?: string | null;
 };
 
 function readableInk(background: string, palette: Palette): string {
@@ -31,7 +35,7 @@ function readableInk(background: string, palette: Palette): string {
   const green = parseInt(hex.slice(2, 4), 16);
   const blue = parseInt(hex.slice(4, 6), 16);
   const luminance = (0.299 * red + 0.587 * green + 0.114 * blue) / 255;
-  return luminance > 0.62 ? '#17191B' : '#F1F3F0';
+  return luminance > 0.62 ? identityContrast.dark : identityContrast.light;
 }
 
 export function IdentityBadge({
@@ -41,7 +45,41 @@ export function IdentityBadge({
   palette,
   badgeKey,
   showBadge = true,
+  emblemTier,
 }: IdentityBadgeProps) {
+  const emblemKey = emblemKeyForTier(emblemTier);
+  if (emblemKey) {
+    const frame = Math.round(size * 1.3);
+    const offset = Math.round((frame - size) / 2);
+    return (
+      <View
+        accessibilityRole="image"
+        accessibilityLabel={`Identidade com emblema ${emblemKey.replace(/-/g, ' ')}`}
+        style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}
+      >
+        <IdentityBadge
+          size={size}
+          identity={identity}
+          catalog={catalog}
+          palette={palette}
+          badgeKey={badgeKey}
+          showBadge={showBadge}
+        />
+        <Image
+          source={EMBLEM_ART[emblemKey]}
+          style={{
+            position: 'absolute',
+            width: frame,
+            height: frame,
+            left: -offset,
+            top: -offset,
+          }}
+          resizeMode="contain"
+          accessibilityIgnoresInvertColors
+        />
+      </View>
+    );
+  }
   const current = { ...DEFAULT_IDENTITY, ...(identity ?? {}) };
   const icon = iconNameFor(catalog, current.icon_key, 'user');
   const frame = visualItem(catalog, current.frame_key);

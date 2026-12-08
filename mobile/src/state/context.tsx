@@ -35,6 +35,9 @@ export type ThemeValue = {
   /** Id do tema escolhido (claro, escuro ou uma das artes). */
   themeId: ThemeId;
   setTheme: (themeId: ThemeId) => void;
+  /** Arte/cor do card do perfil, independente do tema claro/escuro. */
+  cardThemeId: ThemeId;
+  setCardTheme: (themeId: ThemeId) => void;
   /** Paleta completa do tema escolhido. */
   palette: Palette;
   dark: boolean;
@@ -60,6 +63,8 @@ export type ThemeValue = {
 export const ThemeContext = createContext<ThemeValue>({
   themeId: 'claro',
   setTheme: () => undefined,
+  cardThemeId: 'noite-quadra',
+  setCardTheme: () => undefined,
   palette: light,
   dark: false,
   setDark: () => undefined,

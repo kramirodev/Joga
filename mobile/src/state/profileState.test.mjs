@@ -24,10 +24,12 @@ test('tag canônica perde #, espaços e caixa sem virar tag fake', () => {
 });
 
 test('tag de exibição e do cartão não duplicam #', () => {
-  assert.equal(profileTagLabel('#9F55A2C1'), '#9F55A2C1');
-  assert.equal(profileTagLabel('9F55A2C1'), '#9F55A2C1');
+  assert.equal(profileTagLabel('#9F55A2C1'), '#9F55');
+  assert.equal(profileTagLabel('9F55A2C1'), '#9F55');
+  assert.equal(profileTagLabel('#AB12'), '#AB12');
   assert.equal(profileTagLabel(''), '—');
-  assert.equal(profileTagForCard('#9F55A2C1'), '9F55A2C1');
+  assert.equal(profileTagForCard('#9F55A2C1'), '9F55');
+  assert.equal(profileTagForCard('#TEMPORADA'), 'TEMPORADA');
   assert.equal(profileTagForCard(undefined), '—');
 });
 
@@ -77,6 +79,7 @@ test('snapshot público sem card não inventa dados do cartão', () => {
     level: null,
     qualifier: null,
     seasonLabel: null,
+    divisionProgress: null,
     record: null,
     winstreak: null,
     badges: [],
@@ -96,6 +99,7 @@ test('snapshot público sem card não inventa dados do cartão', () => {
       level: null,
       qualifier: null,
       seasonLabel: null,
+      divisionProgress: null,
       record: null,
       winstreak: null,
       badges: [],
@@ -119,6 +123,7 @@ test('snapshot público mapeia o card e limita insígnias a três', () => {
       level: 7,
       qualifier: 'DIVISÃO 2',
       season_label: 'T4 2026',
+      progress: 0.265,
       record: 42,
       win_streak: 3,
       badges: [
@@ -134,6 +139,7 @@ test('snapshot público mapeia o card e limita insígnias a três', () => {
     level: 7,
     qualifier: 'DIVISÃO 2',
     seasonLabel: 'T4 2026',
+    divisionProgress: 0.265,
     record: 42,
     winstreak: 3,
     badges: ['Fundadora', 'Primeira vitória', 'Clã'],

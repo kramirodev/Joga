@@ -8,6 +8,7 @@ import type {
 
 import { ICONS, type IconName } from './icon-data';
 import { buildVisualPayload, type VisualPayload } from './visualPayload';
+import { visualTones } from './theme';
 
 /**
  * Fallback local do contrato de identidade visual. É usado enquanto
@@ -91,28 +92,28 @@ const SEEDS: Seed[] = [
     key: 'frame:carbon',
     kind: 'frame',
     name: 'Carbono',
-    asset_ref: '#17191B',
+    asset_ref: visualTones.graphite,
     unlock_state: 'free',
   },
   {
     key: 'frame:lime',
     kind: 'frame',
     name: 'Vermelha',
-    asset_ref: '#E53935',
+    asset_ref: visualTones.red,
     unlock_state: 'free',
   },
   {
     key: 'frame:steel',
     kind: 'frame',
     name: 'Aço',
-    asset_ref: '#62686E',
+    asset_ref: visualTones.steel,
     unlock_state: 'free',
   },
   {
     key: 'frame:paper',
     kind: 'frame',
     name: 'Papel',
-    asset_ref: '#D5D9D6',
+    asset_ref: visualTones.sand,
     unlock_state: 'free',
   },
 
@@ -120,35 +121,35 @@ const SEEDS: Seed[] = [
     key: 'accent:graphite',
     kind: 'accent',
     name: 'Grafite',
-    asset_ref: '#17191B',
+    asset_ref: visualTones.graphite,
     unlock_state: 'free',
   },
   {
     key: 'accent:lime',
     kind: 'accent',
     name: 'Vermelho',
-    asset_ref: '#E53935',
+    asset_ref: visualTones.red,
     unlock_state: 'free',
   },
   {
     key: 'accent:steel',
     kind: 'accent',
     name: 'Aço',
-    asset_ref: '#62686E',
+    asset_ref: visualTones.steel,
     unlock_state: 'free',
   },
   {
     key: 'accent:sand',
     kind: 'accent',
     name: 'Areia',
-    asset_ref: '#D5D9D6',
+    asset_ref: visualTones.sand,
     unlock_state: 'free',
   },
   {
     key: 'accent:paper',
     kind: 'accent',
     name: 'Papel',
-    asset_ref: '#F1F3F0',
+    asset_ref: visualTones.paper,
     unlock_state: 'free',
   },
 
@@ -291,31 +292,31 @@ export function itemColor(
   }
   const token = `${item?.key ?? ''} ${item?.asset_ref ?? ''}`.toLowerCase();
   if (token.includes('bronze')) {
-    return '#A66B3D';
+    return visualTones.bronze;
   }
   if (token.includes('prata') || token.includes('silver')) {
-    return '#A6ABB1';
+    return visualTones.silver;
   }
   if (token.includes('ouro') || token.includes('gold')) {
-    return '#E5B93C';
+    return visualTones.gold;
   }
   if (token.includes('lime')) {
-    return '#E53935';
+    return visualTones.red;
   }
   if (token.includes('azul')) {
-    return '#3D6BFF';
+    return visualTones.blue;
   }
   if (token.includes('laranja')) {
-    return '#F28C28';
+    return visualTones.orange;
   }
   if (token.includes('roxo')) {
-    return '#8B5CF6';
+    return visualTones.purple;
   }
   if (token.includes('rosa')) {
-    return '#E65C9C';
+    return visualTones.pink;
   }
   if (token.includes('ciano')) {
-    return '#2DB7C4';
+    return visualTones.cyan;
   }
   return fallback;
 }

@@ -6,6 +6,8 @@
  * texto curto, para que a UI não invente mensagens nem mostre código cru.
  */
 
+import { canonicalTagValue } from './profileState.ts';
+
 export type FriendAction = 'add' | 'sent' | 'accept' | 'friend';
 
 /**
@@ -69,6 +71,6 @@ export function playerHandle(
   tag: string | null | undefined,
 ): string {
   const display = name?.trim() || 'Jogador';
-  const cleanTag = (tag ?? '').trim().replace(/^#+/, '').toUpperCase();
+  const cleanTag = canonicalTagValue(tag);
   return cleanTag ? `${display}#${cleanTag}` : display;
 }
