@@ -265,8 +265,8 @@ export function EventTable({
   const detailState = { from: `${location.pathname}${location.search}` };
 
   return (
-    <div className="admin-table-wrap">
-      <table className="admin-table">
+    <div className="admin-table-wrap admin-table-wrap--obs">
+      <table className="admin-table admin-table--obs">
         <caption className="sr-only">Eventos monitorados</caption>
         <thead>
           <tr>
@@ -284,17 +284,17 @@ export function EventTable({
         <tbody>
           {events.map((event) => (
             <tr key={event.id}>
-              <td>
+              <td data-label="Quando">
                 <span className="admin-table__cell">
                   <strong>{formatDate(event.occurred_at)}</strong>
                   <small>{eventSourceLabel(event.source)}</small>
                 </span>
               </td>
-              <td>
+              <td data-label="Nível">
                 <LevelBadge level={event.level} />
               </td>
-              <td>
-                <span className="admin-table__cell">
+              <td data-label="Evento">
+                <span className="admin-table__cell obs-event__summary">
                   <strong>{event.message ?? event.error_code ?? "Sem descrição"}</strong>
                   <small>
                     {categoryLabel(event.category)}
@@ -302,7 +302,7 @@ export function EventTable({
                   </small>
                 </span>
               </td>
-              <td>
+              <td data-label="Rota">
                 <span className="admin-table__cell">
                   <strong className="mono">{event.endpoint ?? "—"}</strong>
                   {event.status !== null ? (
@@ -316,14 +316,14 @@ export function EventTable({
                 </span>
               </td>
               {showUser ? (
-                <td>
+                <td data-label="Usuário">
                   <EventUser event={event} />
                 </td>
               ) : null}
-              <td>
+              <td data-label="Endereço IP">
                 <EventIp event={event} />
               </td>
-              <td className="admin-table__actions">
+              <td className="admin-table__actions" data-label="Ações">
                 <Link
                   to={`/admin/observability/events/${encodeURIComponent(event.id)}`}
                   state={detailState}
@@ -363,7 +363,7 @@ export function EventDetailBody({ event }: { event: ObservabilityEventDetail }) 
         </p>
       ) : null}
 
-      <dl className="admin-meta">
+      <dl className="admin-meta obs-detail__summary" aria-label="Resumo do evento">
         <div>
           <dt>Quando</dt>
           <dd>{formatDate(event.occurred_at)}</dd>
@@ -438,8 +438,12 @@ export function EventDetailBody({ event }: { event: ObservabilityEventDetail }) 
         ) : null}
       </div>
 
-      <SectionHeading title="Identificadores" level={3} />
-      <dl className="admin-meta">
+      <SectionHeading
+        title="Identificadores"
+        description="Valores para correlação e suporte. Cabeçalhos de autenticação, cookies e tokens não fazem parte deste registro."
+        level={3}
+      />
+      <dl className="admin-meta" aria-label="Identificadores do evento">
         <div>
           <dt>Evento</dt>
           <dd>
@@ -481,14 +485,18 @@ export function EventDetailBody({ event }: { event: ObservabilityEventDetail }) 
             description="Informações adicionais registradas junto do evento."
             level={3}
           />
-          <pre className="obs-pre">{details}</pre>
+          <pre className="obs-pre" tabIndex={0} aria-label="Metadados do evento">
+            {details}
+          </pre>
         </>
       ) : null}
 
       {event.result ? (
         <>
           <SectionHeading title="Resultado" level={3} />
-          <pre className="obs-pre">{event.result}</pre>
+          <pre className="obs-pre" tabIndex={0} aria-label="Resultado registrado">
+            {event.result}
+          </pre>
         </>
       ) : null}
 
@@ -499,7 +507,13 @@ export function EventDetailBody({ event }: { event: ObservabilityEventDetail }) 
             description="Sequência de chamadas registrada no momento do evento."
             level={3}
           />
-          <pre className="obs-pre obs-pre--stack">{event.stack}</pre>
+          <pre
+            className="obs-pre obs-pre--stack"
+            tabIndex={0}
+            aria-label="Rastreamento técnico do evento"
+          >
+            {event.stack}
+          </pre>
         </>
       ) : null}
     </>

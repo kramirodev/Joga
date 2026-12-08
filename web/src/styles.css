@@ -6562,3 +6562,192 @@ dl.dialog-summary dd.dialog-summary__amount {
   color: var(--muted);
   vertical-align: -2px;
 }
+
+/* ---------- Administra��o: financeiro e monitoramento ---------- */
+
+/* Toda a��o dessas duas telas tem alvo de 44 px, inclusive o bot�o pequeno
+   do cabe�alho e os controles de c�pia/exporta��o. */
+.admin-finance .button,
+.admin-finance__header .button,
+.admin-observability .button,
+.admin-observability__header .button {
+  min-height: 2.75rem;
+}
+
+/* --- Financeiro: leitura de GMV, repasses e receita --- */
+
+.finance-legend {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 0.6rem;
+  margin: 0 0 1rem;
+}
+
+.finance-legend__item {
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--ink) 2%, transparent);
+}
+
+.finance-legend dt {
+  margin-bottom: 0.28rem;
+}
+
+.finance-legend dd {
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+
+.finance-legend__term {
+  color: var(--ink);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* Dinheiro � dado est�vel: d�gitos de largura fixa e nenhuma anima��o. */
+.finance-table__amount,
+.finance-table__money {
+  font-variant-numeric: tabular-nums;
+}
+
+.finance-table__amount {
+  white-space: nowrap;
+}
+
+.finance-table__amount-cell {
+  align-items: flex-start;
+  gap: 0.32rem;
+}
+
+.finance-table__money {
+  font-size: 0.9rem;
+  font-weight: 700;
+  animation: none;
+  transition: none;
+}
+
+@media (min-width: 901px) {
+  .finance-table th.finance-table__amount,
+  .finance-table td.finance-table__amount {
+    text-align: right;
+  }
+
+  .finance-table .finance-table__amount-cell {
+    align-items: flex-end;
+  }
+}
+
+/* --- Monitoramento: lista de eventos leg�vel como cart�es --- */
+
+.obs-event__summary strong {
+  line-height: 1.35;
+}
+
+/* Metadados JSON podem quebrar linha; o rastreamento t�cnico preserva a
+   indenta��o e rola na horizontal, com foco de teclado no bloco. */
+.obs-pre {
+  line-height: 1.5;
+  tab-size: 2;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.obs-pre--stack {
+  white-space: pre;
+  overflow-wrap: normal;
+}
+
+.admin-observability .admin-meta dd {
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- Tabelas de financeiro e monitoramento viram cart�es at� 900 px --- */
+
+@media (max-width: 900px) {
+  .admin-table-wrap--finance,
+  .admin-table-wrap--obs {
+    overflow: visible;
+    border: 0;
+    background: transparent;
+  }
+
+  .admin-table--finance,
+  .admin-table--obs {
+    display: block;
+    min-width: 0;
+  }
+
+  .admin-table--finance thead,
+  .admin-table--obs thead {
+    display: none;
+  }
+
+  .admin-table--finance tbody,
+  .admin-table--obs tbody {
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+  }
+
+  .admin-table--finance tbody tr,
+  .admin-table--obs tbody tr {
+    display: block;
+    padding: 0.85rem 1rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: color-mix(in srgb, var(--ink) 2.5%, transparent);
+  }
+
+  .admin-table--finance tbody tr:hover,
+  .admin-table--obs tbody tr:hover {
+    background: var(--surface-soft);
+  }
+
+  .admin-table--finance th,
+  .admin-table--finance td,
+  .admin-table--obs th,
+  .admin-table--obs td {
+    display: grid;
+    grid-template-columns: 7.2rem minmax(0, 1fr);
+    gap: 0.45rem;
+    padding: 0.3rem 0;
+    border: 0;
+    text-align: left;
+    white-space: normal;
+  }
+
+  .admin-table--finance th::before,
+  .admin-table--finance td::before,
+  .admin-table--obs th::before,
+  .admin-table--obs td::before {
+    content: attr(data-label);
+    color: var(--muted);
+    font-size: 0.66rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  .admin-table--finance .admin-table__actions,
+  .admin-table--obs .admin-table__actions {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.4rem;
+    padding-top: 0.55rem;
+  }
+
+  .admin-table--finance .admin-table__actions .button,
+  .admin-table--obs .admin-table__actions .button {
+    width: 100%;
+  }
+
+  .finance-table__amount {
+    white-space: normal;
+  }
+}

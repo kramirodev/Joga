@@ -4,7 +4,7 @@ import { Link, useSearchParams } from "react-router-dom";
 
 import { EmptyState, SkeletonList } from "../../components/Feedback";
 import { SearchIcon } from "../../components/ui/Icons";
-import { PageHeader, SectionHeading } from "../../components/ui/PageHeader";
+import { PageHeader, SectionHeading, Breadcrumbs } from "../../components/ui/PageHeader";
 import { api } from "../../lib/api";
 import {
   EMPTY_EVENT_FILTERS,
@@ -72,15 +72,21 @@ export function AdminObservabilityEventsPage() {
   return (
     <>
       <PageHeader
+        className="admin-observability__header"
         eyebrow="JOGA y ADMINISTRAÇÃO"
         title="Eventos"
         description="Explore a cronologia da plataforma, do mais recente para o mais antigo. Os endereços IP aparecem mascarados nas listas."
+        meta={
+          <Breadcrumbs
+            items={[{ label: "Monitoramento", to: "/admin/observability" }, { label: "Eventos" }]}
+          />
+        }
         actions={
           <RefreshButton busy={eventsQuery.isFetching} onClick={() => void eventsQuery.refetch()} />
         }
       />
 
-      <section className="card">
+      <section className="card admin-observability">
         <SectionHeading
           title="Filtros"
           description="Combine os filtros para encontrar um evento específico."
@@ -139,7 +145,7 @@ export function AdminObservabilityEventsPage() {
       </section>
 
       {eventsQuery.isSuccess ? (
-        <section className="card">
+        <section className="card admin-observability">
           <ExportControls filters={apiFilters} />
         </section>
       ) : null}
