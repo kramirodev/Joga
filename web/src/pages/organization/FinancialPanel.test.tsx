@@ -1,11 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 
 import { ToastProvider } from "../../components/ui/Toast";
 import { formatMoney } from "../../lib/format";
+import { queryKeys } from "../../lib/query";
 import type {
   BookingFinancialResponse,
   CommissionResponse,
@@ -191,18 +192,26 @@ function stubApi(
     commission?: CommissionResponse;
     disputes?: FinancialDispute[];
     receivablesError?: { status: number; code: string };
+    receivablesErrorAfterFirst?: boolean;
+    receivablesDelay?: () => Promise<void> | null;
   } = {},
 ) {
+  let receivablesCalls = 0;
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
     if (url.includes("/financial/summary")) {
       return jsonResponse(options.summary ?? summary);
     }
     if (url.includes("/financial/receivables")) {
-      if (options.receivablesError) {
+      receivablesCalls += 1;
+      const delay = options.receivablesDelay?.();
+      if (delay) await delay;
+      const shouldFail =
+        options.receivablesError && (!options.receivablesErrorAfterFirst || receivablesCalls > 1);
+      if (shouldFail) {
         return jsonResponse(
-          { detail: { code: options.receivablesError.code } },
-          options.receivablesError.status,
+          { detail: { code: options.receivablesError!.code } },
+          options.receivablesError!.status,
           "req-auth-1",
         );
       }
@@ -278,7 +287,7 @@ describe("FinancialPanel — ledger em reais", () => {
     expect(screen.getByText(/Confirmado em .+/)).toBeInTheDocument();
     expect(screen.getByText("Repasses a liberar")).toBeInTheDocument();
     expect(screen.queryByText("A receber")).not.toBeInTheDocument();
-    expect(await screen.findByText(/Atualizado às \d{2}:\d{2}/)).toBeInTheDocument();
+    expect((await screen.findAllByText(/Atualizado às \d{2}:\d{2}/)).length).toBeGreaterThan(0);
   });
 
   it("mostra comprovante simulado e prazo de contestação no repasse", async () => {
@@ -428,5 +437,63 @@ describe("FinancialPanel — ledger em reais", () => {
         ),
       ).toBe(true),
     );
+  });
+
+  it("mantém os repasses e mostra um único aviso quando a consulta falha", async () => {
+    stubApi({
+      receivablesError: { status: 500, code: "boom" },
+      receivablesErrorAfterFirst: true,
+    });
+    const user = userEvent.setup();
+    renderPanel();
+
+    expect(
+      await screen.findByText("simulated:release-2 (comprovante simulado)"),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Repassados" }));
+
+    await waitFor(() => expect(screen.getAllByRole("alert")).toHaveLength(1));
+    // A lista anterior continua na tela em vez de virar uma tela vazia.
+    expect(screen.getByText("simulated:release-2 (comprovante simulado)")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Tentar novamente" })).toBeInTheDocument();
+    expect(screen.getAllByRole("navigation", { name: "Paginação" })).toHaveLength(3);
+  });
+
+  it("anuncia a atualização local sem apagar a lista durante o refetch", async () => {
+    let blockNext = false;
+    let release: (() => void) | undefined;
+    stubApi({
+      receivablesDelay: () => {
+        if (!blockNext) return null;
+        blockNext = false;
+        return new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      },
+    });
+    const { queryClient } = renderPanel();
+
+    expect(
+      await screen.findByText("simulated:release-2 (comprovante simulado)"),
+    ).toBeInTheDocument();
+
+    blockNext = true;
+    let pending: Promise<void> = Promise.resolve();
+    act(() => {
+      pending = queryClient.refetchQueries({ queryKey: queryKeys.receivables("org-1") });
+    });
+
+    expect(await screen.findByText("Atualizando…")).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Repasses ao fornecedor" })).toHaveAttribute(
+      "aria-busy",
+      "true",
+    );
+    expect(screen.getByText("simulated:release-2 (comprovante simulado)")).toBeInTheDocument();
+
+    await act(async () => {
+      release?.();
+      await pending;
+    });
   });
 });
