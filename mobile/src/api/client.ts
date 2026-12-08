@@ -608,7 +608,7 @@ export const api = {
         token,
       });
     },
-    /** Tema do cartão público; `null` volta ao padrão do app. */
+    /** Card do perfil público; `null` volta ao card padrão. */
     updateTheme(token: string, themeId: string | null) {
       return call<{ theme_id: string | null }>('/me/theme', {
         method: 'PUT',

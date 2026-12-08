@@ -4,6 +4,7 @@ import test from 'node:test';
 import { light } from './theme.ts';
 import {
   contrastRatio,
+  DEFAULT_CARD_THEME_ID,
   isCardThemeId,
   isSolidCardTheme,
   isThemeId,
@@ -98,6 +99,12 @@ test('card sem arte e um id local valido e nao entra no catalogo', () => {
     themes.some((theme) => theme.id === SOLID_CARD_THEME_ID),
     false,
   );
+});
+
+test('card padrão é uma arte do catálogo', () => {
+  assert.equal(isCardThemeId(DEFAULT_CARD_THEME_ID), true);
+  assert.equal(themeById(DEFAULT_CARD_THEME_ID).id, DEFAULT_CARD_THEME_ID);
+  assert.equal(isSolidCardTheme(DEFAULT_CARD_THEME_ID), false);
 });
 
 test('contrastRatio é pura e segue a escala WCAG', () => {
