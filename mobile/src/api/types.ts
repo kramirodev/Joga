@@ -66,6 +66,25 @@ export type Region = {
   updated_at: string;
 };
 
+/**
+ * `GET /geo/postal-codes/{postal_code}`: endereço resolvido pelo servidor.
+ * `latitude`/`longitude` podem vir nulos; `precision = "unresolved"` avisa que
+ * o CEP existe mas não serve para posicionar a fila.
+ */
+export type PostalCode = {
+  postal_code: string;
+  street: string | null;
+  neighborhood: string | null;
+  city: string;
+  state: string;
+  country: string;
+  latitude: number | null;
+  longitude: number | null;
+  precision: string;
+  source: string;
+  resolved_at: string;
+};
+
 export type Profile = {
   user_id: string;
   display_name: string | null;
