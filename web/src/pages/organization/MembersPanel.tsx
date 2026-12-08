@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { EmptyState, ErrorNotice, SkeletonList } from "../../components/Feedback";
@@ -203,6 +203,7 @@ export function MembersPanel({
   const queryClient = useQueryClient();
   const toast = useToast();
   const sectionRef = useRef<HTMLElement>(null);
+  const [focusRequest, setFocusRequest] = useState(0);
   const [newMemberId, setNewMemberId] = useState("");
   const [newMemberRole, setNewMemberRole] = useState<Role>("OPERATOR");
   const [idError, setIdError] = useState<string | null>(null);
@@ -213,9 +214,20 @@ export function MembersPanel({
   /**
    * A linha removida leva embora o botão que abriu o diálogo. Sem um destino
    * estável, o foco cairia no body; devolvemos para a região de membros.
+   *
+   * O foco é aplicado em um efeito (depois do commit), não em
+   * `requestAnimationFrame`: assim ele roda depois da limpeza do `Modal`, que
+   * devolve o foco ao gatilho. Com rAF a ordem dependia de quem chegava
+   * primeiro e o botão ainda montado (refetch pendente) recuperava o foco.
    */
+  useEffect(() => {
+    if (focusRequest === 0) return;
+    const section = sectionRef.current;
+    if (section?.isConnected) section.focus();
+  }, [focusRequest]);
+
   function restoreFocus() {
-    requestAnimationFrame(() => sectionRef.current?.focus());
+    setFocusRequest((count) => count + 1);
   }
 
   const invalidate = async () => {
