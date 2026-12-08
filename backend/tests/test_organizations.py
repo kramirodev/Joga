@@ -4,10 +4,17 @@ from __future__ import annotations
 
 import uuid
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from app.modules.identity.models import User
+from app.modules.organizations.permissions import (
+    Capability,
+    Role,
+    can,
+    capabilities_for,
+)
 from tests.cnpj_helpers import (
     PARTNER_CPF,
     FakeCnpjLookup,
@@ -590,3 +597,178 @@ def test_organizations_require_authentication(client: TestClient) -> None:
     response = client.get("/api/v1/organizations")
     assert response.status_code == 401
     assert response.json() == {"detail": {"code": "invalid_token"}}
+
+
+def test_finance_role_has_only_the_financial_reading_capabilities() -> None:
+    assert capabilities_for("FINANCE") == frozenset(
+        {Capability.ORGANIZATION_READ, Capability.FINANCIAL_READ}
+    )
+    assert can("FINANCE", Capability.FINANCIAL_READ)
+    for capability in (
+        Capability.ORGANIZATION_UPDATE,
+        Capability.MEMBERS_READ,
+        Capability.MEMBERS_MANAGE,
+        Capability.VENUES_READ,
+        Capability.VENUES_MANAGE,
+        Capability.BOOKINGS_READ,
+        Capability.BOOKINGS_MANAGE,
+        Capability.FINANCIAL_MANAGE,
+        Capability.AUDIT_READ,
+    ):
+        assert not can("FINANCE", capability)
+
+    # Os papéis existentes mantêm exatamente as capacidades da Fase 11.
+    assert capabilities_for(Role.OWNER) == frozenset(Capability)
+    for capability in (
+        Capability.MEMBERS_MANAGE,
+        Capability.VENUES_MANAGE,
+        Capability.FINANCIAL_READ,
+        Capability.FINANCIAL_MANAGE,
+        Capability.AUDIT_READ,
+    ):
+        assert can(Role.ADMIN, capability)
+    assert not can(Role.OPERATOR, Capability.FINANCIAL_MANAGE)
+    assert not can(Role.OPERATOR, Capability.AUDIT_READ)
+
+    with pytest.raises(ValueError):
+        capabilities_for("SUPERUSER")
+
+
+def test_finance_role_reads_finance_but_cannot_manage_other_areas(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    api = api_client(client, db_session)
+    owner = make_cnpj_user(db_session)
+    finance = make_cnpj_user(db_session, cpf=next_partner_cpf())
+    target = make_cnpj_user(db_session, cpf=next_partner_cpf())
+    owner_token = make_token(db_session, owner)
+    finance_token = make_token(db_session, finance)
+    org = create_organization(api, owner_token)
+    add_member(api, owner_token, org["id"], finance, "FINANCE")
+    venue = create_venue(api, owner_token, org["id"])
+    base = f"/api/v1/organizations/{org['id']}"
+
+    # Leitura da própria organização e do financeiro é permitida.
+    assert api.get(base, headers=bearer(finance_token)).status_code == 200
+    for path in ("financial/summary", "financial/receivables", "financial/statement"):
+        response = api.get(f"{base}/{path}", headers=bearer(finance_token))
+        assert response.status_code == 200, (path, response.text)
+
+    # Membros: nem leitura, nem criação, alteração ou remoção.
+    assert api.get(f"{base}/members", headers=bearer(finance_token)).status_code == 403
+    create_member = api.post(
+        f"{base}/members",
+        headers=bearer(finance_token),
+        json={"user_id": str(target), "role": "OPERATOR"},
+    )
+    assert create_member.status_code == 403
+    assert create_member.json() == {"detail": {"code": "forbidden"}}
+    assert (
+        api.patch(
+            f"{base}/members/{owner}",
+            headers=bearer(finance_token),
+            json={"role": "FINANCE"},
+        ).status_code
+        == 403
+    )
+    assert api.delete(f"{base}/members/{owner}", headers=bearer(finance_token)).status_code == 403
+
+    # Quadras: leitura e edição negadas.
+    assert api.get(f"{base}/venues", headers=bearer(finance_token)).status_code == 403
+    assert api.get(f"{base}/venues/{venue['id']}", headers=bearer(finance_token)).status_code == 403
+    assert (
+        api.patch(
+            f"{base}/venues/{venue['id']}",
+            headers=bearer(finance_token),
+            json={"name": "Quadra alterada"},
+        ).status_code
+        == 403
+    )
+
+    # Reservas: listagem da organização negada.
+    assert api.get(f"{base}/bookings", headers=bearer(finance_token)).status_code == 403
+
+    # Auditoria: negada.
+    assert api.get(f"{base}/audit", headers=bearer(finance_token)).status_code == 403
+
+    # Gestão financeira continua exigindo FINANCIAL_MANAGE.
+    assert (
+        api.put(
+            f"{base}/payout",
+            headers=bearer(finance_token),
+            json={
+                "legal_document": "11222333000181",
+                "pix_key_type": "email",
+                "pix_key": "financeiro@arena.test",
+            },
+        ).status_code
+        == 403
+    )
+
+
+def test_finance_role_cannot_read_finance_of_another_organization(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    api = api_client(client, db_session)
+    owner = make_cnpj_user(db_session)
+    finance = make_cnpj_user(db_session, cpf=next_partner_cpf())
+    outsider_cpf = next_partner_cpf()
+    outsider = make_cnpj_user(db_session, cpf=outsider_cpf)
+    owner_token = make_token(db_session, owner)
+    finance_token = make_token(db_session, finance)
+    outsider_token = make_token(db_session, outsider)
+    first_org = create_organization(api, owner_token, "Arena Financeira")
+    add_member(api, owner_token, first_org["id"], finance, "FINANCE")
+    second_org = create_organization(
+        api,
+        outsider_token,
+        "Arena de Terceiro",
+        cpf=outsider_cpf,
+    )
+
+    # A própria organização é legível.
+    assert (
+        api.get(
+            f"/api/v1/organizations/{first_org['id']}/financial/receivables",
+            headers=bearer(finance_token),
+        ).status_code
+        == 200
+    )
+
+    # A outra organização responde como inexistente, sem revelar o vínculo.
+    for path in ("financial/summary", "financial/receivables", "financial/statement"):
+        response = api.get(
+            f"/api/v1/organizations/{second_org['id']}/{path}",
+            headers=bearer(finance_token),
+        )
+        assert response.status_code == 404, (path, response.text)
+        assert response.json() == {"detail": {"code": "organization_not_found"}}
+
+
+def test_unknown_role_is_rejected(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    api = api_client(client, db_session)
+    owner = make_cnpj_user(db_session)
+    target = make_cnpj_user(db_session, cpf=next_partner_cpf())
+    owner_token = make_token(db_session, owner)
+    org = create_organization(api, owner_token)
+
+    response = api.post(
+        f"/api/v1/organizations/{org['id']}/members",
+        headers=bearer(owner_token),
+        json={"user_id": str(target), "role": "SUPERUSER"},
+    )
+    assert response.status_code == 422
+
+    # O proprietário continua sem conseguir trocar um vínculo para papel inventado.
+    add_member(api, owner_token, org["id"], target, "OPERATOR")
+    changed = api.patch(
+        f"/api/v1/organizations/{org['id']}/members/{target}",
+        headers=bearer(owner_token),
+        json={"role": "SUPERUSER"},
+    )
+    assert changed.status_code == 422

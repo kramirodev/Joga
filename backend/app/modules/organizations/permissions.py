@@ -10,11 +10,12 @@ from enum import StrEnum
 
 
 class Role(StrEnum):
-    """Papéis suportados na Fase 11."""
+    """Papéis suportados na Fase 11, com leitura financeira mínima."""
 
     OWNER = "OWNER"
     ADMIN = "ADMIN"
     OPERATOR = "OPERATOR"
+    FINANCE = "FINANCE"
 
 
 class Capability(StrEnum):
@@ -58,6 +59,13 @@ ROLE_CAPABILITIES: dict[Role, frozenset[Capability]] = {
             Capability.VENUES_MANAGE,
             Capability.BOOKINGS_READ,
             Capability.BOOKINGS_MANAGE,
+            Capability.FINANCIAL_READ,
+        }
+    ),
+    # Consulta financeira sem gestão de membros, quadras, reservas ou auditoria.
+    Role.FINANCE: frozenset(
+        {
+            Capability.ORGANIZATION_READ,
             Capability.FINANCIAL_READ,
         }
     ),

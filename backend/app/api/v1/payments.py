@@ -525,7 +525,7 @@ def organization_summary(
     session: Annotated[Session, Depends(get_session)],
     adapter: Annotated[PspAdapter, Depends(get_psp_adapter)],
 ) -> OrganizationSummaryResponse:
-    _require_org_capability(session, current.user_id, organization_id, Capability.BOOKINGS_READ)
+    _require_org_capability(session, current.user_id, organization_id, Capability.FINANCIAL_READ)
     summary = PaymentService(session, adapter).organization_summary(organization_id)
     return OrganizationSummaryResponse(**summary)
 
