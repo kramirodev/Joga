@@ -1,5 +1,7 @@
 import type { ImageSourcePropType } from 'react-native';
 
+import { insigniaArtKey } from '../state/insignias';
+
 /**
  * Artes novas de elo, emblema e insígnia. Os PNGs têm 1024×1024 e fundo
  * transparente; o app usa `require` estático para o Metro empacotar.
@@ -32,7 +34,11 @@ export const INSIGNIA_ART: Record<string, ImageSourcePropType> = {
   coringa: require('../../assets/insignias/coringa.png'),
   'palavra-dada': require('../../assets/insignias/palavra-dada.png'),
   fundador: require('../../assets/insignias/fundador.png'),
+  'o-honrado': require('../../assets/insignias/o-honrado.png'),
 };
+
+/** Ordem local das artes, usada só como prévia quando o servidor não responde. */
+export const INSIGNIA_ART_KEYS = Object.keys(INSIGNIA_ART);
 
 const ELO_SLUGS = Object.keys(ELO_ART);
 
@@ -102,5 +108,20 @@ export function insigniaKeyForBadge(codeOrName: string | null | undefined): stri
   if (direct.includes('fundador')) {
     return 'fundador';
   }
+  if (direct.includes('honrado')) {
+    return 'o-honrado';
+  }
   return null;
+}
+
+/**
+ * `art_ref` do servidor (`insignias/trono`) → chave local, só quando o asset
+ * existe de fato. Sem chave conhecida o componente usa o fallback da tela.
+ */
+export function insigniaKeyForArtRef(artRef: string | null | undefined): string | null {
+  const key = insigniaArtKey(artRef);
+  if (key && key in INSIGNIA_ART) {
+    return key;
+  }
+  return insigniaKeyForBadge(key);
 }

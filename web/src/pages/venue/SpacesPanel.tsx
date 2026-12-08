@@ -9,7 +9,13 @@ import { ConfirmDialog, Modal } from "../../components/ui/Modal";
 import { SectionHeading } from "../../components/ui/PageHeader";
 import { useToast } from "../../components/ui/toast-context";
 import { api } from "../../lib/api";
-import { formatDateRange, formatError, formatMoney, requestIdOf } from "../../lib/format";
+import {
+  formatDateRange,
+  formatError,
+  formatMoney,
+  requestIdOf,
+  spaceStatusLabel,
+} from "../../lib/format";
 import { queryKeys } from "../../lib/query";
 import {
   dateRangeError,
@@ -749,7 +755,7 @@ export function SpacesPanel({
   ) : null;
 
   return (
-    <section className="grid grid--sidebar">
+    <section className="grid grid--sidebar venue-spaces">
       <div className="stack">
         <div className="card">
           <SectionHeading
@@ -792,12 +798,14 @@ export function SpacesPanel({
                       </small>
                     </span>
                     <span className="space-card__badges">
-                      <span className="badge badge--muted">
-                        {space.status === "active" ? "Ativa" : "Inativa"}
+                      <span
+                        className={
+                          space.status === "active" ? "badge badge--success" : "badge badge--muted"
+                        }
+                      >
+                        {spaceStatusLabel(space.status)}
                       </span>
-                      {space.is_covered ? (
-                        <span className="badge badge--success">Coberta</span>
-                      ) : null}
+                      {space.is_covered ? <span className="badge badge--info">Coberta</span> : null}
                     </span>
                   </button>
                 </li>
@@ -957,14 +965,21 @@ export function SpacesPanel({
               ) : (
                 <ul className="schedule-list">
                   {availability.map((item) => (
-                    <li key={item.id} className="schedule-row">
+                    <li key={item.id} className="schedule-row schedule-row--agenda">
                       <span className="schedule-row__main">
                         <strong>{weekdayLabel(item.weekday)}</strong>
-                        <small>
-                          {clock(item.start_time)}–{clock(item.end_time)} ·{" "}
-                          {formatMoney(item.price_cents)} · {item.slot_minutes} min ·{" "}
-                          {bands.find((band) => band.id === item.band_id)?.label ??
-                            "Faixa não configurada"}
+                        <small className="schedule-row__meta">
+                          <span className="schedule-row__time tabular-nums">
+                            {clock(item.start_time)}–{clock(item.end_time)}
+                          </span>
+                          <span className="schedule-row__price tabular-nums">
+                            {formatMoney(item.price_cents)}
+                          </span>
+                          <span>{item.slot_minutes} min</span>
+                          <span>
+                            {bands.find((band) => band.id === item.band_id)?.label ??
+                              "Faixa não configurada"}
+                          </span>
                         </small>
                       </span>
                       <div className="schedule-row__actions">
@@ -1121,7 +1136,7 @@ export function SpacesPanel({
                     <li key={item.id} className="schedule-row">
                       <span className="schedule-row__main">
                         <strong>{weekdayLabel(item.weekday)}</strong>
-                        <small>
+                        <small className="schedule-row__time tabular-nums">
                           {clock(item.opens_at)}–{clock(item.closes_at)}
                         </small>
                       </span>

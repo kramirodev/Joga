@@ -79,7 +79,8 @@ export function Modal({
     return () => {
       document.removeEventListener("keydown", handleKeyDown);
       document.body.classList.remove("modal-open");
-      previouslyFocused.current?.focus();
+      // A ação confirmada pode remover o próprio botão que abriu o diálogo.
+      if (previouslyFocused.current?.isConnected) previouslyFocused.current.focus();
     };
   }, [open]);
 
@@ -161,7 +162,13 @@ export function ConfirmDialog({
       size="sm"
       footer={
         <>
-          <button type="button" className="button button--ghost" onClick={onClose} disabled={busy}>
+          <button
+            type="button"
+            className="button button--ghost"
+            onClick={onClose}
+            disabled={busy}
+            data-autofocus
+          >
             {cancelLabel}
           </button>
           <button
@@ -201,6 +208,11 @@ interface ReasonDialogProps {
   busy?: boolean;
   /** Bloqueia a confirmação além do motivo (ex.: invariante de preço violado). */
   confirmDisabled?: boolean;
+  /**
+   * Em ação destrutiva, o foco começa em "Cancelar"; quem vai digitar o motivo
+   * usa Tab. O padrão continua sendo o campo de motivo.
+   */
+  initialFocus?: "reason" | "cancel";
   children?: ReactNode;
   onConfirm: () => void;
   onClose: () => void;
@@ -221,6 +233,7 @@ export function ReasonDialog({
   tone = "default",
   busy = false,
   confirmDisabled = false,
+  initialFocus = "reason",
   children,
   onConfirm,
   onClose,
@@ -243,7 +256,13 @@ export function ReasonDialog({
       size="md"
       footer={
         <>
-          <button type="button" className="button button--ghost" onClick={onClose} disabled={busy}>
+          <button
+            type="button"
+            className="button button--ghost"
+            onClick={onClose}
+            disabled={busy}
+            data-autofocus={initialFocus === "cancel" ? true : undefined}
+          >
             Cancelar
           </button>
           <button
@@ -275,7 +294,7 @@ export function ReasonDialog({
           minLength={minLength}
           required
           rows={4}
-          data-autofocus
+          data-autofocus={initialFocus === "reason" ? true : undefined}
         />
       </form>
     </Modal>

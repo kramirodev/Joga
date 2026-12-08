@@ -60,6 +60,13 @@ class LobbyKey(Base):
         Index("ix_lobby_keys_user_status", "user_id", "status"),
         Index("ix_lobby_keys_user_expires", "user_id", "expires_at"),
         Index("ix_lobby_keys_held_lobby", "held_lobby_id"),
+        Index(
+            "uq_lobby_keys_referral_source_ref",
+            "source_ref",
+            unique=True,
+            postgresql_where=text("source = 'referral'"),
+            sqlite_where=text("source = 'referral'"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
