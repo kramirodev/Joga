@@ -32,6 +32,12 @@ import {
   rememberedLobbiesForUser,
   type LobbyFilters,
 } from '../state/lobbies';
+import {
+  invitesForLobby,
+  isLobbyInvitePending,
+  lobbyInviteStatusLabel,
+  pendingInvitesForLobby,
+} from '../state/lobbyInvites';
 import { playerHandle } from '../state/socialState';
 import { useScreenFocus } from '../state/useScreenFocus';
 import type { ScreenDef } from './types';
@@ -1259,7 +1265,7 @@ export function LobbiesScreen() {
 export function LobbyViewScreen() {
   const nav = useNav();
   const { palette } = useTheme();
-  const { session } = useApp();
+  const { session, invites } = useApp();
   const lobbyId = typeof nav.params.lobbyId === 'string' ? nav.params.lobbyId : '';
   const [detail, setDetail] = useState<ClosedLobbyDetail | null>(null);
   const [requests, setRequests] = useState<ClosedLobbyJoinRequest[]>([]);
@@ -1384,6 +1390,11 @@ export function LobbyViewScreen() {
   const ownPending = requests.find(
     (request) => request.status === 'PENDING' && request.user_id === session.userId,
   );
+  const lobbyInvites = invitesForLobby(invites, detail.id);
+  const pendingLobbyInvites = pendingInvitesForLobby(invites, detail.id);
+  const canInviteFriends = (isOwner || isMember) && detail.queue_join_mode === 'CLOSED';
+  const showInviteSection =
+    detail.queue_join_mode === 'CLOSED' && (canInviteFriends || lobbyInvites.length > 0);
   const canJoin = !isMember && detail.status === 'OPEN' && detail.spots_left > 0;
   const tickets =
     detail.court_type === 'PRIVATE'
@@ -1497,6 +1508,86 @@ export function LobbyViewScreen() {
         <Notice tone="blue" icon="info">
           Seu pedido está pendente com o dono.
         </Notice>
+      ) : null}
+
+      {showInviteSection ? (
+        <View style={{ gap: 10 }}>
+          <SectionTitle
+            right={
+              pendingLobbyInvites.length ? (
+                <Badge tone="orange">{pendingLobbyInvites.length}</Badge>
+              ) : undefined
+            }
+          >
+            {canInviteFriends ? 'Convidar amigos' : 'Convites do lobby'}
+          </SectionTitle>
+          {canInviteFriends ? (
+            <>
+              <Btn
+                tone="primary"
+                icon="plus"
+                onPress={() => nav.go('lobby-invite', { lobbyId: detail.id })}
+              >
+                Convidar amigos
+              </Btn>
+              <Txt variant="tiny">
+                Só amigos aceitos podem ser convidados. O convite não garante vaga.
+              </Txt>
+            </>
+          ) : null}
+          {lobbyInvites.length ? (
+            <Card tone="flat" padding={0}>
+              {lobbyInvites.map((invite, index) => {
+                const mine = invite.invitee_id === session.userId;
+                const pending = isLobbyInvitePending(invite);
+                return (
+                  <View
+                    key={invite.id}
+                    style={{
+                      paddingHorizontal: 14,
+                      paddingVertical: 12,
+                      borderBottomWidth: index === lobbyInvites.length - 1 ? 0 : 1,
+                      borderBottomColor: palette.line,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 10,
+                    }}
+                  >
+                    <View style={{ flex: 1, gap: 3 }}>
+                      <Text
+                        numberOfLines={1}
+                        style={{ fontSize: 13.5, fontWeight: '700', color: palette.ink }}
+                      >
+                        {mine ? 'Seu convite' : 'Convite do lobby'}
+                      </Text>
+                      <Txt variant="tiny">
+                        {`Enviado ${shortDateTime(invite.created_at)} · expira ${shortDateTime(
+                          invite.expires_at,
+                        )}`}
+                      </Txt>
+                    </View>
+                    <View style={{ alignItems: 'flex-end', gap: 6 }}>
+                      <Badge tone={pending ? 'orange' : 'green'}>
+                        {lobbyInviteStatusLabel(invite.status)}
+                      </Badge>
+                      {mine && pending ? (
+                        <Btn
+                          small
+                          block={false}
+                          tone="primary"
+                          onPress={() => nav.go('lobby-invite-received', { inviteId: invite.id })}
+                        >
+                          Responder
+                        </Btn>
+                      ) : null}
+                    </View>
+                  </View>
+                );
+              })}
+            </Card>
+          ) : null}
+        </View>
       ) : null}
 
       <View style={{ gap: 10 }}>
