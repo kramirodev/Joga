@@ -1,4 +1,4 @@
-import type { Badge, Insignia } from '../api/types';
+import type { Insignia } from '../api/types';
 
 /**
  * Coleção de insígnias (Fase 7.1).
@@ -47,28 +47,18 @@ export function insigniaArtKey(artRef: string | null | undefined): string | null
 }
 
 /**
- * `badge_id` correspondente no endpoint `/me/progress/badges`.
+ * Id equipável da insígnia.
  *
- * O catálogo de insígnias expõe `code`, mas a rota de equipar pede o UUID do
- * badge. A ponte é pelo código e, quando o registro antigo tem outro código, o
- * nome normalizado — a mesma normalização que o servidor usa para `earned`.
+ * `GET /me/progress/insignias` já entrega o `badge_id` — o mesmo id aceito por
+ * `PUT /me/progress/badges/equip`. Não existe correlação por código ou nome: se
+ * o servidor não mandou o id numa conquistada, o app não equipa e avisa.
  */
-export function badgeIdForInsignia(
-  insignia: Insignia | null | undefined,
-  badges: readonly Badge[] | null | undefined,
-): string | null {
+export function equipableBadgeId(insignia: Insignia | null | undefined): string | null {
   if (!insignia?.earned) {
     return null;
   }
-  const list = badges ?? [];
-  const code = normalizeInsigniaKey(insignia.code);
-  const name = normalizeInsigniaKey(insignia.name);
-  const byCode = list.find((badge) => normalizeInsigniaKey(badge.code) === code);
-  if (byCode) {
-    return byCode.badge_id;
-  }
-  const byName = list.find((badge) => normalizeInsigniaKey(badge.name) === name);
-  return byName?.badge_id ?? null;
+  const id = (insignia.badge_id ?? '').trim();
+  return id || null;
 }
 
 /** Os três espaços na ordem do perfil; `null` é espaço livre. */
@@ -106,9 +96,49 @@ export function applyEquippedSlot(
   });
 }
 
+/**
+ * Aplica o `204` de `DELETE .../badges/equip/{slot}`: o espaço fica livre e as
+ * demais insígnias não mudam. Devolve a mesma referência quando nada muda.
+ */
+export function applyUnequippedSlot(
+  insignias: readonly Insignia[],
+  slot: number,
+): readonly Insignia[] {
+  if (!INSIGNIA_SLOTS.includes(slot as InsigniaSlot)) {
+    return insignias;
+  }
+  if (!insignias.some((item) => item.equipped_slot === slot)) {
+    return insignias;
+  }
+  return insignias.map((item) =>
+    item.equipped_slot === slot ? { ...item, equipped_slot: null } : item,
+  );
+}
+
 /** Quantas insígnias o servidor entregou como conquistadas. */
 export function earnedInsigniaCount(insignias: readonly Insignia[] | null | undefined): number {
   return (insignias ?? []).filter((item) => item.earned).length;
+}
+
+/**
+ * Copy de erro da ação de remover do espaço. O servidor confirma antes da UI
+ * mudar; aqui só traduzimos a falha para o jogador.
+ */
+export function unequipBadgeErrorCopy(code: string | null | undefined, status = 0): string {
+  const value = (code ?? '').toLowerCase();
+  if (status === 401 || value === 'unauthorized' || value === 'token_expired') {
+    return 'Sua sessão expirou. Entre de novo para remover a insígnia do perfil.';
+  }
+  if (status === 404 || value === 'slot_not_found') {
+    return 'O servidor não reconheceu esse espaço do perfil. Atualize a coleção e tente de novo.';
+  }
+  if (status === 0 || value === 'network_unavailable' || value === 'request_timeout') {
+    return 'Sem conexão com o servidor. A insígnia continua no espaço; tente de novo.';
+  }
+  if (value === 'season_not_found') {
+    return 'A temporada atual não está disponível agora. Tente de novo em instantes.';
+  }
+  return 'Não foi possível remover a insígnia agora. Tente de novo em instantes.';
 }
 
 /**

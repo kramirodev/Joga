@@ -810,6 +810,13 @@ export const api = {
         token,
       });
     },
+    /**
+     * Libera um espaço do perfil. O servidor responde 204 mesmo se o espaço já
+     * estiver vazio; 404 `slot_not_found` só para espaço fora de 1..3.
+     */
+    unequipBadge(token: string, slot: number) {
+      return call<void>(`/me/progress/badges/equip/${slot}`, { method: 'DELETE', token });
+    },
     missions(token: string) {
       return call<{ week_start: string; missions: Mission[] }>('/me/progress/missions', { token });
     },

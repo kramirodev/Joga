@@ -1,5 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 
 import { EmptyState, ErrorNotice, SkeletonList } from "../../components/Feedback";
 import { Drawer } from "../../components/ui/Drawer";
@@ -77,7 +77,7 @@ const ACTION_COPY: Record<
   suspend: {
     title: "Suspender usuário",
     description:
-      "A conta perde o acesso até ser reativada. Informe o motivo; o prazo final é opcional.",
+      "A conta perde o acesso imediatamente e só volta a entrar depois de reativada. Informe o motivo; o prazo final é opcional e fica na auditoria.",
     confirm: "Suspender conta",
     tone: "danger",
   },
@@ -144,6 +144,7 @@ export function AdminUsersPage() {
   const [revokeReason, setRevokeReason] = useState("");
   const [revokeError, setRevokeError] = useState<string | null>(null);
   const [revokeRequestError, setRevokeRequestError] = useState<unknown>(null);
+  const detailRef = useRef<HTMLDivElement>(null);
 
   const usersQuery = useQuery({
     queryKey: queryKeys.adminUsers(query, status, page),
@@ -224,6 +225,17 @@ export function AdminUsersPage() {
     setActionError(null);
   }
 
+  /**
+   * O diálogo devolve o foco ao botão que o abriu. Se a ação tirar esse botão
+   * da tela, o foco cairia no body: devolvemos para o detalhe, que continua
+   * visível. Quando o botão permanece (vira "Reativar"), nada muda.
+   */
+  function restoreDetailFocus() {
+    requestAnimationFrame(() => {
+      if (document.activeElement === document.body) detailRef.current?.focus();
+    });
+  }
+
   function submitSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setQuery(queryDraft.trim());
@@ -302,6 +314,7 @@ export function AdminUsersPage() {
       });
       await invalidateUsers(input.user.id);
       actionMutation.reset();
+      restoreDetailFocus();
     },
     onError: (caught) => setActionError(caught),
   });
@@ -422,7 +435,7 @@ export function AdminUsersPage() {
         description="Busca paginada, detalhe auditável e ações administrativas com motivo. Nenhuma senha é exibida ou armazenada no navegador."
       />
 
-      <section className="card">
+      <section className="card admin-users">
         <SectionHeading
           title="Contas da plataforma"
           description="A API mascara o CPF e registra cada ação administrativa."
@@ -503,17 +516,20 @@ export function AdminUsersPage() {
                       <span className="avatar avatar--small" aria-hidden="true">
                         {initials(userDisplayName(user))}
                       </span>
-                      <span>
-                        <strong>
+                      <span className="admin-row__text">
+                        <strong className="admin-row__name">
                           {userDisplayName(user)}
                           {tag ? <span className="admin-tag">{tag}</span> : null}
                         </strong>
-                        <small>
-                          {user.email ?? "Sem e-mail"} · desde {formatDate(user.created_at)}
-                        </small>
+                        <span className="admin-row__detail">{user.email ?? "Sem e-mail"}</span>
+                        <span className="admin-row__detail admin-row__since">
+                          Criada em{" "}
+                          <time dateTime={user.created_at}>{formatDate(user.created_at)}</time>
+                        </span>
                       </span>
                     </span>
-                    <span className={`badge badge--${statusTone(user.status)}`}>
+                    <span className={`badge badge--${statusTone(user.status)} admin-row__status`}>
+                      <span className="sr-only">Status: </span>
                       {userStatusLabel(user.status)}
                     </span>
                   </button>
@@ -539,7 +555,7 @@ export function AdminUsersPage() {
         closeLabel="Fechar detalhe do usuário"
         onClose={closeDetail}
         footer={
-          <div className="drawer__footer-row">
+          <div className="drawer__footer-row admin-users">
             <button type="button" className="button button--ghost" onClick={closeDetail}>
               Fechar
             </button>
@@ -559,12 +575,18 @@ export function AdminUsersPage() {
             />
           )
         ) : detail ? (
-          <>
+          <div
+            className="admin-detail admin-users"
+            ref={detailRef}
+            tabIndex={-1}
+            role="group"
+            aria-label="Dados do usuário"
+          >
             <div className="admin-detail__heading">
               <span className="avatar" aria-hidden="true">
                 {initials(userDisplayName(detail))}
               </span>
-              <div>
+              <div className="admin-detail__identity">
                 <strong>{userDisplayName(detail)}</strong>
                 {userTag(detail) ? (
                   <span className="admin-detail__tagline">
@@ -580,13 +602,25 @@ export function AdminUsersPage() {
                 ) : null}
                 <small>{detail.email ?? "Sem e-mail cadastrado"}</small>
               </div>
-              <span className={`badge badge--${statusTone(detail.status)}`}>
-                {userStatusLabel(detail.status)}
+              <span className="admin-detail__badges">
+                <span className={`badge badge--${statusTone(detail.status)}`}>
+                  <span className="sr-only">Status: </span>
+                  {userStatusLabel(detail.status)}
+                </span>
+                {typeof detail.email_verified === "boolean" ? (
+                  <span
+                    className={
+                      detail.email_verified ? "badge badge--success" : "badge badge--muted"
+                    }
+                  >
+                    {detail.email_verified ? "E-mail verificado" : "E-mail não verificado"}
+                  </span>
+                ) : null}
               </span>
             </div>
 
             <dl className="admin-meta">
-              <div>
+              <div className="admin-meta__wide">
                 <dt>ID</dt>
                 <dd className="mono">{detail.id}</dd>
               </div>
@@ -610,15 +644,9 @@ export function AdminUsersPage() {
                   <dd>{formatDate(detail.suspended_until)}</dd>
                 </div>
               ) : null}
-              {typeof detail.email_verified === "boolean" ? (
-                <div>
-                  <dt>E-mail verificado</dt>
-                  <dd>{detail.email_verified ? "Sim" : "Não"}</dd>
-                </div>
-              ) : null}
             </dl>
 
-            <div className="admin-actions" aria-label="Ações do usuário">
+            <div className="admin-actions" role="group" aria-label="Ações do usuário">
               <button
                 type="button"
                 className="button button--small"
@@ -662,6 +690,9 @@ export function AdminUsersPage() {
               >
                 Revogar sessões
               </button>
+              <p className="admin-actions__note">
+                Toda ação de escrita exige motivo e fica registrada na auditoria da conta.
+              </p>
             </div>
 
             {actionError && !action ? (
@@ -698,20 +729,26 @@ export function AdminUsersPage() {
                   {audit.map((event) => (
                     <li key={event.id} className="audit-row">
                       <div className="audit-row__main">
-                        <strong>{auditActionLabel(event.action)}</strong>
-                        <small>
+                        <div className="audit-row__head">
+                          <strong>{auditActionLabel(event.action)}</strong>
+                          <time className="audit-row__time" dateTime={event.created_at}>
+                            {formatDate(event.created_at)}
+                          </time>
+                        </div>
+                        <small className="admin-audit__line">
                           Ator:{" "}
-                          {event.actor_user_id ? `#${shortId(event.actor_user_id)}` : "sistema"} ·{" "}
-                          {formatDate(event.created_at)}
+                          {event.actor_user_id ? `#${shortId(event.actor_user_id)}` : "sistema"}
                         </small>
-                        {event.reason ? <small>Motivo: {event.reason}</small> : null}
+                        {event.reason ? (
+                          <small className="admin-audit__line">Motivo: {event.reason}</small>
+                        ) : null}
                       </div>
                     </li>
                   ))}
                 </ul>
               )}
             </section>
-          </>
+          </div>
         ) : (
           <EmptyState title="Usuário não encontrado" icon={<UsersIcon size={28} />}>
             O registro pode ter sido removido ou está fora do seu acesso.
@@ -843,6 +880,7 @@ export function AdminUsersPage() {
         minLength={3}
         confirmLabel={copy?.confirm ?? "Confirmar"}
         tone={copy?.tone ?? "default"}
+        initialFocus={action?.kind === "suspend" ? "cancel" : "reason"}
         busy={actionMutation.isPending}
         onConfirm={confirmAction}
         onClose={() => {
@@ -908,7 +946,7 @@ export function AdminUsersPage() {
       <ConfirmDialog
         open={Boolean(revokeTarget)}
         title="Revogar sessões?"
-        description="Todos os dispositivos conectados serão desconectados. O motivo é obrigatório e fica na auditoria."
+        description="Todos os dispositivos conectados serão desconectados e a pessoa precisará entrar de novo em cada um. A conta continua ativa. O motivo é obrigatório e fica na auditoria."
         tone="danger"
         confirmLabel="Revogar sessões agora"
         busy={revokeMutation.isPending}

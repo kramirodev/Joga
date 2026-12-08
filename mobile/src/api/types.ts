@@ -399,6 +399,11 @@ export type Insignia = {
   season_code: string | null;
   equipped_slot: number | null;
   awarded_at: string | null;
+  /**
+   * Id equipável do badge, o mesmo aceito por `PUT /me/progress/badges/equip`.
+   * `null` quando o servidor não tem o id (bloqueada ou ainda não emitida).
+   */
+  badge_id: string | null;
 };
 
 export type Mission = {

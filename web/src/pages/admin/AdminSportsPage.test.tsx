@@ -482,6 +482,7 @@ describe("AdminSportsPage", () => {
 
     await screen.findByText("Futebol");
     await user.click(screen.getByRole("button", { name: "Desativar" }));
+    expect(screen.getByRole("button", { name: "Cancelar" })).toHaveFocus();
     await user.type(screen.getByLabelText("Motivo"), "Temporada encerrada");
     await user.click(screen.getByRole("button", { name: "Desativar esporte" }));
 

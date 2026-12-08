@@ -434,6 +434,22 @@ describe("AdminUsersPage", () => {
     expect(window.sessionStorage.length).toBe(0);
   });
 
+  it("abre a suspensão em Cancelar e devolve o foco ao fechar", async () => {
+    stubApi();
+    const user = userEvent.setup();
+    renderPage();
+
+    await openDetail(user);
+    await user.click(screen.getByRole("button", { name: "Suspender" }));
+
+    const cancel = screen.getByRole("button", { name: "Cancelar" });
+    expect(cancel).toHaveFocus();
+
+    await user.click(cancel);
+    expect(screen.queryByLabelText("Suspender até (opcional)")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Suspender" })).toHaveFocus();
+  });
+
   it("suspende com motivo e prazo opcional", async () => {
     const fetchMock = stubApi();
     const user = userEvent.setup();
