@@ -18,12 +18,27 @@ export const ELO_LABEL: Record<EloKey, string> = {
   lenda: 'LENDA',
 };
 
+/**
+ * O perfil próprio recebe a divisão em inglês (`BRONZE`…`DIAMOND`), mas o
+ * snapshot público devolve o mesmo dado já rotulado em pt-BR (`PRATA`, `OURO`…).
+ * Os dois formatos, mais os nomes novos do elo, convergem para a mesma chave.
+ */
 const DIVISION_TO_ELO: Record<string, EloKey> = {
   BRONZE: 'iniciado',
   SILVER: 'competidor',
   GOLD: 'campeao',
   PLATINUM: 'coroado',
   DIAMOND: 'lenda',
+  PRATA: 'competidor',
+  OURO: 'campeao',
+  PLATINA: 'coroado',
+  DIAMANTE: 'lenda',
+  INICIADO: 'iniciado',
+  COMPETIDOR: 'competidor',
+  CAMPEAO: 'campeao',
+  CAMPEÃO: 'campeao',
+  COROADO: 'coroado',
+  LENDA: 'lenda',
 };
 
 const SUBDIVISIONS = ['IV', 'III', 'II', 'I'] as const;

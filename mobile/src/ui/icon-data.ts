@@ -190,6 +190,22 @@ export const ICONS: Record<string, IconChild[]> = {
       },
     },
   ],
+  key: [
+    {
+      tag: 'circle',
+      attrs: {
+        cx: '7.5',
+        cy: '12',
+        r: '3.3',
+      },
+    },
+    {
+      tag: 'path',
+      attrs: {
+        d: 'M10.8 12H20M17 12v3.2M20 12v2.4',
+      },
+    },
+  ],
   alert: [
     {
       tag: 'path',
@@ -372,6 +388,22 @@ export const ICONS: Record<string, IconChild[]> = {
         cx: '8',
         cy: '9',
         r: '1.4',
+      },
+    },
+  ],
+  camera: [
+    {
+      tag: 'path',
+      attrs: {
+        d: 'M4 7h3l1.5-2h7L17 7h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z',
+      },
+    },
+    {
+      tag: 'circle',
+      attrs: {
+        cx: '12',
+        cy: '13',
+        r: '3.4',
       },
     },
   ],

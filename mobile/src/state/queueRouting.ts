@@ -12,7 +12,7 @@ export const PROFILE_SURFACE_IDS = [
   'sports',
   'availability',
   'region',
-  'region-cep-locked',
+  'region-cep',
 ] as const;
 
 const PROFILE_SURFACES: ReadonlySet<string> = new Set(PROFILE_SURFACE_IDS);

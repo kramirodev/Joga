@@ -1,6 +1,6 @@
 # Pendências abertas do JOGA
 
-**Atualizado em:** 30 de novembro de 2026
+**Atualizado em:** 8 de dezembro de 2026
 
 Backlog detalhado do Mercado Pago e dos contratos: `docs/BACKLOG_MERCADO_PAGO_E_CONTRATOS.md`.
 Pendências jurídicas, fiscais e regulatórias: `docs/JURIDICO_PENDENCIAS.md`.
@@ -33,13 +33,13 @@ Este arquivo consolida o que ficou aberto após as Fases 11–17, com a 14D como
 | Vaga paga em no-show | 15 | **Implementada**: substituto `WAIVED`/`covered_by_payment_id`, sem nova cobrança |
 | Presença por GPS/geofence | 13B/15 | **Implementada** com `lat/lng` obrigatórios no cadastro e fallback `UNVERIFIED` → estabelecimento; capitão não confirma |
 | Trust Factor interno | 17 | **Implementado** na ADR 0041: −30 no-show, −7 cancelamento pós-confirmação, −2 pré-pagamento, recuperação não linear e restrição ranqueada |
-| Faixas de trust no matchmaking (ADR 0086) | 8/17 | **PLANNED**: soft banding silencioso na fila casual, com faixas 80/50 **PROPOSED**, alargamento por tempo de espera e telemetria interna; ranqueada e lobby fechado ficam fora |
-| Honra pós-partida (ADR 0084) | 17 | **PLANNED**: tabela/evento `honor_received`, endpoints e tela pós-partida; honras armazenadas para Trust Factor e auditoria, sem contador público, selo ou ranking; sem MMR ou consequência negativa |
+| Faixas de trust no matchmaking (ADR 0086) | 8/17 | **IMPLEMENTED**: soft banding na fila casual em `backend/app/modules/matchmaking/service.py:47` e `:122` (defaults 80/50, alargamento em 3/8 min); ranqueada e lobby fechado ficam fora; calibração no piloto |
+| Honra pós-partida (ADR 0084) | 17 | **IMPLEMENTED** (backend + app): `MatchHonor`/`MatchHonorSubmission`, `POST/GET /matches/{id}/honors` em `backend/app/api/v1/matches.py:268` e `:287`, tela em `mobile/src/screens/honor.tsx:40`; Trust Factor consome `honor_received` em `backend/app/modules/ratings/trust.py:110`; sem contador público, selo, ranking ou MMR |
 | Tema do app e card do perfil (ADR 0085) | App/UI | **PLANNED**: separar tema (claro/escuro) do card do perfil, persistir `app_theme` e `profile_card_id` em campos separados, seletor com prévia do card e migração dos temas decorativos para cards |
-| UI de presença/check-in no mobile | 13B/19 | Backend pronto; tela e revisão LGPD pendentes |
+| UI de presença/check-in no mobile | 13B/19 | Backend e telas implementados (`checkin-pre`, `checkin-presence`, `checkin-fallback` e `checkin-denied` em `mobile/src/screens/venues.tsx:3592`); revisão LGPD pendente |
 | Reversão/ajuste da ADR 0038 no código | 15 | **Concluída**: coluna, migração, lógica e testes da ADR 0038 foram removidos |
 | Repasse à quadra em desistência pós-confirmação | 14B/15 | **Decidido em 17/11/2026**: antes do cutoff há devolução integral e sem repasse; depois do cutoff/no-show não há devolução, a quadra recebe integral e o repasse continua |
-| Check-in por localização e retenção LGPD | 19 | Definido na ADR 0039; implementação e revisão jurídica pendentes |
+| Check-in por localização e retenção LGPD | 19 | Check-in por localização implementado (ADR 0039); revisão jurídica da retenção pendente |
 | Termos de uso e tela de pagamento com exemplos de cancelamento/substituição/ausência | 19 | Pendente de revisão jurídica |
 | Reembolso real, MED e chargeback | 14B/15 | MED tem política aprovada (bloquear repasse + receivable + evidência + prazo, sem clawback); execução real fica na 14B |
 | Conciliação periódica com PSP | 15 | Conciliação interna de referência; comparação com PSP real pendente |
@@ -116,7 +116,7 @@ Clãs e troféus deixam de ser fase posterior e passam a integrar o MVP, como pr
 | Fórmula de troféus | Troféus | **Definida como 50/30/20** (vitória/empate/derrota), 10 melhores membros e 7 dias de permanência; calibrar no piloto |
 | Data-alvo do primeiro evento de marketing | Critério de saída da Fase 16 | Produto |
 | Catálogo cosmético por temporada (livre, XP, passe) e balanceamento de XP | Customização | Modelo técnico em `docs/ESPECIFICACAO_TEMPORADA_E_CATALOGO.md`; falta arte e calibração |
-| UI mobile de clã, chat e troféus | Fase 16 | Implementar telas e testes de UI |
+| UI mobile de clã, chat e troféus | Fase 16 | **IMPLEMENTED** (app): `clan`, `clan-discovery`, `clan-create`, `clan-join`, `clan-requests`, `clan-members`, `clan-settings`, `clan-chat` e `clan-ranking` em `mobile/src/screens/social.tsx:7199`; testes de UI seguem manuais |
 
 ## Moderação (Fase 17A)
 
@@ -207,6 +207,11 @@ A implementação usa `eligible_at = starts_at + release_delay_hours` (padrão 2
   navegação do fallback legado, validar fonte a 130% nas demais telas e fazer o
   painel consumir receita diferida/reembolso.
 - **Rollout:** `catalog_v2_enabled` segue falsa por padrão; definir ambiente e critério para ligar.
+
+## Passe de Elite (2026-12-08)
+
+- **Backend `IMPLEMENTED`:** entitlement unificado em `backend/app/modules/passes/service.py:307` (`PassEntitlement`) e `:322` (`active_pass_entitlement`); contrato `GET /me/season-pass` em `backend/app/api/v1/season_pass.py:98`; flag `JOGA_SEASON_PASS_PURCHASE_ENABLED` (padrão `false`) em `backend/app/core/config.py:326`; concessão administrativa em `backend/app/api/v1/admin.py:994`; migração `f4a5b6c7d8e9_season_pass_elite.py`.
+- **App em andamento:** consome o catálogo v2 (`/me/catalog/season-passes`, `mobile/src/api/client.ts:910`), mas ainda não lê `GET /me/season-pass`. Demo **sem deploy**.
 
 ## Backlog de dados financeiros (2026-12-07)
 
@@ -314,7 +319,7 @@ Decisão do dono em 30/11/2026. **Não é agora.**
 
 ## Lobby fechado e fim da reserva avulsa (ADR 0081)
 
-Decisão de produto de 29/11/2026: a reserva avulsa de quadra é removida e a quadra só existe em lobby fechado, que pula o matchmaking. **Fase 1 do backend implementada e mergeada** (PR #126): criar/entrar/buscar/sair/cancelar, gate do passe, saldo mínimo sem consumir e quadra privada exigindo saldo na criação (ADR 0081 §10). **Fases 2A (enquete, PR #129), 2B1 (quadra/reserva, PR #132) e 2B2 (rateio/kick, PR #133) mergeadas no `main`**; a **2B3** (lobby aberto à fila casual) está **nesta branch/PR**. O **app mobile consome lista, criação, detalhe, entrada `AUTO`, pedidos/aprovação/recusa `APPROVAL`, card na fila casual e PATCH do modo pelo dono no PR #140**; faltam enquete, pagamento/rateio, kick e compra de pacote, e o **painel web não consome** nada de lobby. A correção do consumo de tickets da 2B2 continua **pendente** (tabela abaixo). A criação gratuita de lobby fechado e as chaves de lobby da **ADR 0082** estão **PLANNED**; até a implementação, o gate do passe continua valendo. A cota solidária em lobby fechado da **ADR 0083** também está **PLANNED** e, quando implementada, incide sobre o rateio da ADR 0081/2B2.
+Decisão de produto de 29/11/2026: a reserva avulsa de quadra é removida e a quadra só existe em lobby fechado, que pula o matchmaking. **Fase 1 do backend implementada e mergeada** (PR #126): criar/entrar/buscar/sair/cancelar, gate do passe, saldo mínimo sem consumir e quadra privada exigindo saldo na criação (ADR 0081 §10). **Fases 2A (enquete, PR #129), 2B1 (quadra/reserva, PR #132) e 2B2 (rateio/kick, PR #133) mergeadas no `main`**; a **2B3** (lobby aberto à fila casual) está **nesta branch/PR**. O **app mobile consome lista, criação, detalhe, entrada `AUTO`, pedidos/aprovação/recusa `APPROVAL`, card na fila casual e PATCH do modo pelo dono no PR #140**; faltam enquete, pagamento/rateio, kick e compra de pacote, e o **painel web não consome** nada de lobby. A correção do consumo de tickets da 2B2 continua **pendente** (tabela abaixo). A criação gratuita de lobby fechado e as chaves de lobby da **ADR 0082** estão **IMPLEMENTED** no backend (verificado em 42aa29e: `backend/app/modules/lobby_keys/` e `backend/app/modules/closed_lobbies/service.py`); a criação `CLOSED` é grátis e `AUTO`/`APPROVAL` reserva 1 chave. Faltam validação ponta a ponta no demo/deploy, a tela de indicação e o consumo pelo painel. A cota solidária em lobby fechado da **ADR 0083** está **IMPLEMENTED** no backend (verificado em 42aa29e: `backend/app/modules/closed_lobbies/share_offers.py`, `backend/app/modules/closed_lobbies/models.py:240` e `backend/app/api/v1/closed_lobbies.py:1461`); faltam o app/painel consumirem e a validação ponta a ponta no demo/deploy.
 
 | Pendência | Gravidade | Próximo passo |
 |---|---|---|
@@ -323,8 +328,9 @@ Decisão de produto de 29/11/2026: a reserva avulsa de quadra é removida e a qu
 | Consumo de tickets na fase 2B2: hoje o `settle` debita a parte de cada participante assim que ela é paga, antes de a quadra estar 100% confirmada e paga. A regra do dono é consumir somente com todos confirmados e pagos, com o substituto cobrindo a vaga descoberta | P0 | Produto + backend (ADR 0039/0049) |
 | Definição de “menor quadra possível” por formato (piso de faixa e versionamento com a tabela 2D) | P0 | Produto + tabela 2D |
 | Implementação do lobby fechado no app e no painel (consumo das fases 1, 2A–2B2 e 2B3): o app entrega lista, criação, detalhe, entrada `AUTO`, pedidos/aprovação/recusa `APPROVAL`, card na fila casual e PATCH do modo pelo dono no PR #140; faltam enquete de quadra, pagamento/rateio, kick, compra de pacote e todo o painel | P0 | App + painel + backend |
-| Chaves de lobby (ADR 0082): modelo/backend/UI **PLANNED** — `lobby_keys`, eventos, `GET /me/lobby-keys`, reserva/consumo/devolução/expiração e telas de criação, carteira, passe e indicação | P0 | Produto + backend + app |
-| Cota solidária em lobby fechado (ADR 0083): ofertas/holds/recálculo/UI **PLANNED** — oferta de X% em passos de 5%, desconto proporcional sobre o rateio da ADR 0081 e badge, integrada às chaves da ADR 0082 | P1 | Produto + backend + app |
+| Chaves de lobby (ADR 0082): backend **IMPLEMENTED** — `lobby_keys`/`lobby_key_events`, `GET /me/lobby-keys`, grant/hold/consume/release/expire, concessão pelo passe e criação `CLOSED` grátis com `AUTO`/`APPROVAL` a 1 chave (verificado em 42aa29e: `backend/app/modules/lobby_keys/service.py:58`, `backend/app/api/v1/lobby_keys.py:72`, `backend/app/modules/season/service.py:463`, `backend/app/modules/closed_lobbies/service.py:507`); app com carteira/saldo e custo de 1 chave na criação (`mobile/src/screens/keys.tsx`, `mobile/src/screens/core.tsx`); faltam validação ponta a ponta no demo/deploy, a tela de indicação (contrato `docs/product/INDICACAO_POR_CODIGO.md`, crédito na primeira partida) e o consumo pelo painel | P0 | App + painel + operação |
+| Indicação por código: contrato em [`docs/product/INDICACAO_POR_CODIGO.md`](product/INDICACAO_POR_CODIGO.md) — **PLANNED_CONFIRMED**; código digitável no cadastro (sem SMS/telefone), +1 chave para quem indica e +1 para quem entra, creditadas na primeira partida realizada do convidado; backend/app **PLANNED** | P0 | Produto + backend + app |
+| Cota solidária em lobby fechado (ADR 0083): backend **IMPLEMENTED** — `closed_lobby_share_offers`, ofertas/recálculo em passos de 5%, desconto proporcional no rateio e API (verificado em 42aa29e: `backend/app/modules/closed_lobbies/models.py:240`, `backend/app/modules/closed_lobbies/share_offers.py:70`, `backend/app/api/v1/closed_lobbies.py:1461`; testes `backend/tests/test_closed_lobby_share_offers.py`, `..._api.py` e `..._migration.py`); faltam o app e o painel consumirem, o badge e a validação ponta a ponta no demo/deploy | P1 | App + painel + operação |
 | Filtro de distância e busca textual na descoberta de lobbies (a §2.8 pede distância; a fase 1 só filtra por esporte/formato, tipo de quadra, nível e horário) | P1 | App + backend |
 | Corrigir a fase 1 para não exigir piso de tickets ao entrar em lobby de quadra pública, como dizem a §2.4/§2.9, ou emendar a ADR | P1 | Backend |
 | Remoção efetiva da reserva avulsa: desativar endpoints no servidor, remover telas e a aba “Explorar”, preservando reservas históricas e recibos | P0 | Backend + app + painel |
@@ -335,12 +341,32 @@ Decisão de produto de 29/11/2026: a reserva avulsa de quadra é removida e a qu
 
 ## Tags de quatro caracteres (ADR 0087)
 
-- **PLANNED:** usuários e clãs com `#` + 4 hexadecimais maiúsculos, gerados pelo
-  servidor; clã deixa de digitar a tag e a edição não a altera.
-- **PLANNED:** busca por `nome#tag` e `#tag` no novo formato.
-- **PLANNED:** migração/backfill — usuários cortados para os 4 primeiros hex com
-  colisão determinística; clãs existentes convertidos para 4 hex; atualização
-  do app, painel e testes.
+- **IMPLEMENTED:** usuários e clãs com `#` + 4 hexadecimais maiúsculos, gerados pelo
+  servidor (`backend/app/modules/identity/tags.py:19`, `TAG_HEX = 4`); clã em
+  `backend/app/modules/clans/service.py:50`, sem digitação e sem alteração na edição.
+- **IMPLEMENTED:** busca por `nome#tag`/`#tag` (`mobile/src/screens/social.tsx:1254`) e
+  migração/backfill em `backend/migrations/versions/a9b8c7d6e5f4_tags_4_hex.py`, com
+  testes `test_tags_4_migration.py` e `test_user_identity_tag.py`.
+
+## Analytics de produto (2026-12-08)
+
+Contrato em [`docs/architecture/ANALYTICS.md`](architecture/ANALYTICS.md) e decisão na
+[ADR 0089](ADR/0089-analytics-outbox.md). **PLANNED_CONFIRMED.**
+
+- `analytics_outbox` e worker em implementação na lane de backend; no `main` (`07d1182`)
+  ainda não existem.
+- `queue_entries.closed_at` + `close_reason` aprovados em 08/12 para auditar
+  cancelados/expirados; migração depois de `e3f4a5b6c7d8`.
+- P0: 9 eventos de servidor por entrada; sem PII; PostHog nunca é fonte de receita.
+
+## Web editorial Wave-01 (2026-12-08)
+
+Handoff em [`docs/development/HANDOFF_EDITORIAL_WEB.md`](development/HANDOFF_EDITORIAL_WEB.md).
+
+- **PR-01/02/03 feitos:** handoff (PR #166), tokens semânticos (PR #168) e shell/nav já na `main`.
+- **Seguem:** PR-04 (login) e PR-05–12 (organizações, painel, admin e moderação/configurações).
+- **W2/W4 abertos:** mídia do login (duas imagens por CSS) e cores semânticas
+  (`--success`/`--warning`/`--danger`).
 
 ## Regra de avanço
 

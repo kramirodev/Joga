@@ -87,7 +87,9 @@ export function TierEmblem({
   catalog?: VisualCatalog;
 }) {
   const metal = TIER_EMBLEMS[tierKeyOf(tier)];
-  const badgeSize = size;
+  // Moldura de Views (sem arte PNG) recebe um ícone menor que o disco, sem
+  // transbordar para fora do aro.
+  const badgeSize = Math.max(12, size - 20);
   const eloKey = eloKeyForTier(tier);
   if (eloKey) {
     const inner = size;

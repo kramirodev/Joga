@@ -43,6 +43,7 @@ import { catalogScreens } from './src/screens/catalog';
 import { seasonScreens } from './src/screens/season';
 import { statsScreens } from './src/screens/stats';
 import { socialScreens } from './src/screens/social';
+import { lobbyScreens } from './src/screens/lobbies';
 import { systemScreens } from './src/screens/system';
 import type { ScreenDef } from './src/screens/types';
 import { api, ApiError } from './src/api/client';
@@ -101,6 +102,7 @@ const ALL_SCREENS: ScreenDef[] = [
   ...seasonScreens,
   ...statsScreens,
   ...socialScreens,
+  ...lobbyScreens,
   ...systemScreens,
 ].filter((screen) => !screen.hidden);
 

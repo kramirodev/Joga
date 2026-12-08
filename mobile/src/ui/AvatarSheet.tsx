@@ -1,15 +1,26 @@
 import { useState } from 'react';
-import { View } from 'react-native';
+import { Image, View } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
 
 import { ApiError, api } from '../api/client';
-import type { AvatarMetadata, InstagramAvatarResult } from '../api/types';
+import type { AvatarMetadata, AvatarUploadFile } from '../api/types';
 import { useApp } from '../state/app';
-import { avatarErrorCopy, avatarRetryAt, instagramHandleInput } from '../state/avatar';
+import { avatarErrorCopy, avatarRetryAt, avatarUploadFile } from '../state/avatar';
 import { useNav, useTheme } from '../state/context';
 import { BottomSheetFrame } from './BottomSheetFrame';
-import { Btn, Field, Input, Notice, TextBtn, Txt } from './kit';
+import { Btn, Notice, TextBtn, Txt } from './kit';
 import { PlayerAvatar } from './PlayerAvatar';
 import { Text } from './text';
+
+/** Recorte quadrado nativo; o servidor ainda centraliza e reencoda em 512×512. */
+const PICKER_OPTIONS: ImagePicker.ImagePickerOptions = {
+  mediaTypes: ['images'],
+  allowsEditing: true,
+  aspect: [1, 1],
+  quality: 0.85,
+  exif: false,
+  allowsMultipleSelection: false,
+};
 
 export function AvatarSheet({
   visible,
@@ -26,64 +37,73 @@ export function AvatarSheet({
   const { palette } = useTheme();
   const { session, visual, visualCatalog } = useApp();
   const token = session?.accessToken ?? null;
-  const [url, setUrl] = useState('');
-  const [busy, setBusy] = useState<'import' | 'remove' | null>(null);
+  const [picked, setPicked] = useState<AvatarUploadFile | null>(null);
+  const [busy, setBusy] = useState<'pick' | 'upload' | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<InstagramAvatarResult | null>(null);
+  const [cooldownBlocked, setCooldownBlocked] = useState(false);
+  const [success, setSuccess] = useState(false);
 
-  const importPhoto = async () => {
+  const choose = async (source: 'library' | 'camera') => {
     if (!token || busy) {
       return;
     }
-    if (!url.trim()) {
-      setError('Digite um @ válido (letras, números, ponto e _).');
-      return;
-    }
-    const normalized = instagramHandleInput(url);
-    if (!normalized) {
-      setError('Digite um @ válido (letras, números, ponto e _).');
-      return;
-    }
-    setBusy('import');
+    setBusy('pick');
     setError(null);
+    setSuccess(false);
     try {
-      const imported = await api.avatar.importInstagram(token, normalized.url);
-      setResult(imported);
-      onChanged({
-        source: imported.source,
-        avatar_url: imported.avatar_url,
-        username: imported.username,
-        width: null,
-        height: null,
-        size_bytes: null,
-        updated_at: new Date().toISOString(),
-      });
-      nav.toast('Foto do Instagram importada.');
-    } catch (cause) {
-      const code = cause instanceof ApiError ? cause.code : '';
+      if (source === 'camera') {
+        const permission = await ImagePicker.requestCameraPermissionsAsync();
+        if (!permission.granted) {
+          setError('Para tirar a foto, libere a câmera nas configurações do aparelho.');
+          return;
+        }
+      }
+      const result =
+        source === 'camera'
+          ? await ImagePicker.launchCameraAsync(PICKER_OPTIONS)
+          : await ImagePicker.launchImageLibraryAsync(PICKER_OPTIONS);
+      if (result.canceled) {
+        return;
+      }
+      const asset = result.assets?.[0];
+      if (!asset) {
+        setError('Não foi possível usar essa imagem. Escolha outra.');
+        return;
+      }
+      setPicked(avatarUploadFile(asset));
+    } catch {
       setError(
-        avatarErrorCopy(code, {
-          retryAfterSeconds: cause instanceof ApiError ? cause.retryAfterSeconds : undefined,
-          retryAt: cause instanceof ApiError ? avatarRetryAt(cause.body) : null,
-        }),
+        source === 'camera'
+          ? 'Não foi possível abrir a câmera agora. Tente de novo.'
+          : 'Não foi possível abrir a galeria agora. Tente de novo.',
       );
     } finally {
       setBusy(null);
     }
   };
 
-  const removePhoto = async () => {
-    if (!token || busy) {
+  const upload = async () => {
+    if (!token || !picked || busy) {
       return;
     }
-    setBusy('remove');
+    setBusy('upload');
     setError(null);
+    setSuccess(false);
     try {
-      await api.avatar.removeInstagram(token);
-      setResult(null);
-      setUrl('');
-      onChanged(null);
-      nav.toast('Foto removida. Seu ícone do catálogo voltou.');
+      const uploaded = await api.avatar.upload(token, picked);
+      onChanged({
+        source: uploaded.source,
+        // A rota de conteúdo é a mesma após a troca; a versão evita a imagem
+        // antiga em cache no aparelho.
+        avatar_url: `${uploaded.avatar_url}?v=${Date.now()}`,
+        width: uploaded.width,
+        height: uploaded.height,
+        size_bytes: uploaded.size_bytes,
+        updated_at: new Date().toISOString(),
+      });
+      setPicked(null);
+      setSuccess(true);
+      nav.toast('Foto do perfil atualizada.');
     } catch (cause) {
       const code = cause instanceof ApiError ? cause.code : '';
       setError(
@@ -92,6 +112,19 @@ export function AvatarSheet({
           retryAt: cause instanceof ApiError ? avatarRetryAt(cause.body) : null,
         }),
       );
+      if (code === 'avatar_change_cooldown') {
+        // O servidor é a autoridade do cooldown: não inventamos uma janela no
+        // cliente nem reenviamos a mesma foto.
+        setCooldownBlocked(true);
+        setPicked(null);
+      } else if (
+        code === 'avatar_rejected' ||
+        code === 'invalid_avatar_image' ||
+        code === 'avatar_too_large'
+      ) {
+        // A imagem recusada não fica pronta para reenvio; é preciso escolher outra.
+        setPicked(null);
+      }
     } finally {
       setBusy(null);
     }
@@ -101,39 +134,73 @@ export function AvatarSheet({
     if (busy) {
       return;
     }
-    setUrl('');
+    setPicked(null);
     setError(null);
+    setSuccess(false);
+    setCooldownBlocked(false);
     onClose();
   };
+
+  const hasPhoto = Boolean(avatar?.avatar_url);
 
   return (
     <BottomSheetFrame
       visible={visible}
       onClose={close}
       title="Foto do perfil"
-      subtitle="Escolha o ícone do catálogo ou importe a foto do seu perfil público do Instagram."
+      subtitle="Escolha o ícone do catálogo ou envie uma foto sua."
       accessibilityLabel="Foto do perfil"
-      footer={<TextBtn onPress={close}>Fechar</TextBtn>}
+      footer={
+        <TextBtn onPress={close} disabled={!!busy}>
+          Fechar
+        </TextBtn>
+      }
     >
       <View style={{ alignItems: 'center', gap: 10 }}>
-        <PlayerAvatar
-          size={96}
-          avatarUrl={result?.avatar_url ?? avatar?.avatar_url}
-          identity={visual}
-          catalog={visualCatalog}
-        />
+        {picked ? (
+          <View
+            accessible
+            accessibilityLabel="Prévia da foto escolhida, com recorte quadrado"
+            style={{
+              width: 96,
+              height: 96,
+              borderRadius: 48,
+              overflow: 'hidden',
+              borderWidth: 2,
+              borderColor: palette.lime,
+              backgroundColor: palette.surface2,
+            }}
+          >
+            <Image
+              source={{ uri: picked.uri }}
+              style={{ width: 96, height: 96 }}
+              resizeMode="cover"
+              accessibilityIgnoresInvertColors
+            />
+          </View>
+        ) : (
+          <PlayerAvatar
+            size={96}
+            avatarUrl={avatar?.avatar_url}
+            identity={visual}
+            catalog={visualCatalog}
+          />
+        )}
         <Txt variant="tiny">
-          {result?.username
-            ? `@${result.username}`
-            : avatar?.username
-              ? `@${avatar.username}`
+          {picked
+            ? 'Prévia do recorte 1:1'
+            : hasPhoto
+              ? 'Foto atual do perfil'
               : 'Usando o ícone do catálogo'}
         </Txt>
       </View>
 
       <View style={{ gap: 6 }}>
         <Txt variant="h3">Usar ícone do catálogo</Txt>
-        <Txt variant="tiny">Abre o editor atual de ícone, moldura, destaque e selo.</Txt>
+        <Txt variant="tiny">
+          Abre o editor de ícone, moldura, destaque e selo. A foto enviada aparece no lugar do ícone
+          no perfil e nas listas.
+        </Txt>
         <Btn
           tone="ghost"
           onPress={() => {
@@ -146,39 +213,80 @@ export function AvatarSheet({
       </View>
 
       <View style={{ gap: 8 }}>
-        <Txt variant="h3">Importar do Instagram</Txt>
+        <Txt variant="h3">Enviar uma foto</Txt>
         <Text style={{ fontSize: 12.5, lineHeight: 18, color: palette.muted }}>
-          Ao importar, você autoriza o uso da foto do seu perfil público; pode remover quando
-          quiser.
+          Escolha uma foto da galeria ou tire uma agora. O recorte é quadrado 1:1 e a moderação
+          automática aprova a imagem antes de publicar.
         </Text>
-        <Field label="Seu @ no Instagram">
-          <Input
-            value={url}
-            onChangeText={setUrl}
-            autoCapitalize="none"
-            autoCorrect={false}
-            autoComplete="username"
-            placeholder="@seu_perfil"
-            maxLength={120}
-          />
-        </Field>
-        <Btn tone="primary" onPress={() => void importPhoto()} disabled={!!busy || !url.trim()}>
-          {busy === 'import' ? 'Importando…' : 'Importar do Instagram'}
-        </Btn>
-        {result || avatar?.avatar_url ? (
-          <Btn tone="ghost" onPress={() => void removePhoto()} disabled={!!busy}>
-            {busy === 'remove' ? 'Removendo…' : 'Remover foto'}
-          </Btn>
+
+        {cooldownBlocked ? (
+          <View accessibilityLiveRegion="polite">
+            <Notice tone="orange" icon="clock">
+              {error ?? avatarErrorCopy('avatar_change_cooldown')}
+            </Notice>
+          </View>
+        ) : (
+          <>
+            {picked ? (
+              <>
+                <Btn tone="primary" icon="check" onPress={() => void upload()} disabled={!!busy}>
+                  {busy === 'upload' ? 'Enviando foto…' : 'Enviar foto'}
+                </Btn>
+                <Btn
+                  tone="ghost"
+                  icon="image"
+                  onPress={() => void choose('library')}
+                  disabled={!!busy}
+                >
+                  Escolher outra
+                </Btn>
+                <TextBtn
+                  muted
+                  disabled={!!busy}
+                  onPress={() => {
+                    setPicked(null);
+                    setError(null);
+                  }}
+                >
+                  Descartar seleção
+                </TextBtn>
+              </>
+            ) : (
+              <>
+                <Btn
+                  tone="primary"
+                  icon="image"
+                  onPress={() => void choose('library')}
+                  disabled={!!busy}
+                >
+                  {busy === 'pick' ? 'Abrindo…' : 'Escolher da galeria'}
+                </Btn>
+                <Btn
+                  tone="ghost"
+                  icon="camera"
+                  onPress={() => void choose('camera')}
+                  disabled={!!busy}
+                >
+                  Tirar foto
+                </Btn>
+              </>
+            )}
+          </>
+        )}
+
+        {error && !cooldownBlocked ? (
+          <View accessibilityLiveRegion="polite">
+            <Notice tone="orange" icon="alert">
+              {error}
+            </Notice>
+          </View>
         ) : null}
-        {error ? (
-          <Notice tone="orange" icon="alert">
-            {error}
-          </Notice>
-        ) : null}
-        {!error && avatar?.source === 'instagram' ? (
-          <Notice tone="green" icon="check">
-            Foto do Instagram ativa. A remoção é imediata.
-          </Notice>
+        {success && !error ? (
+          <View accessibilityLiveRegion="polite">
+            <Notice tone="green" icon="check">
+              Foto atualizada. A moderação aprovou a imagem.
+            </Notice>
+          </View>
         ) : null}
       </View>
     </BottomSheetFrame>

@@ -66,6 +66,25 @@ export type Region = {
   updated_at: string;
 };
 
+/**
+ * `GET /geo/postal-codes/{postal_code}`: endereço resolvido pelo servidor.
+ * `latitude`/`longitude` podem vir nulos; `precision = "unresolved"` avisa que
+ * o CEP existe mas não serve para posicionar a fila.
+ */
+export type PostalCode = {
+  postal_code: string;
+  street: string | null;
+  neighborhood: string | null;
+  city: string;
+  state: string;
+  country: string;
+  latitude: number | null;
+  longitude: number | null;
+  precision: string;
+  source: string;
+  resolved_at: string;
+};
+
 export type Profile = {
   user_id: string;
   display_name: string | null;
@@ -362,6 +381,31 @@ export type Badge = {
   awarded_at: string;
 };
 
+/**
+ * Item do catálogo `GET /me/progress/insignias` (docs/product/ELOS_E_INSIGNIAS.md).
+ *
+ * A coleção vem completa e na ordem do produto, inclusive as bloqueadas.
+ * `earned` é o único estado que o contrato expõe — não existe progresso
+ * parcial nem motivo de bloqueio além de `criteria`.
+ */
+export type Insignia = {
+  code: string;
+  name: string;
+  description: string;
+  criteria: string;
+  /** Caminho da arte no servidor (`insignias/<code>`); o app usa o asset local. */
+  art_ref: string;
+  earned: boolean;
+  season_code: string | null;
+  equipped_slot: number | null;
+  awarded_at: string | null;
+  /**
+   * Id equipável do badge, o mesmo aceito por `PUT /me/progress/badges/equip`.
+   * `null` quando o servidor não tem o id (bloqueada ou ainda não emitida).
+   */
+  badge_id: string | null;
+};
+
 export type Mission = {
   code: string;
   progress: number;
@@ -588,6 +632,36 @@ export type CatalogSeasonPassPurchase = {
   payment: CatalogPayment | null;
 };
 
+/** Origem do benefício do Passe de Elite, decidida pelo servidor. */
+export type SeasonPassSource = 'subscription' | 'season_pass';
+
+/** Oferta do Passe de Elite; preço, parcelas e inclusos vêm do servidor. */
+export type SeasonPassOffer = {
+  product_code: string;
+  label: string;
+  months: number;
+  tickets_included: number;
+  pix_cents: number;
+  card_1x_cents: number;
+  card_3x_cents: number;
+  card_3x_installments_cents: number[];
+};
+
+/**
+ * `GET /me/season-pass`: o servidor é a única autoridade sobre o benefício.
+ * O app nunca infere `active` a partir de assinatura ou de outra rota.
+ */
+export type SeasonPassState = {
+  active: boolean;
+  source: SeasonPassSource | null;
+  status: string;
+  expires_at: string | null;
+  season_pass_id: string | null;
+  benefits: string[];
+  purchase_available: boolean;
+  offer: SeasonPassOffer | null;
+};
+
 /**
  * Resposta de `GET /{id}` e `POST /{id}/sync`: o contrato fixa o produto; o
  * pagamento pode vir junto ou ficar de fora. O app normaliza os dois formatos.
@@ -700,6 +774,85 @@ export type Network = {
   own_hours: string[];
   venues: { space_id: string; name: string; matches: number; level: string }[];
   cells: { space_id: string; space_name: string; band: string; matches: number; level: string }[];
+};
+
+/** Janelas aceitas pelo contrato de `/network/summary`. */
+export type NetworkWindowDays = 7 | 30;
+
+export type NetworkBestSlot = {
+  band: string;
+  bookings: number;
+  free_seats: number;
+};
+
+export type NetworkCourt = {
+  court_id: string;
+  name: string;
+  city: string | null;
+  state: string | null;
+  matches: number;
+  lobbies: number;
+  best_slots: NetworkBestSlot[];
+};
+
+export type NetworkMovementPoint = {
+  date: string;
+  matches: number;
+  lobbies: number;
+};
+
+export type NetworkDensityCell = {
+  court_id: string;
+  court_name: string;
+  city: string | null;
+  state: string | null;
+  band: string;
+  matches: number;
+  level: string;
+};
+
+export type NetworkStrongestCourt = {
+  court_id: string;
+  name: string;
+  city: string | null;
+  state: string | null;
+  matches: number;
+  level: string;
+};
+
+export type NetworkOccupancy = {
+  court_id: string;
+  name: string;
+  bookings: number;
+  seats: number;
+  filled_seats: number;
+  occupancy_rate: number;
+};
+
+/**
+ * Bloco pago do resumo. `null` é ausência de liberação, nunca zero: só leia as
+ * listas quando `available` for `true`.
+ */
+export type NetworkPassOnly = {
+  available: boolean;
+  reason: string | null;
+  density: NetworkDensityCell[] | null;
+  strongest_courts: NetworkStrongestCourt[] | null;
+  occupancy: NetworkOccupancy[] | null;
+};
+
+export type NetworkSummary = {
+  generated_at: string;
+  updated_on: string;
+  window_days: number;
+  region: string | null;
+  sample_size: number;
+  minimum_sample: number;
+  available: boolean;
+  reason: string | null;
+  courts: NetworkCourt[];
+  movement: NetworkMovementPoint[];
+  pass_only: NetworkPassOnly;
 };
 
 export type BookingParticipant = {
@@ -861,21 +1014,30 @@ export type Friend = {
   avatar_url?: string | null;
 };
 
-/** Metadados do avatar importado (foto do Instagram). */
+/** Metadados do avatar atual; foto enviada ou ausência de foto. */
 export type AvatarMetadata = {
-  source: string;
+  source: string | null;
   avatar_url: string | null;
-  username: string | null;
   width: number | null;
   height: number | null;
   size_bytes: number | null;
   updated_at: string | null;
 };
 
-export type InstagramAvatarResult = {
-  source: string;
+/** Arquivo local escolhido no aparelho, no formato do multipart do React Native. */
+export type AvatarUploadFile = {
+  uri: string;
+  name: string;
+  type: string;
+};
+
+/** Resposta de `POST /me/avatar`; a URL é a rota autenticada de conteúdo. */
+export type AvatarUploadResult = {
+  source: 'upload';
   avatar_url: string;
-  username: string | null;
+  width: number;
+  height: number;
+  size_bytes: number;
 };
 
 /** Relação de amizade devolvida pela busca de jogador. */
@@ -1176,10 +1338,95 @@ export type ClosedLobbyCreatePayload = {
   queue_join_mode: 'CLOSED' | 'AUTO' | 'APPROVAL';
 };
 
+export type ClosedLobbyPerson = {
+  user_id: string;
+  display_name: string | null;
+  tag: string;
+  avatar_url: string | null;
+};
+
+export type ClosedLobbySport = {
+  id: string;
+  slug: string;
+  name: string;
+};
+
+export type ClosedLobbyFormat = {
+  id: string;
+  slug: string;
+  name: string;
+  team_size: number;
+  total_participants: number;
+};
+
+export type ClosedLobbyStatus =
+  'OPEN' | 'FULL' | 'COURT_PENDING' | 'CONFIRMED' | 'CANCELLED' | string;
+
+export type ClosedLobbyQueueJoinMode = 'CLOSED' | 'AUTO' | 'APPROVAL' | string;
+
 export type ClosedLobbySummary = {
   id: string;
-  queue_join_mode?: string;
-  starts_at?: string;
+  type: 'closed';
+  court_type: 'PUBLIC' | 'PRIVATE' | string;
+  payment_split: 'OWNER_100' | 'OWNER_50' | 'ALL' | string;
+  status: ClosedLobbyStatus;
+  queue_join_mode: ClosedLobbyQueueJoinMode;
+  level: string;
+  scheduled_start_at: string;
+  scheduled_end_at: string;
+  duration_minutes: number;
+  min_players: number;
+  max_players: number;
+  participant_count: number;
+  spots_left: number;
+  tickets_required_min: number | null;
+  sport: ClosedLobbySport;
+  format: ClosedLobbyFormat;
+  owner: ClosedLobbyPerson;
+};
+
+export type ClosedLobbyDetail = ClosedLobbySummary & {
+  participants: ClosedLobbyPerson[];
+  viewer: { is_owner: boolean; is_member: boolean };
+  tickets_balance: number;
+};
+
+export type ClosedLobbyList = {
+  items: ClosedLobbySummary[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
+export type ClosedLobbyListQuery = {
+  sport_id?: string;
+  format_id?: string;
+  court_type?: 'PUBLIC' | 'PRIVATE';
+  level?: 'beginner' | 'intermediate' | 'advanced';
+  queue_join_mode?: 'CLOSED' | 'AUTO' | 'APPROVAL';
+  starts_after?: string;
+  starts_before?: string;
+  limit?: number;
+  offset?: number;
+};
+
+/** Resposta de `/matchmaking/lobby-suggestions`: resumo + estado do jogador. */
+export type ClosedLobbySuggestion = ClosedLobbySummary & {
+  is_member: boolean;
+  has_pending_request: boolean;
+  can_auto_join: boolean;
+  can_request_join: boolean;
+};
+
+export type ClosedLobbyJoinRequest = {
+  id: string;
+  lobby_id: string;
+  user_id: string;
+  status: 'PENDING' | 'APPROVED' | 'DECLINED' | 'CANCELLED' | string;
+  created_at: string;
+  decided_at: string | null;
+  decided_by: string | null;
+  person: ClosedLobbyPerson;
 };
 
 export type Substitute = {

@@ -110,6 +110,9 @@ describe("MembersPanel — papéis e foco", () => {
       ),
     );
     const region = screen.getByRole("region", { name: "Membros e permissões" });
+    // O diálogo sai antes do foco voltar: a limpeza do Modal não pode roubar
+    // o foco de volta para o botão que abriu a confirmação.
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     await waitFor(() => expect(region).toHaveFocus());
   });
 });

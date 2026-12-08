@@ -38,6 +38,7 @@ Use ciclo Red → Green → Refactor → Verify quando aplicável. Não declare 
 - Redis é auxiliar: cache, rate limiting, presença e distribuição efêmera de eventos. Nunca é autoridade para partidas, resultados ou rating.
 - Workers são processos separados, mas não microserviços independentes no MVP.
 - O aplicativo conversa com o backend por contratos HTTP/WebSocket versionados. Nunca acessa o banco diretamente.
+- **Estado exibido vem do servidor.** Catálogo, preço, elegibilidade de passe/chave, estado de fila/lobby, entitlement e cálculo são produzidos pelo backend; o app envia **intenção** e nunca o estado resultante. O endpoint que devolve estado é a única leitura do app — o cliente não reconstrói nem corrige estado localmente.
 - Não criar site público para jogadores.
 - Um domínio técnico pode ser necessário para associações de passkeys e arquivos `.well-known`; isso não autoriza criar uma interface web pública.
 - Não adicionar Kafka, Kubernetes ou microserviços sem evidência de necessidade e uma ADR aprovada.
@@ -54,6 +55,7 @@ Use ciclo Red → Green → Refactor → Verify quando aplicável. Não declare 
 - Dados pessoais e localização devem ser minimizados. Não implementar rastreamento contínuo em segundo plano no MVP.
 - Toda entrada externa é validada no backend. Usar queries parametrizadas, limites de tamanho, paginação e rate limiting.
 - Não confiar em MMR, Trust Factor, papel, estado de conta, resultado ou permissões enviados pelo cliente.
+- **Cliente nunca é fonte verificada.** Catálogo, preço, elegibilidade de passe/chave, entitlement, estado de fila/lobby, partida e resultado enviados pelo app são intenção, não prova; o servidor revalida e devolve o estado canônico.
 - Ações administrativas e alterações competitivas precisam de autorização, justificativa e auditoria.
 - Uploads/evidências devem ter tipo, tamanho, autorização e retenção controlados; armazenamento privado.
 
