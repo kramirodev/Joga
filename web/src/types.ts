@@ -281,8 +281,6 @@ export interface OrganizationFinancialSummary {
   disputed_cents: number;
   /** Valor do fornecedor. Nunca é receita do JOGA. */
   venue_price_cents: number;
-  /** Comissão de intermediação do JOGA. */
-  joga_fee_cents: number;
   payments: number;
   refunds: number;
 }
@@ -427,7 +425,6 @@ export interface CommissionRow {
 export interface CommissionTotals {
   bookings: number;
   venue_price_cents: number;
-  joga_fee_cents: number;
   total_cents: number;
 }
 

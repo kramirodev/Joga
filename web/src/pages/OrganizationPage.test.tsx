@@ -182,7 +182,6 @@ function stubApi(
         failed_cents: 0,
         disputed_cents: 0,
         venue_price_cents: 40000,
-        joga_fee_cents: 8000,
         payments: 0,
         refunds: 0,
       });
@@ -193,7 +192,6 @@ function stubApi(
         totals: {
           bookings: 0,
           venue_price_cents: 0,
-          joga_fee_cents: 0,
           total_cents: 0,
         },
         limit: 50,

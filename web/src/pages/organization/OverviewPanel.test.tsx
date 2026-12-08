@@ -148,7 +148,6 @@ function stubApi({
         totals: {
           bookings: 1,
           venue_price_cents: 40000,
-          joga_fee_cents: 8000,
           total_cents: 48000,
         },
         limit: 1,
@@ -167,7 +166,6 @@ function stubApi({
         failed_cents: failedCents,
         disputed_cents: 5000,
         venue_price_cents: 40000,
-        joga_fee_cents: 8000,
         payments: 1,
         refunds: 0,
       });
@@ -321,7 +319,6 @@ describe("OverviewPanel — visão geral da organização", () => {
       failed_cents: 0,
       disputed_cents: 5000,
       venue_price_cents: 40000,
-      joga_fee_cents: 8000,
       payments: 1,
       refunds: 0,
     };
@@ -330,7 +327,6 @@ describe("OverviewPanel — visão geral da organização", () => {
       totals: {
         bookings: 1,
         venue_price_cents: 40000,
-        joga_fee_cents: 8000,
         total_cents: 48000,
       },
       limit: 1,

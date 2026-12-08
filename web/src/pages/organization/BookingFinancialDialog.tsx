@@ -84,8 +84,8 @@ export function BookingFinancialDialog({
               </div>
             </dl>
             <p className="hint">
-              O total pago inclui a comissão de intermediação do JOGA, que não é repasse do
-              estabelecimento.
+              O valor do espaço é o repasse ao estabelecimento; o total pago pelo jogador não é
+              repasse.
             </p>
           </section>
 

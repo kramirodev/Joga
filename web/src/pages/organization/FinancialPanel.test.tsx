@@ -54,7 +54,6 @@ const summary: OrganizationFinancialSummary = {
   failed_cents: 500,
   disputed_cents: 0,
   venue_price_cents: 40000,
-  joga_fee_cents: 8000,
   payments: 1,
   refunds: 0,
 };
@@ -130,7 +129,6 @@ const commission: CommissionResponse = {
   totals: {
     bookings: 1,
     venue_price_cents: 40000,
-    joga_fee_cents: 8000,
     total_cents: 48000,
   },
   limit: 50,
@@ -268,21 +266,22 @@ function renderPanel(
 }
 
 describe("FinancialPanel — ledger em reais", () => {
-  it("separa o valor do espaço da comissão do JOGA sem expor a taxa", async () => {
+  it("mostra o valor do espaço sem expor comissão ou margem do JOGA", async () => {
     stubApi();
     renderPanel();
 
     expect(
       await screen.findByRole("heading", { name: "Valor do espaço no mês" }),
     ).toBeInTheDocument();
-    expect(
-      screen.getByRole("heading", { name: "Comissão de intermediação do JOGA" }),
-    ).toBeInTheDocument();
     expect(screen.getAllByText("Valor do espaço").length).toBeGreaterThan(0);
     expect(screen.getAllByText(money(40000)).length).toBeGreaterThan(0);
     expect(screen.queryByText("Cobrança total")).not.toBeInTheDocument();
     expect(screen.queryByText(money(8000))).not.toBeInTheDocument();
-    expect(screen.getByText(/não é receita do JOGA/i)).toBeInTheDocument();
+    // O fornecedor não vê a receita/margem interna da plataforma; o payload da
+    // organização nem carrega mais `joga_fee_cents`.
+    expect(screen.queryByText(/comissão/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/margem/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/joga_fee_cents/i)).not.toBeInTheDocument();
   });
 
   it("mostra o resumo, com o mês explícito, antes de configurar o repasse", async () => {

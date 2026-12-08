@@ -510,7 +510,7 @@ export function OverviewPanel({
       <section className="card">
         <SectionHeading
           title="Resumo financeiro da quadra"
-          description="O que a quadra recebe. A taxa de intermediação do JOGA é cobrada do jogador."
+          description="O que a quadra recebe pelas reservas confirmadas."
           actions={
             <>
               <DataFreshness

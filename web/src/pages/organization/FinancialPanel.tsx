@@ -412,8 +412,7 @@ export function FinancialPanel({ organization }: { organization: Organization })
                 <div className="financial-group__head">
                   <h4 id="financial-group-month">Valor do espaço no mês</h4>
                   <p className="hint">
-                    Repasse devido ao estabelecimento. Não inclui a comissão de intermediação do
-                    JOGA e não é receita do JOGA.
+                    Repasse devido ao estabelecimento pelas reservas confirmadas no período.
                   </p>
                 </div>
                 <dl className="financial-summary financial-summary--hero">
@@ -477,19 +476,6 @@ export function FinancialPanel({ organization }: { organization: Organization })
                   </div>
                 </dl>
               </section>
-
-              <section
-                className="financial-group financial-group--joga"
-                aria-labelledby="financial-group-joga"
-              >
-                <div className="financial-group__head">
-                  <h4 id="financial-group-joga">Comissão de intermediação do JOGA</h4>
-                  <p className="hint">
-                    A comissão é paga pelo jogador, é receita do JOGA e não é descontada do valor do
-                    espaço. O total pago pelo jogador também não é repasse ao estabelecimento.
-                  </p>
-                </div>
-              </section>
             </div>
           </>
         ) : null}
@@ -531,8 +517,8 @@ export function FinancialPanel({ organization }: { organization: Organization })
 
         <InfoNotice>
           <p>
-            O valor do espaço é seu. A taxa de intermediação é cobrada pelo JOGA do jogador e não é
-            descontada do seu repasse. Não há transferência real nesta fase beta.
+            O valor do espaço é seu e não é descontado do repasse. Não há transferência real nesta
+            fase beta.
           </p>
           <p>
             O repasse fica elegível em <strong>início da reserva + 2 h</strong>. Uma contestação
@@ -935,7 +921,7 @@ export function FinancialPanel({ organization }: { organization: Organization })
       <div className="card">
         <SectionHeading
           title="Extrato do fornecedor"
-          description="Lançamentos que afetam a conta da quadra. A comissão do JOGA não é linha deste extrato."
+          description="Lançamentos que afetam a conta da quadra. Valores pagos pelo jogador não entram como repasse."
           actions={
             <DataFreshness updatedAt={statementQuery.dataUpdatedAt} fetching={statementFetching} />
           }
