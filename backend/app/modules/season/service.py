@@ -260,6 +260,76 @@ class ClaimError(SeasonError):
     """Recompensa indisponível ou já reivindicada."""
 
 
+def ensure_badge(
+    session: Session,
+    *,
+    code: str,
+    name: str,
+    kind: str,
+    season_id: uuid.UUID | None = None,
+    artwork_ref: str | None = None,
+) -> Badge:
+    """Cria a insígnia sob demanda e devolve a existente pelo código. Idempotente.
+
+    O INSERT roda em savepoint: se outra transação criar o mesmo ``code`` entre
+    o select e o insert, o erro de unicidade desfaz só o savepoint e a leitura
+    seguinte devolve a insígnia vencedora.
+    """
+
+    badge = session.scalars(select(Badge).where(Badge.code == code)).first()
+    if badge is not None:
+        return badge
+    try:
+        with session.begin_nested():
+            badge = Badge(
+                code=code,
+                name=name,
+                kind=kind,
+                season_id=season_id,
+                artwork_ref=artwork_ref,
+            )
+            session.add(badge)
+    except IntegrityError:
+        current = session.scalars(select(Badge).where(Badge.code == code)).first()
+        if current is None:
+            raise
+        return current
+    return badge
+
+
+def season_badge_code(season: Season) -> str:
+    return f"season_{season.code.lower().replace('-', '_')}"
+
+
+def honored_badge_code(season: Season) -> str:
+    return f"honored_{season.code.lower().replace('-', '_')}"
+
+
+def season_badge(session: Session, season: Season) -> Badge:
+    code = season_badge_code(season)
+    return ensure_badge(
+        session,
+        code=code,
+        name=f"Temporada {season.code}",
+        kind="season",
+        season_id=season.id,
+        artwork_ref=f"placeholder/{code}",
+    )
+
+
+def honored_badge(session: Session, season: Season) -> Badge:
+    """Insígnia O Honrado da temporada: criada só quando alguém é elegível."""
+
+    return ensure_badge(
+        session,
+        code=honored_badge_code(season),
+        name="O Honrado",
+        kind="season",
+        season_id=season.id,
+        artwork_ref="insignias/o-honrado",
+    )
+
+
 def seed_season_track(session: Session, season: Season) -> None:
     """Cria itens, insígnia e os 30 degraus da temporada. Idempotente."""
 
@@ -278,18 +348,7 @@ def seed_season_track(session: Session, season: Season) -> None:
         )
     session.flush()
 
-    badge_code = f"season_{season.code.lower().replace('-', '_')}"
-    if session.scalars(select(Badge).where(Badge.code == badge_code)).first() is None:
-        session.add(
-            Badge(
-                code=badge_code,
-                name=f"Temporada {season.code}",
-                kind="season",
-                season_id=season.id,
-                artwork_ref=f"placeholder/{badge_code}",
-            )
-        )
-        session.flush()
+    season_badge(session, season)
 
     items_by_level = {level: (code, track) for level, code, _n, _c, track in TRACK_ITEMS}
     existing_levels = set(
@@ -371,7 +430,7 @@ def claim_level(
         item = session.scalars(select(SeasonItem).where(SeasonItem.code == row.item_code)).first()
         if item is not None and item.category == "badge":
             badge = session.scalars(
-                select(Badge).where(Badge.code == f"season_{season.code.lower().replace('-', '_')}")
+                select(Badge).where(Badge.code == season_badge_code(season))
             ).first()
             if badge is not None:
                 award_badge(session, user_id=user_id, badge=badge)
@@ -439,9 +498,20 @@ def award_badge(session: Session, *, user_id: uuid.UUID, badge: Badge) -> Player
     ).first()
     if existing is not None:
         return existing
-    record = PlayerBadge(user_id=user_id, badge_id=badge.id)
-    session.add(record)
-    session.flush()
+    try:
+        with session.begin_nested():
+            record = PlayerBadge(user_id=user_id, badge_id=badge.id)
+            session.add(record)
+    except IntegrityError:
+        current = session.scalars(
+            select(PlayerBadge).where(
+                PlayerBadge.user_id == user_id,
+                PlayerBadge.badge_id == badge.id,
+            )
+        ).first()
+        if current is None:
+            raise
+        return current
     return record
 
 
