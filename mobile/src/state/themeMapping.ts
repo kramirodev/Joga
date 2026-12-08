@@ -1,20 +1,57 @@
-import { isThemeId, themeById, type ThemeId } from '../ui/themes.ts';
+import {
+  DEFAULT_CARD_THEME_ID,
+  isCardThemeId,
+  isThemeId,
+  SOLID_CARD_THEME_ID,
+  themeById,
+  type CardThemeId,
+} from '../ui/themes.ts';
 
-/** O backend guarda um `theme_id`: claro/escuro viram tema do app. */
-export function appThemeIdFor(stored: string | null | undefined): 'claro' | 'escuro' | null {
-  if (stored === 'claro' || stored === 'escuro') {
+/**
+ * `theme_id` do perfil → card do aparelho. Só arte do catálogo ou `sem-arte`
+ * viram card; `claro`/`escuro` são legado do tema do app e valores fora do
+ * catálogo retornam `null` (o chamador escolhe o fallback).
+ */
+export function cardThemeIdFor(stored: string | null | undefined): CardThemeId | null {
+  if (stored === SOLID_CARD_THEME_ID) {
     return stored;
   }
-  if (stored && isThemeId(stored)) {
-    return themeById(stored).dark ? 'escuro' : 'claro';
+  if (isThemeId(stored) && stored !== 'claro' && stored !== 'escuro') {
+    return stored;
   }
   return null;
 }
 
-/** Ids decorativos do backend legado viram arte do card, nunca tema do app. */
-export function cardThemeIdFor(stored: string | null | undefined): ThemeId | null {
-  if (!stored || !isThemeId(stored)) {
-    return null;
+export type CardThemeSource = {
+  /** `theme_id` do último `GET /me`; `undefined` = servidor ainda não respondeu. */
+  serverThemeId?: string | null;
+  /** Cache local (`joga.cardTheme`), usado só enquanto o servidor não respondeu. */
+  cachedCardThemeId?: string | null;
+};
+
+/**
+ * Fonte do card renderizado: servidor > cache.
+ * - servidor ainda sem resposta: o cache acelera a abertura offline;
+ * - `null`: o jogador não escolheu card → padrão;
+ * - arte conhecida/`sem-arte`: a escolha do servidor;
+ * - id desconhecido (build novo ou valor legado): fallback do catálogo, sem
+ *   sobrescrever o valor guardado no servidor.
+ */
+export function resolveCardTheme({
+  serverThemeId,
+  cachedCardThemeId,
+}: CardThemeSource): CardThemeId {
+  if (serverThemeId === undefined) {
+    return isCardThemeId(cachedCardThemeId) ? cachedCardThemeId : DEFAULT_CARD_THEME_ID;
   }
-  return stored === 'claro' || stored === 'escuro' ? null : stored;
+
+  const serverCard = cardThemeIdFor(serverThemeId);
+  if (serverCard) {
+    return serverCard;
+  }
+  if (serverThemeId === null) {
+    return DEFAULT_CARD_THEME_ID;
+  }
+  // `themeById` é tolerante: id fora do catálogo cai no primeiro tema (claro).
+  return themeById(serverThemeId).id;
 }
