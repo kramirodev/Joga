@@ -78,7 +78,7 @@ import {
   normalizeIdentity,
   visualUpdatePayload,
 } from '../ui/identity';
-import { themeById, type ThemeId } from '../ui/themes';
+import { themeById, type CardThemeId, type ThemeId } from '../ui/themes';
 import {
   applyNetworkFailure,
   cancelOutcome,
@@ -135,8 +135,8 @@ type AppValue = {
   themeId: ThemeId;
   setTheme: (themeId: ThemeId) => void;
   /** Arte/cor do card do perfil, independente do tema do app. */
-  cardThemeId: ThemeId;
-  setCardTheme: (themeId: ThemeId) => void;
+  cardThemeId: CardThemeId;
+  setCardTheme: (themeId: CardThemeId) => void;
   dark: boolean;
   setDark: (value: boolean) => void;
   auth: AuthState;
@@ -264,15 +264,20 @@ export function AppProvider({ children }: PropsWithChildren) {
   const [themeId, setThemeId] = useState<ThemeId>(
     () => themeById(Appearance.getColorScheme() === 'dark' ? 'escuro' : 'claro').id,
   );
-  const [cardThemeId, setCardThemeId] = useState<ThemeId>('noite-quadra');
+  const [cardThemeId, setCardThemeId] = useState<CardThemeId>('noite-quadra');
   /** Preferência lida do aparelho; `ready` evita leituras duplicadas do SecureStore. */
-  const themeLocalRef = useRef<{ ready: boolean; themeId: ThemeId | null }>({
+  const themeLocalRef = useRef<{
+    ready: boolean;
+    themeId: ThemeId | null;
+    cardThemeId: CardThemeId | null;
+  }>({
     ready: false,
     themeId: null,
+    cardThemeId: null,
   });
   const themeLoadRef = useRef<Promise<{
     themeId: ThemeId | null;
-    cardThemeId: ThemeId | null;
+    cardThemeId: CardThemeId | null;
     pending: boolean;
   }> | null>(null);
   /** Último PUT `/me/theme` falhou: reenviar antes de aceitar o servidor. */
@@ -689,7 +694,7 @@ export function AppProvider({ children }: PropsWithChildren) {
       // A UI trocou o tema enquanto o armazenamento respondia: a escolha nova manda.
       return;
     }
-    themeLocalRef.current = { ready: true, themeId: stored };
+    themeLocalRef.current = { ready: true, themeId: stored, cardThemeId: storedCard };
     themePendingRef.current = pending;
     if (storedCard) {
       setCardThemeId(storedCard);
@@ -726,12 +731,15 @@ export function AppProvider({ children }: PropsWithChildren) {
           const serverId = decision.themeId;
           const appTheme = appThemeIdFor(serverId) ?? 'claro';
           const cardTheme = cardThemeIdFor(serverId);
-          if (cardTheme) {
+          // O card é preferência local: o id decorativo legado do servidor só
+          // semeia o aparelho quando ainda não há escolha local (inclusive
+          // "sem arte"), para a escolha sobreviver a reabrir o app.
+          if (cardTheme && !themeLocalRef.current.cardThemeId) {
             setCardThemeId(cardTheme);
             void saveCardThemeId(cardTheme);
           }
           themeServerDecidedRef.current = true;
-          themeLocalRef.current = { ready: true, themeId: appTheme };
+          themeLocalRef.current = { ...themeLocalRef.current, ready: true, themeId: appTheme };
           setThemeId(appTheme);
           void saveThemeId(appTheme);
           return;
@@ -1286,10 +1294,11 @@ export function AppProvider({ children }: PropsWithChildren) {
       if (next !== 'claro' && next !== 'escuro') {
         setCardThemeId(next);
         void saveCardThemeId(next);
+        themeLocalRef.current.cardThemeId = next;
       }
       themeUserEditRef.current += 1;
       setThemeId(appTheme);
-      themeLocalRef.current = { ready: true, themeId: appTheme };
+      themeLocalRef.current = { ...themeLocalRef.current, ready: true, themeId: appTheme };
       // A gravação é best-effort: tema em memória vale mesmo sem SecureStore.
       void saveThemeId(appTheme);
       if (!token) {
@@ -1316,8 +1325,9 @@ export function AppProvider({ children }: PropsWithChildren) {
     [token],
   );
 
-  const setCardTheme = useCallback((next: ThemeId) => {
+  const setCardTheme = useCallback((next: CardThemeId) => {
     setCardThemeId(next);
+    themeLocalRef.current.cardThemeId = next;
     void saveCardThemeId(next);
   }, []);
 

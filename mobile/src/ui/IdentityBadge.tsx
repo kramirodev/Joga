@@ -50,8 +50,10 @@ export function IdentityBadge({
   const emblemKey = emblemKeyForTier(emblemTier);
   if (emblemKey) {
     // O PNG do emblema é a moldura vazada: ela ocupa a caixa inteira e o
-    // ícone fica dentro do vão, com respiro uniforme em ambos os temas.
-    const inner = Math.round(size * 0.43);
+    // ícone fica dentro do vão, com respiro uniforme em ambos os temas. O vão
+    // do PNG mede ~44,7% da caixa; o selo interno ainda tem o seu próprio
+    // respiro (padding), então 47,5% preenche o vão sem tocar a moldura.
+    const inner = Math.round(size * 0.475);
     return (
       <View
         accessibilityRole="image"

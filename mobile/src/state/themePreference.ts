@@ -1,6 +1,6 @@
 import * as SecureStore from 'expo-secure-store';
 
-import { isThemeId, type ThemeId } from '../ui/themes';
+import { isCardThemeId, isThemeId, type CardThemeId, type ThemeId } from '../ui/themes';
 
 export const THEME_KEY = 'joga.theme';
 /** Card do perfil é independente do tema claro/escuro do app. */
@@ -31,16 +31,16 @@ export async function saveThemeId(themeId: ThemeId): Promise<void> {
   }
 }
 
-export async function loadCardThemeId(): Promise<ThemeId | null> {
+export async function loadCardThemeId(): Promise<CardThemeId | null> {
   try {
     const raw = await SecureStore.getItemAsync(CARD_THEME_KEY);
-    return raw && isThemeId(raw) ? raw : null;
+    return raw && isCardThemeId(raw) ? raw : null;
   } catch {
     return null;
   }
 }
 
-export async function saveCardThemeId(themeId: ThemeId): Promise<void> {
+export async function saveCardThemeId(themeId: CardThemeId): Promise<void> {
   try {
     await SecureStore.setItemAsync(CARD_THEME_KEY, themeId);
   } catch {

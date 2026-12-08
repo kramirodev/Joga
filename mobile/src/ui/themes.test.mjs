@@ -2,7 +2,15 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { light } from './theme.ts';
-import { contrastRatio, isThemeId, themeById, themes } from './themes.ts';
+import {
+  contrastRatio,
+  isCardThemeId,
+  isSolidCardTheme,
+  isThemeId,
+  SOLID_CARD_THEME_ID,
+  themeById,
+  themes,
+} from './themes.ts';
 
 const paletteKeys = Object.keys(light).sort();
 const expectedIds = [
@@ -76,6 +84,20 @@ test('isThemeId valida apenas ids do catálogo', () => {
   assert.equal(isThemeId('nope'), false);
   assert.equal(isThemeId(null), false);
   assert.equal(isThemeId(7), false);
+});
+
+test('card sem arte e um id local valido e nao entra no catalogo', () => {
+  assert.equal(isCardThemeId(SOLID_CARD_THEME_ID), true);
+  assert.equal(isCardThemeId('noite-quadra'), true);
+  assert.equal(isCardThemeId('nope'), false);
+  assert.equal(isCardThemeId(null), false);
+  assert.equal(isSolidCardTheme(SOLID_CARD_THEME_ID), true);
+  assert.equal(isSolidCardTheme('noite-quadra'), false);
+  assert.equal(isSolidCardTheme(null), false);
+  assert.equal(
+    themes.some((theme) => theme.id === SOLID_CARD_THEME_ID),
+    false,
+  );
 });
 
 test('contrastRatio é pura e segue a escala WCAG', () => {

@@ -1,7 +1,7 @@
 import { createContext, useContext } from 'react';
 
 import { dark, light, type Palette } from '../ui/theme';
-import type { ThemeId } from '../ui/themes';
+import type { CardThemeId, ThemeId } from '../ui/themes';
 
 export type TabKey = 'jogar' | 'partidas' | 'temporada' | 'social' | 'perfil';
 
@@ -36,8 +36,8 @@ export type ThemeValue = {
   themeId: ThemeId;
   setTheme: (themeId: ThemeId) => void;
   /** Arte/cor do card do perfil, independente do tema claro/escuro. */
-  cardThemeId: ThemeId;
-  setCardTheme: (themeId: ThemeId) => void;
+  cardThemeId: CardThemeId;
+  setCardTheme: (themeId: CardThemeId) => void;
   /** Paleta completa do tema escolhido. */
   palette: Palette;
   dark: boolean;
