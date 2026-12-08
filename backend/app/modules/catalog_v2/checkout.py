@@ -232,6 +232,42 @@ def active_season_pass(
     return None
 
 
+def _prior_paid_subscription(
+    session: Session, subscription: CatalogV2Subscription
+) -> CatalogV2Subscription | None:
+    """Assinatura paga anterior do mesmo jogador; ``None`` na primeira compra."""
+
+    return session.scalars(
+        select(CatalogV2Subscription)
+        .where(
+            CatalogV2Subscription.user_id == subscription.user_id,
+            CatalogV2Subscription.id != subscription.id,
+            CatalogV2Subscription.paid_at.is_not(None),
+            CatalogV2Subscription.status.in_(("active", "expired", "past_due")),
+        )
+        .order_by(CatalogV2Subscription.created_at.desc())
+        .limit(1)
+    ).first()
+
+
+def _prior_paid_season_pass(
+    session: Session, season_pass: CatalogV2SeasonPass
+) -> CatalogV2SeasonPass | None:
+    """Passe de temporada pago anterior do mesmo jogador, se houver."""
+
+    return session.scalars(
+        select(CatalogV2SeasonPass)
+        .where(
+            CatalogV2SeasonPass.user_id == season_pass.user_id,
+            CatalogV2SeasonPass.id != season_pass.id,
+            CatalogV2SeasonPass.paid_at.is_not(None),
+            CatalogV2SeasonPass.status.in_(("active", "expired")),
+        )
+        .order_by(CatalogV2SeasonPass.created_at.desc())
+        .limit(1)
+    ).first()
+
+
 def create_subscription(
     session: Session,
     user_id: uuid.UUID,
@@ -438,23 +474,28 @@ def activate_catalog_subscription(
         now=moment,
     )
     session.flush()
+    previous = _prior_paid_subscription(session, subscription)
+    event_type = "pass.renewed" if previous is not None else "pass.subscribed"
+    metadata: dict[str, object] = {
+        "sku": SUBSCRIPTION_REF,
+        "plan_code": subscription.plan_code,
+        "cycle_months": 1,
+        "tickets_per_month": subscription.tickets_per_month,
+        "payment_method": subscription.payment_method,
+        "catalog_version": subscription.catalog_version,
+    }
+    if previous is not None:
+        metadata["renewal_of"] = str(previous.id)
     record_event(
         session,
-        "pass.subscribed",
+        event_type,
         user_id=subscription.user_id,
         ref_type=SUBSCRIPTION_REF,
         ref_id=subscription.id,
         amount_cents=subscription.amount_cents,
         occurred_at=moment,
-        metadata={
-            "sku": SUBSCRIPTION_REF,
-            "plan_code": subscription.plan_code,
-            "cycle_months": 1,
-            "tickets_per_month": subscription.tickets_per_month,
-            "payment_method": subscription.payment_method,
-            "catalog_version": subscription.catalog_version,
-        },
-        dedupe_key=f"pass.subscribed:{subscription.id}",
+        metadata=metadata,
+        dedupe_key=f"{event_type}:{subscription.id}",
     )
     return subscription
 
@@ -531,23 +572,28 @@ def activate_catalog_season_pass(
         now=moment,
     )
     session.flush()
+    previous = _prior_paid_season_pass(session, season_pass)
+    event_type = "pass.renewed" if previous is not None else "pass.subscribed"
+    metadata: dict[str, object] = {
+        "sku": SEASON_PASS_REF,
+        "plan_code": product.code if product is not None else "passe_temporada",
+        "cycle_months": PASS_MONTHS,
+        "tickets_included": tickets_included,
+        "payment_method": season_pass.payment_method,
+        "catalog_version": season_pass.catalog_version,
+    }
+    if previous is not None:
+        metadata["renewal_of"] = str(previous.id)
     record_event(
         session,
-        "pass.subscribed",
+        event_type,
         user_id=season_pass.user_id,
         ref_type=SEASON_PASS_REF,
         ref_id=season_pass.id,
         amount_cents=season_pass.amount_cents,
         occurred_at=moment,
-        metadata={
-            "sku": SEASON_PASS_REF,
-            "plan_code": product.code if product is not None else "passe_temporada",
-            "cycle_months": PASS_MONTHS,
-            "tickets_included": tickets_included,
-            "payment_method": season_pass.payment_method,
-            "catalog_version": season_pass.catalog_version,
-        },
-        dedupe_key=f"pass.subscribed:{season_pass.id}",
+        metadata=metadata,
+        dedupe_key=f"{event_type}:{season_pass.id}",
     )
     return season_pass
 

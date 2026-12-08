@@ -108,10 +108,26 @@ def create_subscription(
         cycle_months=plan.months,
         unit_price_cents=plan.unit_price_cents,
         installments=plan.installments,
+        renewal_of_id=_renewed_from(session, user_id),
     )
     session.add(subscription)
     session.flush()
     return subscription
+
+
+def _renewed_from(session: Session, user_id: uuid.UUID) -> uuid.UUID | None:
+    """Contrato pago anterior que esta compra renova; ``None`` na primeira vez."""
+
+    return session.scalars(
+        select(PassSubscription.id)
+        .where(
+            PassSubscription.user_id == user_id,
+            PassSubscription.paid_at.is_not(None),
+            PassSubscription.status.in_(("active", "expired")),
+        )
+        .order_by(PassSubscription.created_at.desc())
+        .limit(1)
+    ).first()
 
 
 def get_subscription(
@@ -186,21 +202,26 @@ def activate_subscription(
     ensure_cycles(session, subscription)
     deliver_due(session, subscription, now=moment)
     session.flush()
+    renewal = subscription.renewal_of_id is not None
+    event_type = "pass.renewed" if renewal else "pass.subscribed"
+    metadata: dict[str, object] = {
+        "plan_code": subscription.plan_code,
+        "cycle_months": subscription.cycle_months,
+        "tickets_per_month": subscription.tickets_per_month,
+        "installments": subscription.installments,
+    }
+    if renewal:
+        metadata["renewal_of"] = str(subscription.renewal_of_id)
     record_event(
         session,
-        "pass.subscribed",
+        event_type,
         user_id=subscription.user_id,
         ref_type="pass_subscription",
         ref_id=subscription.id,
         amount_cents=subscription.amount_cents,
         occurred_at=moment,
-        metadata={
-            "plan_code": subscription.plan_code,
-            "cycle_months": subscription.cycle_months,
-            "tickets_per_month": subscription.tickets_per_month,
-            "installments": subscription.installments,
-        },
-        dedupe_key=f"pass.subscribed:{subscription.id}",
+        metadata=metadata,
+        dedupe_key=f"{event_type}:{subscription.id}",
     )
     return subscription
 

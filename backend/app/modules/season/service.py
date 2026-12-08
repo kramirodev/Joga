@@ -10,9 +10,10 @@ Regras:
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
+from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import and_, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -37,6 +38,13 @@ from app.modules.tickets.service import grant
 XP_PER_LEVEL = 150
 MAX_LEVEL = 30
 TIERS: tuple[tuple[int, str], ...] = ((20, "ouro"), (10, "prata"), (0, "bronze"))
+
+# Teto diário provisório até ``season_rules.daily_xp_cap`` existir (especificação
+# de dados financeiros §2.4/§2.5). Admin fica fora: é ajuste operacional, não
+# progressão. O dia é o de America/Sao_Paulo, como a exibição do produto.
+DAILY_XP_CAP = 1_000
+XP_CAP_EXEMPT_SOURCES = frozenset({"admin"})
+XP_DAY_ZONE = ZoneInfo("America/Sao_Paulo")
 
 
 class SeasonError(Exception):
@@ -129,7 +137,66 @@ def close_expired_season(session: Session, now: datetime | None = None) -> Seaso
     following = seed_current_season(session, moment)
     seed_season_track(session, following)
     session.flush()
+    _record_season_closed(session, closed, following, moment)
     return following
+
+
+def _season_close_metadata(
+    session: Session, closed: Season, following: Season, moment: datetime
+) -> dict[str, object]:
+    """Agregados do fechamento, sem PII: só contagens e somas por temporada."""
+
+    participants = session.scalar(
+        select(func.count())
+        .select_from(SeasonProgress)
+        .where(SeasonProgress.season_id == closed.id)
+    )
+    xp_total = session.scalar(
+        select(func.coalesce(func.sum(SeasonProgress.xp_total), 0)).where(
+            SeasonProgress.season_id == closed.id
+        )
+    )
+    claims = session.scalar(
+        select(func.count()).select_from(SeasonClaim).where(SeasonClaim.season_id == closed.id)
+    )
+    free_tickets = session.scalar(
+        select(func.coalesce(func.sum(SeasonTrackLevel.free_tickets), 0))
+        .select_from(SeasonClaim)
+        .join(
+            SeasonTrackLevel,
+            and_(
+                SeasonTrackLevel.season_id == SeasonClaim.season_id,
+                SeasonTrackLevel.level == SeasonClaim.level,
+            ),
+        )
+        .where(SeasonClaim.season_id == closed.id)
+    )
+    return {
+        "season": closed.code,
+        "starts_at": ensure_utc(closed.starts_at).isoformat(),
+        "ends_at": ensure_utc(closed.ends_at).isoformat(),
+        "closed_at": ensure_utc(moment).isoformat(),
+        "participants": int(participants or 0),
+        "xp_total": int(xp_total or 0),
+        "claims": int(claims or 0),
+        "free_tickets": int(free_tickets or 0),
+        "following_season": following.code,
+    }
+
+
+def _record_season_closed(
+    session: Session, closed: Season, following: Season, moment: datetime
+) -> None:
+    record_event(
+        session,
+        "season.closed",
+        ref_type="season",
+        ref_id=closed.id,
+        occurred_at=moment,
+        metadata=_season_close_metadata(session, closed, following, moment),
+        source="worker",
+        dedupe_key=f"season.closed:{closed.id}",
+    )
 
 
 def progress_for(session: Session, user_id: uuid.UUID, season: Season) -> SeasonProgress:
@@ -147,6 +214,71 @@ def get_progress(session: Session, user_id: uuid.UUID, season: Season) -> Season
     return session.get(SeasonProgress, (user_id, season.id))
 
 
+def xp_day(moment: datetime) -> date:
+    """Dia de calendário do produto (America/Sao_Paulo) para o teto diário."""
+
+    return ensure_utc(moment).astimezone(XP_DAY_ZONE).date()
+
+
+def _xp_day_bounds(day: date) -> tuple[datetime, datetime]:
+    starts = datetime.combine(day, time.min, tzinfo=XP_DAY_ZONE).astimezone(UTC)
+    ends = datetime.combine(day + timedelta(days=1), time.min, tzinfo=XP_DAY_ZONE).astimezone(UTC)
+    return starts, ends
+
+
+def daily_xp_earned(
+    session: Session,
+    *,
+    user_id: uuid.UUID,
+    season: Season,
+    day: date,
+) -> int:
+    """XP já creditado no dia, somado do ledger append-only."""
+
+    starts, ends = _xp_day_bounds(day)
+    total = session.scalar(
+        select(func.coalesce(func.sum(XpEvent.amount), 0)).where(
+            XpEvent.user_id == user_id,
+            XpEvent.season_id == season.id,
+            XpEvent.created_at >= starts,
+            XpEvent.created_at < ends,
+        )
+    )
+    return int(total or 0)
+
+
+def _record_xp_capped(
+    session: Session,
+    *,
+    user_id: uuid.UUID,
+    season: Season,
+    day: date,
+    xp_gross: int,
+    xp_credited: int,
+    source: str,
+    occurred_at: datetime,
+) -> None:
+    """Registra uma única vez por jogador/temporada/dia que o teto foi batido."""
+
+    record_event(
+        session,
+        "xp.capped",
+        user_id=user_id,
+        ref_type="season",
+        ref_id=season.id,
+        occurred_at=occurred_at,
+        metadata={
+            "day": day.isoformat(),
+            "season": season.code,
+            "xp_gross": xp_gross,
+            "xp_credited": xp_credited,
+            "cap": DAILY_XP_CAP,
+            "source": source,
+        },
+        dedupe_key=f"xp.capped:{season.id}:{user_id}:{day.isoformat()}",
+    )
+
+
 def award_xp(
     session: Session,
     *,
@@ -157,33 +289,76 @@ def award_xp(
     idempotency_key: str,
     ref_type: str | None = None,
     ref_id: uuid.UUID | None = None,
+    now: datetime | None = None,
 ) -> SeasonProgress:
-    """Credita XP uma única vez por chave e atualiza a projeção."""
+    """Credita XP uma única vez por chave e atualiza a projeção.
+
+    O teto diário (``DAILY_XP_CAP``) limita o XP creditado; o excedente não vira
+    linha em ``xp_events`` e a primeira tentativa acima do teto emite
+    ``xp.capped`` com o bruto e o creditado do dia. ``admin`` fica fora do teto.
+    """
 
     if amount <= 0:
         raise SeasonError("amount_invalid")
+    moment = ensure_utc(now or utcnow())
     existing = session.scalars(
         select(XpEvent).where(XpEvent.idempotency_key == idempotency_key)
     ).first()
     if existing is not None:
-        if existing.user_id != user_id or existing.amount != amount:
+        if existing.user_id != user_id:
             raise XpConflict("idempotency_key_reused")
-        return progress_for(session, user_id, season)
+        if existing.amount == amount:
+            return progress_for(session, user_id, season)
+        # Retry de um crédito que foi parcialmente barrado pelo teto: não é
+        # conflito, porque o valor persistido é o creditado, não o solicitado.
+        if (
+            existing.amount < amount
+            and source not in XP_CAP_EXEMPT_SOURCES
+            and daily_xp_earned(
+                session,
+                user_id=user_id,
+                season=season,
+                day=xp_day(moment),
+            )
+            >= DAILY_XP_CAP
+        ):
+            return progress_for(session, user_id, season)
+        raise XpConflict("idempotency_key_reused")
 
     record = progress_for(session, user_id, season)
-    session.add(
-        XpEvent(
-            user_id=user_id,
-            season_id=season.id,
-            source=source,
-            amount=amount,
-            ref_type=ref_type,
-            ref_id=ref_id,
-            idempotency_key=idempotency_key,
+    day = xp_day(moment)
+    credited = amount
+    if source not in XP_CAP_EXEMPT_SOURCES:
+        earned = daily_xp_earned(session, user_id=user_id, season=season, day=day)
+        remaining = max(0, DAILY_XP_CAP - earned)
+        credited = min(amount, remaining)
+        if credited < amount:
+            _record_xp_capped(
+                session,
+                user_id=user_id,
+                season=season,
+                day=day,
+                xp_gross=earned + amount,
+                xp_credited=earned + credited,
+                source=source,
+                occurred_at=moment,
+            )
+
+    if credited > 0:
+        session.add(
+            XpEvent(
+                user_id=user_id,
+                season_id=season.id,
+                source=source,
+                amount=credited,
+                ref_type=ref_type,
+                ref_id=ref_id,
+                idempotency_key=idempotency_key,
+                created_at=moment,
+            )
         )
-    )
-    record.xp_total += amount
-    record.level = level_for(record.xp_total)
+        record.xp_total += credited
+        record.level = level_for(record.xp_total)
     try:
         session.flush()
     except IntegrityError as exc:
