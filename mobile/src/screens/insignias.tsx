@@ -2,16 +2,18 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Image, Pressable, View } from 'react-native';
 
 import { api, ApiError } from '../api/client';
-import type { Badge as BadgeRecord, Insignia } from '../api/types';
+import type { Insignia } from '../api/types';
 import { useApp } from '../state/app';
 import { useNav, useTheme } from '../state/context';
 import {
   applyEquippedSlot,
-  badgeIdForInsignia,
+  applyUnequippedSlot,
   earnedInsigniaCount,
+  equipableBadgeId,
   equipBadgeErrorCopy,
   insigniaSlots,
   insigniasLoadErrorCopy,
+  unequipBadgeErrorCopy,
   INSIGNIA_SLOTS,
 } from '../state/insignias';
 import { useScreenFocus } from '../state/useScreenFocus';
@@ -105,9 +107,10 @@ function LocalArtPreview() {
 /**
  * Coleção de insígnias (Fase 7.1).
  *
- * A lista, o estado e o critério vêm de `GET /me/progress/insignias`; o UUID
- * necessário ao `PUT .../badges/equip` vem de `GET /me/progress/badges`. Nada
- * é marcado como conquistado ou equipado sem confirmação do servidor.
+ * A lista, o estado, o critério e o id equipável vêm de
+ * `GET /me/progress/insignias`; o `badge_id` do item é enviado direto ao
+ * `PUT .../badges/equip`. Nada é marcado como conquistado, equipado ou
+ * removido sem confirmação do servidor.
  */
 export function InsigniasScreen() {
   const nav = useNav();
@@ -116,7 +119,6 @@ export function InsigniasScreen() {
   const token = session?.accessToken ?? null;
 
   const [items, setItems] = useState<Insignia[]>([]);
-  const [badges, setBadges] = useState<BadgeRecord[]>([]);
   const [status, setStatus] = useState<CollectionStatus>(token ? 'loading' : 'error');
   const [loadError, setLoadError] = useState<string | null>(
     token ? null : insigniasLoadErrorCopy('unauthorized', 401),
@@ -136,19 +138,11 @@ export function InsigniasScreen() {
           setItems(collection.insignias);
           setStatus(collection.insignias.length ? 'ready' : 'unavailable');
           setLoadError(null);
-          // A falha dos badges não esconde a coleção; só impede equipar.
-          return api.progress.badges(token).catch(() => null);
-        })
-        .then((badgeResult) => {
-          if (badgeResult) {
-            setBadges(badgeResult.badges);
-          }
         })
         .catch((error: unknown) => {
           // 404: servidor sem a rota. Não inventa coleção nem conquista.
           if (isNotFound(error)) {
             setItems([]);
-            setBadges([]);
             setStatus('unavailable');
             setLoadError(null);
             return;
@@ -178,7 +172,8 @@ export function InsigniasScreen() {
     [items, selectedCode],
   );
   const slots = useMemo(() => insigniaSlots(items), [items]);
-  const selectedBadgeId = useMemo(() => badgeIdForInsignia(selected, badges), [badges, selected]);
+  const selectedBadgeId = useMemo(() => equipableBadgeId(selected), [selected]);
+  const equippedSlot = selected?.equipped_slot ?? null;
   const earned = earnedInsigniaCount(items);
 
   const openItem = (item: Insignia) => {
@@ -216,6 +211,28 @@ export function InsigniasScreen() {
       const code = error instanceof ApiError ? error.code : '';
       const http = error instanceof ApiError ? error.status : 0;
       setActionError(equipBadgeErrorCopy(code, http));
+    } finally {
+      setBusySlot(null);
+    }
+  };
+
+  const removeFromSlot = async (slot: number | null) => {
+    if (!token || !selected || slot === null || busySlot !== null) {
+      return;
+    }
+    setBusySlot(slot);
+    setActionError(null);
+    try {
+      // 204 é a confirmação: só agora o espaço sai da UI.
+      await api.progress.unequipBadge(token, slot);
+      setItems((current) => [...applyUnequippedSlot(current, slot)]);
+      nav.toast(`${selected.name} removida do espaço ${slot}.`);
+      load(true);
+      void loadSeason().catch(() => undefined);
+    } catch (error) {
+      const code = error instanceof ApiError ? error.code : '';
+      const http = error instanceof ApiError ? error.status : 0;
+      setActionError(unequipBadgeErrorCopy(code, http));
     } finally {
       setBusySlot(null);
     }
@@ -317,7 +334,7 @@ export function InsigniasScreen() {
                     key={`slot-${slot}`}
                     onPress={() => openItem(item)}
                     accessibilityRole="button"
-                    accessibilityLabel={`Espaço ${slot}: ${item.name}, equipada. Toque para ver e trocar.`}
+                    accessibilityLabel={`Espaço ${slot}: ${item.name}, equipada. Toque para ver, trocar ou remover.`}
                     accessibilityState={{ selected: true }}
                     style={({ pressed }) => ({
                       flex: 1,
@@ -350,8 +367,8 @@ export function InsigniasScreen() {
               })}
             </View>
             <Txt variant="tiny" style={{ marginTop: 8 }}>
-              Equipar outra insígnia no mesmo espaço substitui a atual. O servidor confirma cada
-              troca.
+              Equipar outra insígnia no mesmo espaço substitui a atual; o espaço também pode ficar
+              livre. O servidor confirma cada troca e cada remoção.
             </Txt>
           </Card>
 
@@ -512,7 +529,7 @@ export function InsigniasScreen() {
 
             {selected.earned ? (
               <View style={{ gap: 8 }}>
-                <Txt variant="h3">Equipar no perfil</Txt>
+                <Txt variant="h3">No seu perfil</Txt>
                 {selectedBadgeId ? (
                   <>
                     {INSIGNIA_SLOTS.map((slot) => {
@@ -587,10 +604,56 @@ export function InsigniasScreen() {
                   </>
                 ) : (
                   <Notice tone="blue" icon="info">
-                    A conquista está registrada, mas o servidor ainda não liberou esta insígnia para
-                    equipar. Atualize a coleção em instantes.
+                    O servidor registrou a conquista, mas não enviou o identificador necessário para
+                    equipar. Esta tela não adivinha o id — atualize a coleção em instantes.
                   </Notice>
                 )}
+                {selected.earned && equippedSlot !== null ? (
+                  <Pressable
+                    disabled={busySlot !== null}
+                    onPress={() => void removeFromSlot(equippedSlot)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Remover ${selected.name} do espaço ${equippedSlot}`}
+                    accessibilityHint="O espaço fica livre no perfil e a insígnia volta para a coleção."
+                    accessibilityState={{
+                      disabled: busySlot !== null,
+                      busy: busySlot === equippedSlot,
+                    }}
+                    style={({ pressed }) => ({
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 10,
+                      minHeight: 54,
+                      paddingHorizontal: 12,
+                      paddingVertical: 10,
+                      borderRadius: 14,
+                      borderWidth: 1,
+                      borderColor: palette.line,
+                      backgroundColor: palette.surface2,
+                      opacity: busySlot !== null ? 0.7 : pressed ? 0.92 : 1,
+                    })}
+                  >
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text
+                        numberOfLines={1}
+                        style={{
+                          fontSize: 13.5,
+                          lineHeight: 18,
+                          fontWeight: '800',
+                          color: palette.ink,
+                        }}
+                      >
+                        {busySlot === equippedSlot
+                          ? 'Removendo do espaço…'
+                          : `Remover do espaço ${equippedSlot}`}
+                      </Text>
+                      <Txt variant="tiny" style={{ marginTop: 1 }}>
+                        O espaço fica livre; a insígnia volta para a coleção
+                      </Txt>
+                    </View>
+                    <Icon name="close" size={16} color={palette.muted} />
+                  </Pressable>
+                ) : null}
                 {actionError ? (
                   <Notice tone="orange" icon="alert">
                     {actionError}

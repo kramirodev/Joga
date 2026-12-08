@@ -3,12 +3,14 @@ import test from 'node:test';
 
 import {
   applyEquippedSlot,
-  badgeIdForInsignia,
+  applyUnequippedSlot,
   earnedInsigniaCount,
+  equipableBadgeId,
   equipBadgeErrorCopy,
   insigniaArtKey,
   insigniaSlots,
   normalizeInsigniaKey,
+  unequipBadgeErrorCopy,
 } from './insignias.ts';
 
 const insignia = (overrides = {}) => ({
@@ -21,16 +23,7 @@ const insignia = (overrides = {}) => ({
   season_code: '2026-Q4',
   equipped_slot: null,
   awarded_at: '2026-12-07T20:00:00Z',
-  ...overrides,
-});
-
-const badge = (overrides = {}) => ({
   badge_id: 'b1',
-  code: 'trono',
-  name: 'Trono',
-  kind: 'season',
-  equipped_slot: null,
-  awarded_at: '2026-12-07T20:00:00Z',
   ...overrides,
 });
 
@@ -43,21 +36,13 @@ test('insígnias: art_ref do servidor aponta para a arte local', () => {
   assert.equal(normalizeInsigniaKey('Caçador de Gigantes'), 'cacador-de-gigantes');
 });
 
-test('insígnias: badge_id vem do registro conquistado, inclusive por nome legado', () => {
-  const legacy = badge({
-    badge_id: 'legacy-id',
-    code: 'legacy_cacador',
-    name: 'caçador de gigantes',
-  });
-  assert.equal(
-    badgeIdForInsignia(insignia({ code: 'cacador-de-gigantes', name: 'Caçador de Gigantes' }), [
-      legacy,
-    ]),
-    'legacy-id',
-  );
-  assert.equal(badgeIdForInsignia(insignia(), [badge()]), 'b1');
-  assert.equal(badgeIdForInsignia(insignia({ earned: false }), [badge()]), null);
-  assert.equal(badgeIdForInsignia(insignia({ code: 'coringa', name: 'Coringa' }), [badge()]), null);
+test('insígnias: badge_id do próprio item é o id de equipar; sem id não equipa', () => {
+  assert.equal(equipableBadgeId(insignia()), 'b1');
+  assert.equal(equipableBadgeId(insignia({ badge_id: '  uuid-2  ' })), 'uuid-2');
+  assert.equal(equipableBadgeId(insignia({ badge_id: null })), null);
+  assert.equal(equipableBadgeId(insignia({ badge_id: '' })), null);
+  assert.equal(equipableBadgeId(insignia({ earned: false, badge_id: 'b1' })), null);
+  assert.equal(equipableBadgeId(null), null);
 });
 
 test('insígnias: espaços seguem o slot devolvido pelo servidor', () => {
@@ -93,4 +78,30 @@ test('insígnias: erro de equipar tem copy clara sem código técnico', () => {
   assert.match(equipBadgeErrorCopy('badge_not_owned', 404), /conquista/i);
   assert.match(equipBadgeErrorCopy('unauthorized', 401), /sessão/i);
   assert.match(equipBadgeErrorCopy('', 500), /Tente de novo/);
+});
+
+test('insígnias: remover do espaço limpa só aquele slot', () => {
+  const items = [
+    insignia({ code: 'trono', equipped_slot: 1 }),
+    insignia({ code: 'coringa', equipped_slot: 2 }),
+    insignia({ code: 'fundador', equipped_slot: null }),
+  ];
+  const next = applyUnequippedSlot(items, 1);
+  assert.equal(next.find((item) => item.code === 'trono')?.equipped_slot, null);
+  assert.equal(next.find((item) => item.code === 'coringa')?.equipped_slot, 2);
+  assert.equal(next.find((item) => item.code === 'fundador')?.equipped_slot, null);
+  // Espaço vazio ou fora de 1..3: nada muda e a referência é preservada.
+  assert.equal(applyUnequippedSlot(items, 3), items);
+  assert.equal(applyUnequippedSlot(items, 9), items);
+});
+
+test('insígnias: erro de remover tem copy humana e mantém o estado', () => {
+  const notFound = unequipBadgeErrorCopy('slot_not_found', 404);
+  assert.match(notFound, /espaço/i);
+  assert.doesNotMatch(notFound, /slot_not_found/);
+  const offline = unequipBadgeErrorCopy('network_unavailable', 0);
+  assert.match(offline, /conexão/i);
+  assert.match(offline, /continua no espaço/i);
+  assert.match(unequipBadgeErrorCopy('unauthorized', 401), /sessão/i);
+  assert.match(unequipBadgeErrorCopy('', 500), /Tente de novo/);
 });
