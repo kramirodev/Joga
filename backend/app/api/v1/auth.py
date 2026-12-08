@@ -98,8 +98,17 @@ from app.modules.identity.sessions import (
     SessionService,
 )
 from app.modules.identity.sms import RecordingSmsSender, SmsSender
+from app.modules.ratelimit.service import RateLimitExceeded, enforce
+from app.modules.referrals import service as referral_service
+from app.modules.referrals.service import (
+    InvalidReferralCode,
+    ReferralAlreadyUsed,
+    ReferralExpired,
+    hash_installation,
+)
 
 SIMULATED_SMS_ENVIRONMENTS = {"local", "test", "development", "ci"}
+REFERRAL_REDEEM_SCOPE = "referral_redeem_ip"
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -130,6 +139,8 @@ class ReceiptRequest(BaseModel):
     challenge_id: UUID
     device_name: OptionalFreeText = Field(default=None, max_length=80)
     platform: Literal["android", "ios", "web", "unknown"] = "unknown"
+    referral_code: str | None = Field(default=None, max_length=20)
+    installation_id: str | None = Field(default=None, max_length=128)
 
 
 class UserSummary(BaseModel):
@@ -144,6 +155,15 @@ class TokenResponse(BaseModel):
     access_expires_at: datetime
     refresh_expires_at: datetime
     user: UserSummary
+
+
+class ReferralStatusView(BaseModel):
+    status: str
+    reason_code: str | None = None
+
+
+class RegistrationResponse(TokenResponse):
+    referral: ReferralStatusView | None = None
 
 
 class RefreshRequest(BaseModel):
@@ -390,6 +410,74 @@ def _token_response(tokens: IssuedTokens, user: UserSummary) -> TokenResponse:
     )
 
 
+def _registration_response(
+    tokens: IssuedTokens,
+    user: UserSummary,
+    referral: ReferralStatusView | None,
+) -> RegistrationResponse:
+    base = _token_response(tokens, user)
+    return RegistrationResponse(**base.model_dump(), referral=referral)
+
+
+def _referral_attempt(
+    session: Session,
+    *,
+    payload: ReceiptRequest,
+    request: Request,
+    settings: Settings,
+    installation_id: str | None,
+) -> tuple[str | None, str | None]:
+    """Valida o código e aplica o rate limit antes de consumir o recibo.
+
+    Retorna ``(código, hash da instalação)``. Erros do contrato sobem como
+    ``HTTPException`` sem criar conta e sem consumir o recibo.
+    """
+
+    raw = (payload.referral_code or "").strip()
+    if not raw:
+        return None, None
+    ip_hash = _ip_hash(request, settings)
+    install_source = installation_id or payload.installation_id
+    install_hash = (
+        hash_installation(install_source, settings.phone_hash_secret.get_secret_value())
+        if install_source
+        else None
+    )
+    try:
+        enforce(
+            session,
+            scope=REFERRAL_REDEEM_SCOPE,
+            key=ip_hash or "unknown",
+            limit=settings.referral_redeem_max_per_ip_per_hour,
+            window_seconds=3_600,
+        )
+    except RateLimitExceeded as error:
+        record_security_event(
+            session,
+            OTP_RATE_LIMITED,
+            ip_hash=ip_hash,
+            details={"operation": "referral_redeem", "reason": "ip_hourly"},
+        )
+        session.commit()
+        raise _error(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "rate_limited",
+            retry_after_seconds=error.retry_after_seconds,
+        ) from None
+    # Tentativas inválidas também precisam consumir o limite.
+    session.commit()
+    try:
+        referral_service.resolve_code(session, raw)
+    except InvalidReferralCode:
+        raise _error(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "invalid_referral_code",
+        ) from None
+    except ReferralExpired:
+        raise _error(status.HTTP_409_CONFLICT, "referral_expired") from None
+    return raw, install_hash
+
+
 def _passkey_summary(item: PasskeyCredential) -> PasskeySummary:
     return PasskeySummary(
         credential_id=item.credential_id,
@@ -603,7 +691,7 @@ def verify_phone_challenge(
 @router.post(
     "/registration",
     status_code=status.HTTP_201_CREATED,
-    response_model=TokenResponse,
+    response_model=RegistrationResponse,
     dependencies=[
         Depends(require_phone_auth_enabled),
         Depends(require_phone_registration_allowed),
@@ -611,18 +699,61 @@ def verify_phone_challenge(
 )
 def register_with_phone(
     payload: ReceiptRequest,
+    request: Request,
     session: Annotated[Session, Depends(get_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
     accounts: Annotated[AccountService, Depends(get_account_service)],
     sessions: Annotated[SessionService, Depends(get_session_service)],
     devices: Annotated[DeviceService, Depends(get_device_service)],
-) -> TokenResponse:
-    """Consome um recibo de registro e cria conta + sessão."""
+    installation_id: Annotated[
+        str | None,
+        Header(alias="X-Installation-Id", max_length=128),
+    ] = None,
+) -> RegistrationResponse:
+    """Consome um recibo de registro e cria conta + sessão.
+
+    ``referral_code`` é opcional e validado antes do recibo; autoindicação só
+    rejeita o convite, sem bloquear a conta.
+    """
+    raw_code, install_hash = _referral_attempt(
+        session,
+        payload=payload,
+        request=request,
+        settings=settings,
+        installation_id=installation_id,
+    )
     try:
         user = accounts.register(payload.challenge_id)
     except InvalidReceipt:
         raise _error(status.HTTP_400_BAD_REQUEST, "invalid_receipt") from None
     except AccountPhoneAlreadyRegistered:
         raise _error(status.HTTP_409_CONFLICT, "phone_already_registered") from None
+
+    referral_status: ReferralStatusView | None = None
+    if raw_code is not None:
+        try:
+            invite = referral_service.create_invite(
+                session,
+                invitee_user_id=user.id,
+                raw_code=raw_code,
+                invitee_installation_hash=install_hash,
+            )
+        except ReferralAlreadyUsed:
+            session.rollback()
+            raise _error(status.HTTP_409_CONFLICT, "referral_already_used") from None
+        except ReferralExpired:
+            session.rollback()
+            raise _error(status.HTTP_409_CONFLICT, "referral_expired") from None
+        except InvalidReferralCode:
+            session.rollback()
+            raise _error(
+                status.HTTP_422_UNPROCESSABLE_ENTITY,
+                "invalid_referral_code",
+            ) from None
+        referral_status = ReferralStatusView(
+            status=invite.status.lower(),
+            reason_code=invite.reason_code,
+        )
 
     tokens = _issue_session(
         sessions,
@@ -634,7 +765,11 @@ def register_with_phone(
     record_security_event(session, AUTH_REGISTRATION_COMPLETED, user_id=user.id)
     session.commit()
 
-    return _token_response(tokens, UserSummary(id=user.id, status=user.status))
+    return _registration_response(
+        tokens,
+        UserSummary(id=user.id, status=user.status),
+        referral_status,
+    )
 
 
 @router.post("/login", response_model=TokenResponse)

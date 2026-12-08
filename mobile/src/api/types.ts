@@ -362,6 +362,26 @@ export type Badge = {
   awarded_at: string;
 };
 
+/**
+ * Item do catálogo `GET /me/progress/insignias` (docs/product/ELOS_E_INSIGNIAS.md).
+ *
+ * A coleção vem completa e na ordem do produto, inclusive as bloqueadas.
+ * `earned` é o único estado que o contrato expõe — não existe progresso
+ * parcial nem motivo de bloqueio além de `criteria`.
+ */
+export type Insignia = {
+  code: string;
+  name: string;
+  description: string;
+  criteria: string;
+  /** Caminho da arte no servidor (`insignias/<code>`); o app usa o asset local. */
+  art_ref: string;
+  earned: boolean;
+  season_code: string | null;
+  equipped_slot: number | null;
+  awarded_at: string | null;
+};
+
 export type Mission = {
   code: string;
   progress: number;

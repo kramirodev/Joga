@@ -316,7 +316,11 @@ class CatalogV2SubscriptionCycle(Base):
 
 
 class CatalogV2SeasonPass(Base):
-    """Passe de temporada: cobrança única, benefícios distintos da assinatura."""
+    """Passe de temporada: cobrança única, benefícios distintos da assinatura.
+
+    ``amount_cents = 0`` identifica concessão administrativa de teste, sem
+    cobrança e sem lançamento no ledger.
+    """
 
     __tablename__ = "catalog_v2_season_passes"
     __table_args__ = (
@@ -329,7 +333,7 @@ class CatalogV2SeasonPass(Base):
             name="payment_method_valid",
         ),
         CheckConstraint("installments IN (1, 3)", name="installments_valid"),
-        CheckConstraint("amount_cents > 0", name="amount_positive"),
+        CheckConstraint("amount_cents >= 0", name="amount_non_negative"),
         CheckConstraint("catalog_version > 0", name="catalog_version_positive"),
         CheckConstraint("tickets_granted >= 0", name="tickets_granted_non_negative"),
         CheckConstraint(

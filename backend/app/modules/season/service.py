@@ -549,6 +549,28 @@ def equip_badge(
     return record
 
 
+def unequip_badge(session: Session, *, user_id: uuid.UUID, slot: int) -> PlayerBadge | None:
+    """Libera um dos três espaços do perfil.
+
+    Idempotente: espaço vazio (ou que nunca foi ocupado) não é erro. Um slot
+    fora de 1..3 não é um espaço do perfil e responde como recurso inexistente.
+    """
+
+    if not 1 <= slot <= MAX_EQUIPPED_BADGES:
+        raise ClaimError("slot_not_found")
+    record = session.scalars(
+        select(PlayerBadge).where(
+            PlayerBadge.user_id == user_id,
+            PlayerBadge.equipped_slot == slot,
+        )
+    ).first()
+    if record is None:
+        return None
+    record.equipped_slot = None
+    session.flush()
+    return record
+
+
 def list_badges(session: Session, user_id: uuid.UUID) -> list[tuple[PlayerBadge, Badge]]:
     rows = session.execute(
         select(PlayerBadge, Badge)

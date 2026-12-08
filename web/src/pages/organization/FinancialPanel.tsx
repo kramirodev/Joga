@@ -328,7 +328,7 @@ export function FinancialPanel({ organization }: { organization: Organization })
   }
 
   return (
-    <section className="stack">
+    <section className="stack financial-panel">
       <div className="card">
         <SectionHeading
           title="Financeiro"
@@ -354,46 +354,90 @@ export function FinancialPanel({ organization }: { organization: Organization })
         ) : summary ? (
           <>
             <h3>Resumo financeiro</h3>
-            <div className="financial-summary">
-              <div>
-                <span>Sua receita no mês</span>
-                <strong>
-                  {commissionMonthQuery.error
-                    ? "—"
-                    : commissionMonthQuery.isPending
-                      ? "…"
-                      : formatMoney(commissionMonthQuery.data?.totals.venue_price_cents ?? 0)}
-                </strong>
-                <small>Valor do espaço confirmado em {monthLabel}</small>
-              </div>
-              <div>
-                <span>Repasses a liberar</span>
-                <strong>{formatMoney(summary.pending_release_cents)}</strong>
-                <small>Saldo pendente; contestações suspendem a liberação</small>
-              </div>
-              <div>
-                <span>Repassado</span>
-                <strong>{formatMoney(summary.released_cents)}</strong>
-                <small>Já registrado no ledger do fornecedor</small>
-              </div>
-              <div>
-                <span>Reembolsado</span>
-                <strong>{formatMoney(summary.refunded_cents)}</strong>
-              </div>
-              <div>
-                <span>Em contestação</span>
-                <strong>{formatMoney(summary.disputed_cents)}</strong>
-                <small>Continuam nos repasses a liberar até a decisão</small>
-              </div>
-              <div>
-                <span>Repasse com falha</span>
-                <strong>{formatMoney(summary.failed_cents)}</strong>
-              </div>
+            <div className="financial-groups">
+              <section className="financial-group" aria-labelledby="financial-group-month">
+                <div className="financial-group__head">
+                  <h4 id="financial-group-month">Valor do espaço no mês</h4>
+                  <p className="hint">
+                    Repasse devido ao estabelecimento. Não inclui a comissão de intermediação do
+                    JOGA e não é receita do JOGA.
+                  </p>
+                </div>
+                <dl className="financial-summary financial-summary--hero">
+                  <div>
+                    <dt>Confirmado em {monthLabel}</dt>
+                    <dd>
+                      {commissionMonthQuery.error
+                        ? "—"
+                        : commissionMonthQuery.isPending
+                          ? "…"
+                          : formatMoney(commissionMonthQuery.data?.totals.venue_price_cents ?? 0)}
+                    </dd>
+                    <dd className="financial-summary__note">
+                      Soma do valor do espaço das reservas confirmadas no período.
+                    </dd>
+                  </div>
+                </dl>
+              </section>
+
+              <section className="financial-group" aria-labelledby="financial-group-releases">
+                <div className="financial-group__head">
+                  <h4 id="financial-group-releases">Repasses ao estabelecimento</h4>
+                  <p className="hint">
+                    Saldo acumulado de todos os repasses. Uma contestação aberta suspende a
+                    liberação até a decisão da equipe JOGA.
+                  </p>
+                </div>
+                <dl className="financial-summary">
+                  <div>
+                    <dt>Repasses a liberar</dt>
+                    <dd>{formatMoney(summary.pending_release_cents)}</dd>
+                    <dd className="financial-summary__note">
+                      Aguardando elegibilidade ou decisão de contestação
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Já repassado</dt>
+                    <dd>{formatMoney(summary.released_cents)}</dd>
+                    <dd className="financial-summary__note">Registrado no ledger do fornecedor</dd>
+                  </div>
+                  <div>
+                    <dt>Em contestação</dt>
+                    <dd>{formatMoney(summary.disputed_cents)}</dd>
+                    <dd className="financial-summary__note">
+                      Continua nos repasses a liberar até a decisão
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Repasse com falha</dt>
+                    <dd>{formatMoney(summary.failed_cents)}</dd>
+                    <dd className="financial-summary__note">
+                      Exige conferência antes de uma nova tentativa
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Reembolsado ao jogador</dt>
+                    <dd>{formatMoney(summary.refunded_cents)}</dd>
+                    <dd className="financial-summary__note">
+                      Reembolso após repasse aparece como repasse revertido
+                    </dd>
+                  </div>
+                </dl>
+              </section>
+
+              <section
+                className="financial-group financial-group--joga"
+                aria-labelledby="financial-group-joga"
+              >
+                <div className="financial-group__head">
+                  <h4 id="financial-group-joga">Comissão de intermediação do JOGA</h4>
+                  <p className="hint">
+                    A comissão é paga pelo jogador, é receita do JOGA e não é descontada do valor do
+                    espaço. O total pago pelo jogador também não é repasse ao estabelecimento.
+                  </p>
+                </div>
+              </section>
             </div>
-            <p className="hint">
-              O total pago pelo jogador inclui a taxa de intermediação do JOGA e não é receita da
-              quadra. O repasse da quadra é sempre o valor do espaço.
-            </p>
           </>
         ) : null}
 
@@ -539,14 +583,16 @@ export function FinancialPanel({ organization }: { organization: Organization })
               />
             ) : null}
 
-            <button
-              type="submit"
-              className="button button--primary"
-              disabled={payoutMutation.isPending}
-              aria-busy={payoutMutation.isPending || undefined}
-            >
-              {payoutMutation.isPending ? "Salvando..." : "Salvar destino de repasse"}
-            </button>
+            <div className="form-actions">
+              <button
+                type="submit"
+                className="button button--primary"
+                disabled={payoutMutation.isPending}
+                aria-busy={payoutMutation.isPending || undefined}
+              >
+                {payoutMutation.isPending ? "Salvando..." : "Salvar destino de repasse"}
+              </button>
+            </div>
           </form>
         ) : (
           <p className="muted">Somente proprietário ou administrador altera o repasse.</p>
@@ -723,7 +769,8 @@ export function FinancialPanel({ organization }: { organization: Organization })
                     >
                       {disputeStatusLabel(item.status)}
                     </span>
-                    <h3>{formatMoney(item.amount_cents)}</h3>
+                    <p className="hint">Valor contestado</p>
+                    <h3 className="tabular-nums">{formatMoney(item.amount_cents)}</h3>
                     <p className="muted">
                       Reserva <span className="mono">#{shortId(item.booking_id)}</span> · aberta em{" "}
                       {formatDate(item.created_at)} · prazo {formatDate(item.deadline_at)}
@@ -812,6 +859,7 @@ export function FinancialPanel({ organization }: { organization: Organization })
                     ) : null}
                   </div>
                   <div className="booking-card__price">
+                    <span>Valor do lançamento</span>
                     <strong>{formatMoney(entry.amount_cents)}</strong>
                   </div>
                 </div>

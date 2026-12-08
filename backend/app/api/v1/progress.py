@@ -35,6 +35,7 @@ from app.modules.season.service import (
     streak_for,
     tier_for,
     track_for,
+    unequip_badge,
     week_start,
     xp_for_level,
 )
@@ -109,6 +110,9 @@ class InsigniaView(BaseModel):
     season_code: str | None
     equipped_slot: int | None
     awarded_at: datetime | None
+    # Id do badge equipável: o mesmo ``badge_id`` de /me/progress/badges e o
+    # valor aceito por PUT /me/progress/badges/equip. ``None`` se bloqueada.
+    badge_id: UUID | None
 
 
 class InsigniaListResponse(BaseModel):
@@ -136,7 +140,7 @@ def _require_season(session: Session, now: datetime) -> Season:
 def _handle(exc: Exception) -> HTTPException:
     if isinstance(exc, ClaimError):
         code = exc.args[0] if exc.args else "claim_error"
-        if code in {"level_not_found", "badge_not_owned"}:
+        if code in {"level_not_found", "badge_not_owned", "slot_not_found"}:
             return HTTPException(status_code=404, detail={"code": code})
         if code == "pass_required":
             return HTTPException(status_code=403, detail={"code": code})
@@ -277,6 +281,7 @@ def read_insignias(
                 season_code=row.season_code,
                 equipped_slot=row.equipped_slot,
                 awarded_at=row.awarded_at,
+                badge_id=row.badge_id,
             )
             for row in list_player_insignias(session, current.user_id)
         ]
@@ -331,6 +336,25 @@ def equip_player_badge(
         equipped_slot=record.equipped_slot,
         awarded_at=record.awarded_at,
     )
+
+
+@router.delete("/badges/equip/{slot}", status_code=status.HTTP_204_NO_CONTENT)
+def unequip_player_badge(
+    slot: int,
+    current: Annotated[AuthenticatedSession, Depends(get_current_session)],
+    session: Annotated[Session, Depends(get_session)],
+) -> None:
+    """Libera um espaço do perfil. Idempotente: espaço vazio responde 204.
+
+    Só afeta as insígnias do próprio jogador. Slot fora de 1..3 é 404.
+    """
+
+    try:
+        unequip_badge(session, user_id=current.user_id, slot=slot)
+        session.commit()
+    except Exception as exc:  # noqa: BLE001
+        session.rollback()
+        raise _handle(exc) from None
 
 
 class MissionView(BaseModel):

@@ -49,6 +49,7 @@ from typing import NoReturn
 from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.orm import Session
 
+from app.modules.analytics.events import QUEUE_MATCH_INVALIDATED, AnalyticsRecorder
 from app.modules.bookings.models import Booking
 from app.modules.bookings.service import (
     BookingConflict,
@@ -88,6 +89,7 @@ from app.modules.lobby_keys.service import (
     hold_for_lobby,
     release_for_lobby,
 )
+from app.modules.matchmaking.models import QueueEntry
 from app.modules.notifications.service import NotificationService
 from app.modules.organizations.models import Organization, OrganizationVenue
 from app.modules.outbox.service import OutboxService
@@ -767,8 +769,45 @@ class ClosedLobbyService:
         )
         lobby.status = "CANCELLED"
         lobby.cancelled_at = moment
+        self._emit_queue_match_invalidated(lobby, moment, reason="closed_lobby_cancelled")
         self.session.flush()
         return lobby
+
+    def _emit_queue_match_invalidated(
+        self,
+        lobby: ClosedLobby,
+        moment: datetime,
+        *,
+        reason: str,
+    ) -> None:
+        """Avisa a Outbox que o encaixe da fila neste lobby deixou de valer.
+
+        A entrada continua ``matched`` (o status não é reescrito por um evento
+        de analytics), mas o funil recebe ``queue_match_invalidated`` uma vez
+        por entrada, com o mesmo ``moment`` da transição.
+        """
+        analytics = AnalyticsRecorder(self.session)
+        entries = list(
+            self.session.scalars(
+                select(QueueEntry).where(
+                    QueueEntry.closed_lobby_id == lobby.id,
+                    QueueEntry.status == "matched",
+                )
+            )
+        )
+        for entry in entries:
+            analytics.record(
+                event_name=QUEUE_MATCH_INVALIDATED,
+                event_id=f"{entry.id}:match_invalidated",
+                user_id=entry.user_id,
+                occurred_at=moment,
+                properties={
+                    "entry_id": str(entry.id),
+                    "lobby_id": None,
+                    "closed_lobby_id": str(lobby.id),
+                    "reason": reason,
+                },
+            )
 
     # ------------------------------------------------------------------
     # Entrada pela fila casual (ADR 0081, fase 2B3)
@@ -2410,6 +2449,9 @@ class ClosedLobbyService:
                     reason="closed_lobby_not_enough_players",
                     now=moment,
                 )
+            self._emit_queue_match_invalidated(
+                lobby, moment, reason="closed_lobby_not_enough_players"
+            )
             self.session.flush()
             return lobby
 

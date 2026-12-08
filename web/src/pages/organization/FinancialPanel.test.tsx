@@ -251,17 +251,21 @@ function renderPanel(org: Organization = organization, initialEntry = "/organiza
 }
 
 describe("FinancialPanel — ledger em reais", () => {
-  it("mostra o valor da quadra e não expõe a comissão do JOGA", async () => {
+  it("separa o valor do espaço da comissão do JOGA sem expor a taxa", async () => {
     stubApi();
     renderPanel();
 
-    expect(await screen.findByText("Sua receita no mês")).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: "Valor do espaço no mês" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Comissão de intermediação do JOGA" }),
+    ).toBeInTheDocument();
     expect(screen.getAllByText("Valor do espaço").length).toBeGreaterThan(0);
     expect(screen.getAllByText(money(40000)).length).toBeGreaterThan(0);
-    expect(screen.queryByText("Comissão do JOGA")).not.toBeInTheDocument();
     expect(screen.queryByText("Cobrança total")).not.toBeInTheDocument();
     expect(screen.queryByText(money(8000))).not.toBeInTheDocument();
-    expect(screen.queryByText(/não é receita do JOGA/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/não é receita do JOGA/i)).toBeInTheDocument();
   });
 
   it("mostra o resumo, com o mês explícito, antes de configurar o repasse", async () => {
@@ -271,7 +275,7 @@ describe("FinancialPanel — ledger em reais", () => {
     const summary = await screen.findByRole("heading", { name: "Resumo financeiro" });
     const config = screen.getByRole("heading", { name: "Configurar destino de repasse" });
     expect(summary.compareDocumentPosition(config) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.getByText(/Valor do espaço confirmado em .+/)).toBeInTheDocument();
+    expect(screen.getByText(/Confirmado em .+/)).toBeInTheDocument();
     expect(screen.getByText("Repasses a liberar")).toBeInTheDocument();
     expect(screen.queryByText("A receber")).not.toBeInTheDocument();
     expect(await screen.findByText(/Atualizado às \d{2}:\d{2}/)).toBeInTheDocument();
@@ -333,11 +337,11 @@ describe("FinancialPanel — ledger em reais", () => {
     expect(screen.queryByText("payment-1")).not.toBeInTheDocument();
   });
 
-  it("consulta a receita do mês com from/to ISO sem expor a taxa", async () => {
+  it("consulta o valor do espaço do mês com from/to ISO sem expor a taxa", async () => {
     const fetchMock = stubApi();
     renderPanel();
 
-    await screen.findByText("Sua receita no mês");
+    await screen.findByRole("heading", { name: "Valor do espaço no mês" });
     const call = await waitFor(() => {
       const found = fetchMock.mock.calls.find(([url]) =>
         new URL(String(url), "http://localhost").pathname.includes("/financial/commission"),
@@ -349,7 +353,6 @@ describe("FinancialPanel — ledger em reais", () => {
     expect(params.get("from")).not.toBeNull();
     expect(params.get("to")).not.toBeNull();
     expect(params.get("limit")).toBe("1");
-    expect(screen.queryByText("Comissão do JOGA")).not.toBeInTheDocument();
     expect(screen.queryByText(money(8000))).not.toBeInTheDocument();
   });
 
@@ -405,7 +408,7 @@ describe("FinancialPanel — ledger em reais", () => {
   it("busca o financeiro de outra organização ao trocar o escopo", async () => {
     const fetchMock = stubApi();
     const { rerender, queryClient } = renderPanel();
-    await screen.findByText("Sua receita no mês");
+    await screen.findByRole("heading", { name: "Valor do espaço no mês" });
 
     const other = { ...organization, id: "org-2", name: "Arena Copacabana" };
     rerender(

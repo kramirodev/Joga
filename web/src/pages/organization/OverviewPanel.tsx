@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 
 import { EmptyState, InfoNotice, SkeletonList } from "../../components/Feedback";
@@ -10,7 +10,6 @@ import {
   bookingStatusLabel,
   cnpjStatusLabel,
   formatDate,
-  formatDateRange,
   formatMoney,
   organizationStatusLabel,
   verificationStatusLabel,
@@ -19,6 +18,7 @@ import { latestUpdateAt, queryKeys } from "../../lib/query";
 import { usePendingBookingRequests } from "../../lib/usePendingBookingRequests";
 import { formatCnpj } from "../../lib/validation";
 import type { Organization } from "../../types";
+import { BookingWhen } from "./BookingWhen";
 
 function startOfMonthIso(now: Date): string {
   return new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0).toISOString();
@@ -35,6 +35,53 @@ function moneyOrDash(cents: number | undefined, loading: boolean, failed: boolea
 }
 
 type OverviewTab = "bookings" | "venues" | "financial";
+
+/**
+ * KPI acionável da visão geral.
+ *
+ * O nome acessível é o rótulo + o número (o que é e quanto), e a definição do
+ * indicador fica em `aria-describedby`. Isso evita que o leitor de tela anuncie
+ * o texto de apoio e o chamado de ação como se fossem parte do indicador.
+ */
+function KpiCard({
+  id,
+  label,
+  value,
+  context,
+  action,
+  disabled,
+  onOpen,
+}: {
+  id: string;
+  label: string;
+  value: ReactNode;
+  context: string;
+  action: string;
+  disabled: boolean;
+  onOpen: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="kpi-card"
+      onClick={onOpen}
+      disabled={disabled}
+      aria-labelledby={`${id}-label ${id}-value`}
+      aria-describedby={`${id}-context`}
+    >
+      <span id={`${id}-label`} className="kpi-card__label">
+        {label}
+      </span>
+      <strong id={`${id}-value`} className="kpi-card__value tabular-nums">
+        {value}
+      </strong>
+      <span id={`${id}-context`} className="kpi-card__context">
+        {context}
+      </span>
+      <span className="kpi-card__action">{action}</span>
+    </button>
+  );
+}
 
 export function OverviewPanel({
   organization,
@@ -128,71 +175,55 @@ export function OverviewPanel({
     <div className="overview">
       <div className="overview-kpis">
         <div className="kpi-grid">
-          <button
-            type="button"
-            className="kpi-card"
-            onClick={() => onOpenTab("bookings")}
+          <KpiCard
+            id="kpi-requests"
+            label="Solicitações para responder"
+            value={pendingRequests.isError ? "—" : pendingTotal}
+            context="Reservas aguardando a sua resposta"
+            action="Abrir reservas"
             disabled={pendingRequests.isPending}
-          >
-            <span className="kpi-card__label">Solicitações para responder</span>
-            <strong className="kpi-card__value tabular-nums">
-              {pendingRequests.isError ? "—" : pendingTotal}
-            </strong>
-            <span className="kpi-card__context">Reservas aguardando a sua resposta</span>
-            <span className="kpi-card__action">Abrir reservas</span>
-          </button>
+            onOpen={() => onOpenTab("bookings")}
+          />
 
-          <button
-            type="button"
-            className="kpi-card"
-            onClick={() => onOpenTab("bookings")}
+          <KpiCard
+            id="kpi-confirmed"
+            label="Reservas confirmadas (7 dias)"
+            value={upcomingQuery.error ? "—" : (upcomingQuery.data?.total ?? 0)}
+            context="Compromissos já confirmados"
+            action="Ver agenda"
             disabled={upcomingQuery.isPending}
-          >
-            <span className="kpi-card__label">Reservas confirmadas (7 dias)</span>
-            <strong className="kpi-card__value tabular-nums">
-              {upcomingQuery.error ? "—" : (upcomingQuery.data?.total ?? 0)}
-            </strong>
-            <span className="kpi-card__context">Compromissos já confirmados</span>
-            <span className="kpi-card__action">Ver agenda</span>
-          </button>
+            onOpen={() => onOpenTab("bookings")}
+          />
 
-          <button
-            type="button"
-            className="kpi-card"
-            onClick={() => onOpenTab("financial")}
-            disabled={commissionQuery.isPending}
-          >
-            <span className="kpi-card__label">Sua receita no mês</span>
-            <strong className="kpi-card__value tabular-nums">
-              {commissionQuery.error
+          <KpiCard
+            id="kpi-revenue"
+            label="Sua receita no mês"
+            value={
+              commissionQuery.error
                 ? "—"
                 : commissionQuery.isPending
                   ? "…"
-                  : formatMoney(commissionQuery.data?.totals.venue_price_cents ?? 0)}
-            </strong>
-            <span className="kpi-card__context">Valor do espaço confirmado no mês</span>
-            <span className="kpi-card__action">Abrir financeiro</span>
-          </button>
+                  : formatMoney(commissionQuery.data?.totals.venue_price_cents ?? 0)
+            }
+            context="Valor do espaço confirmado no mês"
+            action="Abrir financeiro"
+            disabled={commissionQuery.isPending}
+            onOpen={() => onOpenTab("financial")}
+          />
 
-          <button
-            type="button"
-            className="kpi-card"
-            onClick={() => onOpenTab("financial")}
+          <KpiCard
+            id="kpi-payouts"
+            label="Repasses a liberar"
+            value={moneyOrDash(
+              summary?.pending_release_cents,
+              summaryQuery.isPending,
+              !!summaryQuery.error,
+            )}
+            context="Saldo ainda não repassado; contestações suspendem a liberação"
+            action="Abrir financeiro"
             disabled={summaryQuery.isPending}
-          >
-            <span className="kpi-card__label">Repasses a liberar</span>
-            <strong className="kpi-card__value tabular-nums">
-              {moneyOrDash(
-                summary?.pending_release_cents,
-                summaryQuery.isPending,
-                !!summaryQuery.error,
-              )}
-            </strong>
-            <span className="kpi-card__context">
-              Saldo ainda não repassado; contestações suspendem a liberação
-            </span>
-            <span className="kpi-card__action">Abrir financeiro</span>
-          </button>
+            onOpen={() => onOpenTab("financial")}
+          />
         </div>
         <DataFreshness updatedAt={updatedAt} fetching={fetching} />
       </div>
@@ -323,7 +354,10 @@ export function OverviewPanel({
           </EmptyState>
         ) : (
           <div className="data-table-wrap">
-            <table className="data-table">
+            <table className="data-table bookings-table bookings-table--compact">
+              <caption className="sr-only">
+                Próximas reservas confirmadas nos próximos sete dias
+              </caption>
               <thead>
                 <tr>
                   <th scope="col">Data e hora</th>
@@ -336,20 +370,31 @@ export function OverviewPanel({
               </thead>
               <tbody>
                 {upcoming.map((booking) => (
-                  <tr key={booking.id}>
-                    <td className="tabular-nums">
-                      {formatDateRange(booking.starts_at, booking.ends_at, booking.timezone)}
+                  <tr key={booking.id} className="bookings-table__row">
+                    <td data-label="Data e hora" className="bookings-table__when tabular-nums">
+                      <strong>
+                        <BookingWhen
+                          startsAt={booking.starts_at}
+                          endsAt={booking.ends_at}
+                          timeZone={booking.timezone}
+                        />
+                      </strong>
                     </td>
-                    <td>
-                      {booking.organization_venue_name ?? "Estabelecimento"} ·{" "}
-                      {booking.venue_space_name ?? "Quadra"}
+                    <td data-label="Estabelecimento · Quadra" className="bookings-table__place">
+                      <strong>{booking.organization_venue_name ?? "Estabelecimento"}</strong>
+                      <small className="muted">{booking.venue_space_name ?? "Quadra"}</small>
                     </td>
-                    <td>
+                    <td data-label="Status" className="bookings-table__status">
                       <span className="badge badge--success">
                         {bookingStatusLabel(booking.status)}
                       </span>
                     </td>
-                    <td className="is-numeric tabular-nums">{formatMoney(booking.price_cents)}</td>
+                    <td
+                      data-label="Valor"
+                      className="is-numeric tabular-nums bookings-table__value"
+                    >
+                      <strong>{formatMoney(booking.price_cents)}</strong>
+                    </td>
                   </tr>
                 ))}
               </tbody>

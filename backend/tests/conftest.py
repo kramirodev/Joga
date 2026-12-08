@@ -22,6 +22,7 @@ from app.infrastructure.database.dependency import (
     get_session_factory,
 )
 from app.main import create_app
+from app.modules.analytics import models as analytics_models  # noqa: F401
 from app.modules.avatar import models as avatar_models  # noqa: F401
 from app.modules.bookings import models as bookings_models  # noqa: F401
 from app.modules.catalog_v2 import models as catalog_v2_models  # noqa: F401
@@ -55,6 +56,7 @@ from app.modules.pricing.service import seed_default_bands
 from app.modules.profile import models as profile_models  # noqa: F401
 from app.modules.ratelimit import models as ratelimit_models  # noqa: F401
 from app.modules.ratings import models as ratings_models  # noqa: F401
+from app.modules.referrals import models as referral_models  # noqa: F401
 from app.modules.results import models as results_models  # noqa: F401
 from app.modules.season import models as season_models  # noqa: F401
 from app.modules.season.service import seed_current_season, seed_season_track

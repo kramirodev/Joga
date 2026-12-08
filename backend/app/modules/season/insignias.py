@@ -154,6 +154,9 @@ class PlayerInsignia:
     season_code: str | None
     equipped_slot: int | None
     awarded_at: datetime | None
+    # Id do badge equipável, o mesmo ``badge_id`` de ``GET /me/progress/badges``
+    # e o que ``PUT /me/progress/badges/equip`` aceita. ``None`` se bloqueada.
+    badge_id: uuid.UUID | None = None
 
 
 def normalize_insignia_name(value: str) -> str:
@@ -206,6 +209,7 @@ def list_player_insignias(session: Session, user_id: uuid.UUID) -> list[PlayerIn
             season_code=season.code if season is not None else None,
             equipped_slot=record.equipped_slot,
             awarded_at=record.awarded_at,
+            badge_id=record.badge_id,
         )
 
     return [
@@ -217,6 +221,7 @@ def list_player_insignias(session: Session, user_id: uuid.UUID) -> list[PlayerIn
                 season_code=None,
                 equipped_slot=None,
                 awarded_at=None,
+                badge_id=None,
             ),
         )
         for insignia in INSIGNIAS
