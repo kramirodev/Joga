@@ -2761,7 +2761,9 @@ pre {
 .modal-overlay {
   position: fixed;
   inset: 0;
-  z-index: 120;
+  /* Acima do drawer (130): um diálogo aberto a partir do detalhe precisa
+     cobrir o próprio drawer, inclusive no celular. */
+  z-index: 140;
   display: grid;
   place-items: center;
   padding: 1rem;
@@ -6066,4 +6068,315 @@ dl.dialog-summary dd.dialog-summary__amount {
   .audit-row__details {
     grid-column: 1;
   }
+}
+
+/* ---------- Administração: usuários e esportes ---------- */
+
+/* O botão nasce com 42 px e o pequeno com 34 px. Nestas duas telas toda ação
+   tem alvo de 44 px. O drawer de detalhe repete o escopo `admin-users` no
+   próprio conteúdo, porque é renderizado em portal fora da página. */
+.admin-users .button,
+.admin-sports .button {
+  min-height: 2.75rem;
+}
+
+/* --- Usuários: lista --- */
+
+/* Cada linha é um cartão clicável: identidade à esquerda, situação à direita.
+   No celular a grade mantém os dois no topo e o texto ganha a largura toda. */
+.admin-users .admin-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.35rem 0.85rem;
+  min-height: 2.75rem;
+  padding: 0.85rem 0.95rem;
+}
+
+.admin-users .admin-row__identity {
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.admin-users .admin-row__text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+/* Nome e tag pública formam um bloco que quebra junto, sem empurrar o status. */
+.admin-users .admin-row__name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.1rem 0.4rem;
+  font-size: 0.92rem;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.admin-users .admin-row__name .admin-tag {
+  margin-left: 0;
+  font-size: 0.74rem;
+}
+
+.admin-users .admin-row__detail {
+  color: var(--ink-muted);
+  font-size: 0.75rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.admin-users .admin-row__since {
+  font-size: 0.71rem;
+}
+
+.admin-users .admin-row__since time {
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-users .admin-row__status {
+  align-self: start;
+  justify-self: end;
+}
+
+@media (max-width: 560px) {
+  .admin-users .admin-row {
+    padding: 0.8rem 0.85rem;
+  }
+
+  .admin-users .admin-row__status {
+    padding-inline: 0.5rem;
+  }
+}
+
+/* --- Usuários: detalhe no drawer --- */
+
+/* O drawer é renderizado em portal: o fechar do cabeçalho e o rodapé não
+   herdam o escopo da página, então o alvo de 44 px é garantido aqui. */
+.drawer__header .icon-button {
+  flex: 0 0 auto;
+  width: 2.75rem;
+  min-width: 2.75rem;
+  height: 2.75rem;
+}
+
+.admin-users .admin-detail__heading {
+  align-items: flex-start;
+  padding-bottom: 0.85rem;
+  margin-bottom: 0.9rem;
+  border-bottom: 1px solid var(--divider);
+}
+
+.admin-users .admin-detail__identity {
+  min-width: 0;
+}
+
+/* Situação e verificação do e-mail lado a lado: a leitura não depende de
+   procurar "Sim/Não" no meio dos metadados. */
+.admin-users .admin-detail__badges {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.35rem;
+  margin-left: auto;
+}
+
+.admin-users .admin-detail__heading .badge {
+  margin-left: 0;
+}
+
+@media (max-width: 760px) {
+  .admin-users .admin-detail__badges {
+    flex: 1 1 100%;
+    justify-content: flex-start;
+    margin-left: 0;
+  }
+}
+
+/* O ID completo ocupa a linha inteira; CPF, datas e suspensão dividem a
+   grade em blocos iguais. */
+.admin-users .admin-meta__wide {
+  grid-column: 1 / -1;
+}
+
+.admin-users .admin-meta dd {
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-users .admin-actions {
+  align-items: center;
+}
+
+.admin-users .admin-actions__note {
+  flex: 1 1 100%;
+  margin: 0.1rem 0 0;
+  color: var(--ink-muted);
+  font-size: 0.73rem;
+  line-height: 1.45;
+}
+
+@media (max-width: 560px) {
+  /* Quatro ações empilhadas viram uma grade de dois alvos largos. */
+  .admin-users .admin-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+  }
+
+  .admin-users .admin-actions .button {
+    width: 100%;
+    padding-inline: 0.6rem;
+  }
+
+  .admin-users .admin-actions__note {
+    grid-column: 1 / -1;
+  }
+}
+
+/* --- Usuários: auditoria da conta --- */
+
+.admin-users .audit-row {
+  display: block;
+  padding: 0.8rem 0.9rem;
+}
+
+.admin-users .audit-row__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.15rem 0.75rem;
+}
+
+.admin-users .audit-row__head strong {
+  font-size: 0.85rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.admin-users .audit-row__time {
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-users .admin-audit__line {
+  font-size: 0.74rem;
+  line-height: 1.45;
+}
+
+/* --- Esportes: catálogo --- */
+
+/* Abrir o formulário rola até aqui; no celular a faixa fixa do topo não pode
+   cobrir o título do cartão. O seletor é do próprio elemento: `#sport-form`
+   também carrega a classe de escopo. */
+#sport-form {
+  scroll-margin-top: 8rem;
+}
+
+.admin-sports .sport-row {
+  align-items: flex-start;
+  gap: 0.65rem 0.9rem;
+  padding: 0.9rem 1rem;
+}
+
+.admin-sports .sport-row__identity {
+  align-items: flex-start;
+}
+
+.admin-sports .sport-row__text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.05rem;
+  min-width: 0;
+}
+
+.admin-sports .sport-row__identity strong {
+  font-size: 0.95rem;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.admin-sports .sport-row__identity small {
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+/* O chip carrega números do formato: alinha entre linhas e pode quebrar em
+   vez de estourar a coluna no celular. */
+.admin-sports .sport-row__formats {
+  align-items: flex-start;
+  gap: 0.3rem;
+}
+
+.admin-sports .sport-row__formats .badge {
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-sports .sport-row__status {
+  flex: 0 0 auto;
+}
+
+/* O catálogo sai da linha única cedo: em 768 px a soma de identidade,
+   formatos, situação e ações não cabe e a linha virava um bloco alto. */
+@media (max-width: 900px) {
+  /* Cada modalidade vira um cartão: nome com situação no topo, formatos no
+     meio e as duas ações em alvos largos embaixo. */
+  .admin-sports .sport-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "identity status"
+      "formats formats"
+      "actions actions";
+    align-items: start;
+  }
+
+  .admin-sports .sport-row__identity {
+    grid-area: identity;
+    flex-basis: auto;
+    align-items: flex-start;
+  }
+
+  .admin-sports .sport-row__formats {
+    grid-area: formats;
+    flex-basis: auto;
+  }
+
+  .admin-sports .sport-row__formats .badge {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: left;
+  }
+
+  .admin-sports .sport-row__status {
+    grid-area: status;
+    justify-self: end;
+  }
+
+  .admin-sports .sport-row__actions {
+    grid-area: actions;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .admin-sports .sport-row__actions .button {
+    width: 100%;
+    padding-inline: 0.6rem;
+  }
+}
+
+/* --- Esportes: tabela de tickets --- */
+
+/* Dinheiro e k são valores de comprimento variável: alinham à direita em
+   colunas de dígitos de mesma largura. */
+.admin-sports .pricing-table {
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-sports .pricing-table .num {
+  text-align: right;
 }
