@@ -210,6 +210,16 @@ describe("OverviewPanel — visão geral da organização", () => {
     expect(screen.queryByText("A receber")).not.toBeInTheDocument();
   });
 
+  it("nomeia o KPI com o indicador e o número e expõe a definição à parte", async () => {
+    stubApi();
+    renderOverview();
+
+    const requested = await screen.findByRole("button", {
+      name: "Solicitações para responder 2",
+    });
+    expect(requested).toHaveAccessibleDescription("Reservas aguardando a sua resposta");
+  });
+
   it("mostra o horário da última atualização e o estado de refetch acessível", async () => {
     stubApi();
     renderOverview();
