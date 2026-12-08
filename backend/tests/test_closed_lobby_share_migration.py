@@ -5,6 +5,11 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
+try:  # O helper pode não existir em branches antigos.
+    from tests.migration_head import current_alembic_head
+except ImportError:  # pragma: no cover - fallback derivado do grafo local
+    current_alembic_head = None
+
 VERSIONS = Path(__file__).resolve().parents[1] / "migrations" / "versions"
 NEW_REVISION = "d2e3f4a5b6c7"
 PREVIOUS_REVISION = "b0c1d2e3f4a5"
@@ -66,7 +71,16 @@ def test_share_offer_migration_has_single_head_and_expected_parent() -> None:
     revisions, heads = _graph()
 
     assert revisions[NEW_REVISION] == PREVIOUS_REVISION
-    assert heads == {NEW_REVISION}
+
+    # Não fixa o hash do head: migrações posteriores podem empilhar em cima.
+    if current_alembic_head is not None:
+        head = current_alembic_head()
+        assert head in revisions
+    else:  # pragma: no cover - só quando o helper não está presente
+        assert len(heads) == 1
+        head = next(iter(heads))
+
+    assert NEW_REVISION == head or NEW_REVISION in _ancestors(revisions, head)
 
 
 def test_previous_head_already_contains_the_clan_migration() -> None:

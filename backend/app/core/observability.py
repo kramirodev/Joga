@@ -14,6 +14,7 @@ import random
 import re
 import time
 import uuid
+from collections.abc import Mapping
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
@@ -56,6 +57,18 @@ logger = logging.getLogger("joga.http")
 PAYLOAD_TOO_LARGE_BODY = {"detail": {"code": "payload_too_large"}}
 PAYLOAD_TOO_LARGE_STATUS = 413
 
+# O upload de avatar chega em multipart e tem teto próprio, acima do limite
+# geral pensado para corpos JSON. A folga cobre os campos do envelope multipart.
+AVATAR_UPLOAD_PATH = "/api/v1/me/avatar"
+MULTIPART_OVERHEAD_BYTES = 64 * 1024
+
+
+def body_limit_for(path: str, *, default: int, path_limits: Mapping[str, int]) -> int:
+    """Teto do corpo para o caminho; rotas sem exceção usam o limite geral."""
+
+    return path_limits.get(path, default)
+
+
 SECURITY_STATUS_EVENTS = {
     401: HTTP_UNAUTHORIZED,
     403: HTTP_FORBIDDEN,
@@ -83,15 +96,28 @@ class RequestBodyLimitMiddleware:
     relança esse tipo ao ler o corpo e o handler padrão preserva o 413.
     """
 
-    def __init__(self, app: ASGIApp, *, max_bytes: int) -> None:
+    def __init__(
+        self,
+        app: ASGIApp,
+        *,
+        max_bytes: int,
+        path_limits: Mapping[str, int] | None = None,
+    ) -> None:
         self.app = app
         self.max_bytes = max_bytes
+        # Rotas de upload (multipart) podem ter teto próprio; o caminho exato
+        # evita que uma rota vizinha ganhe o limite maior.
+        self.path_limits = dict(path_limits or {})
+
+    def _limit_for(self, path: str) -> int:
+        return self.path_limits.get(path, self.max_bytes)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
 
+        limit = self._limit_for(scope.get("path", ""))
         received = 0
 
         async def limited_receive() -> Message:
@@ -99,7 +125,7 @@ class RequestBodyLimitMiddleware:
             message = await receive()
             if message["type"] == "http.request":
                 received += len(message.get("body", b""))
-                if received > self.max_bytes:
+                if received > limit:
                     raise PayloadTooLarge
             return message
 
@@ -167,11 +193,15 @@ async def _record_security_status(
 
 def install_observability(app: FastAPI, settings: Settings | None = None) -> None:
     resolved = settings or get_settings()
+    path_limits = {
+        AVATAR_UPLOAD_PATH: resolved.avatar_upload_max_bytes + MULTIPART_OVERHEAD_BYTES,
+    }
     # Instalado antes do middleware de observabilidade para que a resposta 413
     # também receba request ID, headers de segurança e log de acesso.
     app.add_middleware(
         RequestBodyLimitMiddleware,
         max_bytes=resolved.max_request_body_bytes,
+        path_limits=path_limits,
     )
 
     @app.middleware("http")
@@ -205,10 +235,15 @@ def install_observability(app: FastAPI, settings: Settings | None = None) -> Non
         try:
             try:
                 content_length = request.headers.get("content-length")
+                limit = body_limit_for(
+                    path,
+                    default=resolved.max_request_body_bytes,
+                    path_limits=path_limits,
+                )
                 too_large = (
                     content_length is not None
                     and content_length.isdigit()
-                    and int(content_length) > resolved.max_request_body_bytes
+                    and int(content_length) > limit
                 )
                 if too_large:
                     response: Response = JSONResponse(

@@ -1,4 +1,4 @@
-"""Migração da tabela de avatar: upgrade, downgrade e check (Onda 1.7)."""
+"""Migração da tabela de avatar: upgrade, downgrade e check."""
 
 from __future__ import annotations
 
@@ -85,15 +85,16 @@ def test_avatar_migration_upgrade_downgrade_and_check(
     assert {
         "user_id",
         "source",
-        "source_url",
         "storage_key",
         "content_type",
         "size_bytes",
         "width",
         "height",
-        "imported_at",
         "updated_at",
     } <= set(columns)
+    # A aposentadoria do Instagram removeu os metadados da importação.
+    assert "source_url" not in columns
+    assert "imported_at" not in columns
     assert columns["user_id"][0] == "NO"
     assert columns["source"][0] == "NO"
     assert columns["updated_at"][0] == "NO"
@@ -103,12 +104,23 @@ def test_avatar_migration_upgrade_downgrade_and_check(
         "pk_user_avatars",
         "fk_user_avatars_user_id_users",
         "ck_user_avatars_source_valid",
-        "ck_user_avatars_instagram_scrape_complete",
         "ck_user_avatars_storage_fields_complete",
         "ck_user_avatars_size_non_negative",
         "ck_user_avatars_width_positive",
         "ck_user_avatars_height_positive",
     } <= constraints
+    assert "ck_user_avatars_instagram_scrape_complete" not in constraints
+
+    source_check = connection.scalar(
+        text(
+            "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
+            "WHERE conrelid = to_regclass('user_avatars') "
+            "AND conname = 'ck_user_avatars_source_valid'"
+        )
+    )
+    assert source_check is not None
+    assert "instagram_scrape" not in source_check
+    assert "upload" in source_check and "preset" in source_check
 
     command.check(config)
     connection.commit()
