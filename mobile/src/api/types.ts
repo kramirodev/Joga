@@ -911,21 +911,30 @@ export type Friend = {
   avatar_url?: string | null;
 };
 
-/** Metadados do avatar importado (foto do Instagram). */
+/** Metadados do avatar atual; foto enviada ou ausência de foto. */
 export type AvatarMetadata = {
-  source: string;
+  source: string | null;
   avatar_url: string | null;
-  username: string | null;
   width: number | null;
   height: number | null;
   size_bytes: number | null;
   updated_at: string | null;
 };
 
-export type InstagramAvatarResult = {
-  source: string;
+/** Arquivo local escolhido no aparelho, no formato do multipart do React Native. */
+export type AvatarUploadFile = {
+  uri: string;
+  name: string;
+  type: string;
+};
+
+/** Resposta de `POST /me/avatar`; a URL é a rota autenticada de conteúdo. */
+export type AvatarUploadResult = {
+  source: 'upload';
   avatar_url: string;
-  username: string | null;
+  width: number;
+  height: number;
+  size_bytes: number;
 };
 
 /** Relação de amizade devolvida pela busca de jogador. */

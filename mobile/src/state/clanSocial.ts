@@ -22,7 +22,7 @@ export type ChatRow = {
   body: string;
   createdAt: string;
   status: ChatRowStatus;
-  /** Foto do Instagram, quando o backend expõe; ausente = identidade. */
+  /** Foto do perfil, quando o backend expõe; ausente = identidade. */
   avatarUrl?: string | null;
   /** Motivo curto e acionável quando o envio falha (sessão, rede, limite). */
   errorText?: string;

@@ -2098,7 +2098,9 @@ function ProfileMe() {
             <Pressable
               onPress={() => setAvatarOpen(true)}
               accessibilityRole="button"
-              accessibilityLabel="Editar foto do perfil"
+              accessibilityLabel={
+                avatarMeta?.avatar_url ? 'Editar foto do perfil' : 'Editar ícone do perfil'
+              }
               style={{
                 width: identitySize,
                 height: identitySize,
@@ -2106,14 +2108,23 @@ function ProfileMe() {
                 justifyContent: 'center',
               }}
             >
-              <IdentityBadge
-                size={identitySize}
-                identity={visual}
-                catalog={visualCatalog}
-                palette={palette}
-                emblemTier={qualifier}
-                showBadge={false}
-              />
+              {avatarMeta?.avatar_url ? (
+                <PlayerAvatar
+                  size={identitySize}
+                  avatarUrl={avatarMeta.avatar_url}
+                  identity={visual}
+                  catalog={visualCatalog}
+                />
+              ) : (
+                <IdentityBadge
+                  size={identitySize}
+                  identity={visual}
+                  catalog={visualCatalog}
+                  palette={palette}
+                  emblemTier={qualifier}
+                  showBadge={false}
+                />
+              )}
             </Pressable>
             <View style={{ flex: 1, minWidth: 0 }}>
               <Kicker>{eloLabelText}</Kicker>
