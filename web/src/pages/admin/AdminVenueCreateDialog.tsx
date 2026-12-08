@@ -294,7 +294,12 @@ export function AdminVenueCreateDialog({
         </>
       }
     >
-      <form id="admin-venue-create-form" className="form" onSubmit={submit} noValidate>
+      <form
+        id="admin-venue-create-form"
+        className="form admin-venue-create"
+        onSubmit={submit}
+        noValidate
+      >
         {createMutation.error ? (
           <ErrorNotice
             message={createErrorMessage(createMutation.error)}

@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { PostalCodeLookup } from "../../types";
@@ -76,11 +77,63 @@ function dialog() {
   return within(screen.getByRole("dialog", { name: "Nova quadra" }));
 }
 
+function renderWithTrigger() {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+
+  function Harness() {
+    const [open, setOpen] = useState(false);
+    return (
+      <QueryClientProvider client={queryClient}>
+        <button type="button" onClick={() => setOpen(true)}>
+          Nova quadra
+        </button>
+        <AdminVenueCreateDialog
+          open={open}
+          onClose={() => setOpen(false)}
+          onCreated={() => setOpen(false)}
+        />
+      </QueryClientProvider>
+    );
+  }
+
+  render(<Harness />);
+  return screen.getByRole("button", { name: "Nova quadra" });
+}
+
 afterEach(() => {
   vi.unstubAllGlobals();
 });
 
 describe("AdminVenueCreateDialog — cadastro com CEP", () => {
+  it("abre com foco no primeiro campo e ESC fecha devolvendo o foco ao gatilho", async () => {
+    stubApi();
+    const user = userEvent.setup();
+    const trigger = renderWithTrigger();
+
+    await user.click(trigger);
+    const form = dialog();
+    expect(form.getByLabelText("Nome da quadra")).toHaveFocus();
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+
+  it("mostra validação em linguagem clara e foca o primeiro campo com erro", async () => {
+    stubApi();
+    const user = userEvent.setup();
+    renderDialog();
+
+    const form = dialog();
+    await user.click(form.getByRole("button", { name: "Criar quadra" }));
+
+    expect(form.getByText("Informe o nome da quadra.")).toBeInTheDocument();
+    expect(form.getByLabelText("Nome da quadra")).toHaveFocus();
+    expect(form.queryByText(/venue-create|400|422|invalid_/)).not.toBeInTheDocument();
+  });
+
   it("consulta o CEP automaticamente e preenche cidade, UF, endereço e coordenadas", async () => {
     const fetchMock = stubApi();
     const user = userEvent.setup();

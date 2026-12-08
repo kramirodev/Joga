@@ -6380,3 +6380,185 @@ dl.dialog-summary dd.dialog-summary__amount {
 .admin-sports .pricing-table .num {
   text-align: right;
 }
+
+/* ---------- Administração: quadras (lista, detalhe e criação) ---------- */
+
+/* O botão pequeno nasce com 34 px. Na moderação de quadras toda ação tem
+   alvo de 44 px, tanto na lista quanto no detalhe. */
+.admin-venues .button,
+.admin-venue-detail .button {
+  min-height: 2.75rem;
+}
+
+/* Os botões do corpo do diálogo (consultar CEP e ajuste manual) não herdam
+   o escopo da página, porque o modal é renderizado em portal. */
+.admin-venue-create .button {
+  min-height: 2.75rem;
+}
+
+/* --- Lista: hierarquia da quadra e ações que não espremem a tabela --- */
+
+.admin-venues .admin-table__cell--venue {
+  gap: 0.18rem;
+}
+
+/* Selos não esticam na largura do cartão: o status mantém o tamanho do texto
+   e permanece alinhado à esquerda quando a tabela vira lista. */
+.admin-table--venues .admin-table__cell {
+  align-items: flex-start;
+}
+
+/* O endereço é a segunda linha de identificação: quebra por palavra e
+   permanece legível mesmo quando o nome da quadra é longo. */
+.admin-venues .admin-table__address {
+  color: var(--ink-muted);
+}
+
+/* Sete colunas com 1rem de padding em cada lado gastavam largura demais e
+   quebravam a data em duas linhas. */
+@media (min-width: 901px) {
+  .admin-venues .admin-table th,
+  .admin-venues .admin-table td {
+    padding-inline: 0.75rem;
+  }
+}
+
+.admin-venues .admin-table__date {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-venues .admin-table__actions .sport-row__actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin-left: 0;
+}
+
+.admin-venues .admin-table__actions .button {
+  padding-inline: 0.7rem;
+}
+
+/* Com largura de sobra, as três ações ficam na mesma linha; abaixo disso,
+   quebram para não espremer nome, status e endereço. */
+@media (min-width: 1101px) {
+  .admin-venues .admin-table__actions .sport-row__actions {
+    flex-wrap: nowrap;
+  }
+}
+
+/* Abaixo de 900 px a tabela vira uma lista de cartões: as colunas de
+   espaço e data voltam a aparecer como rótulos, sem rolagem lateral. */
+@media (max-width: 900px) {
+  .admin-table-wrap--venues {
+    overflow: visible;
+    border: 0;
+    background: transparent;
+  }
+
+  .admin-table--venues {
+    display: block;
+    min-width: 0;
+  }
+
+  .admin-table--venues thead {
+    display: none;
+  }
+
+  .admin-table--venues tbody {
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+  }
+
+  .admin-table--venues tbody tr {
+    display: block;
+    padding: 0.9rem 1rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: color-mix(in srgb, var(--ink) 2.5%, transparent);
+  }
+
+  .admin-table--venues tbody tr:hover {
+    background: var(--surface-soft);
+  }
+
+  .admin-table--venues th,
+  .admin-table--venues td {
+    display: grid;
+    grid-template-columns: 7.2rem minmax(0, 1fr);
+    gap: 0.45rem;
+    padding: 0.3rem 0;
+    border: 0;
+    text-align: left;
+    white-space: normal;
+  }
+
+  .admin-table--venues th::before,
+  .admin-table--venues td::before {
+    content: attr(data-label);
+    color: var(--muted);
+    font-size: 0.66rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  .admin-table--venues th.admin-table__hide-medium,
+  .admin-table--venues td.admin-table__hide-medium {
+    display: grid;
+  }
+
+  .admin-table--venues .admin-table__actions {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.4rem;
+    padding-top: 0.55rem;
+  }
+
+  .admin-table--venues .admin-table__actions .sport-row__actions {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.45rem;
+    width: 100%;
+  }
+
+  .admin-table--venues .admin-table__actions .button {
+    width: 100%;
+  }
+}
+
+@media (max-width: 600px) {
+  .admin-table--venues .admin-table__actions .sport-row__actions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* Três ações em duas colunas: a última ocupa a linha inteira. */
+  .admin-table--venues .admin-table__actions .sport-row__actions .button:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+}
+
+/* --- Detalhe: situação no cabeçalho e dados cadastrais em blocos --- */
+
+.venue-detail__badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.venue-detail__meta-wide {
+  grid-column: 1 / -1;
+}
+
+.venue-detail__meta dd {
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.venue-detail__meta dd svg {
+  margin-right: 0.3rem;
+  color: var(--muted);
+  vertical-align: -2px;
+}
