@@ -1,4 +1,6 @@
 import type {
+  ActivityEventFilters,
+  ActivityEventListResponse,
   AdminBandTicketsPayload,
   AdminPricingMode,
   AdminPricingSuggestionResponse,
@@ -502,6 +504,20 @@ function insightsQuery(filters: InsightsOverviewFilters): URLSearchParams {
   if (filters.sport) query.set("sport", filters.sport);
   if (filters.city) query.set("city", filters.city);
   if (filters.mode) query.set("mode", filters.mode);
+  return query;
+}
+
+/**
+ * Query da central de eventos (`GET /admin/events`). `from`/`to` vão em ISO e
+ * `entity_id` só é enviado quando o operador informou um UUID válido.
+ */
+function eventsQuery(filters: ActivityEventFilters): URLSearchParams {
+  const query = new URLSearchParams();
+  if (filters.source) query.set("source", filters.source);
+  if (filters.type) query.set("type", filters.type);
+  if (filters.from) query.set("from", filters.from);
+  if (filters.to) query.set("to", filters.to);
+  if (filters.entityId) query.set("entity_id", filters.entityId);
   return query;
 }
 
@@ -1294,9 +1310,14 @@ export const api = {
     });
   },
 
-  resetAdminUserPassword(userId: string, payload: { reason: string }): Promise<void> {
-    return request<void>(`${adminUserPath(userId)}/password-reset`, {
-      method: "POST",
+  /**
+   * Define a nova senha de uma conta diretamente (somente `platform_admin`).
+   * O servidor encerra as sessões existentes e registra a ação na auditoria;
+   * a senha nunca é devolvida nem exibida depois do envio.
+   */
+  setAdminUserPassword(userId: string, payload: { password: string }): Promise<void> {
+    return request<void>(`${adminUserPath(userId)}/password`, {
+      method: "PUT",
       body: JSON.stringify(payload),
     });
   },
@@ -1688,6 +1709,17 @@ export const api = {
       blob: await response.blob(),
       filename: filename ?? "finance-events.csv",
     };
+  },
+
+  /**
+   * Eventos de negócio da plataforma (somente `platform_admin`). A resposta é
+   * paginada por cursor opaco e já vem ordenada do mais recente ao mais antigo.
+   */
+  listAdminEvents(filters: ActivityEventFilters = {}): Promise<ActivityEventListResponse> {
+    const query = eventsQuery(filters);
+    if (filters.cursor) query.set("cursor", filters.cursor);
+    query.set("limit", String(filters.limit ?? 50));
+    return request<ActivityEventListResponse>(`/admin/events?${query.toString()}`);
   },
 
   /**

@@ -1110,6 +1110,35 @@ export interface FinanceExportFile {
   filename: string;
 }
 
+/**
+ * Evento de negócio do read model administrativo (`/admin/events`).
+ * O servidor já remove PII; `properties` carrega apenas códigos estáveis.
+ */
+export interface ActivityEvent {
+  id: string;
+  source: string;
+  type: string;
+  occurred_at: string;
+  summary: string;
+  entity_ids: string[];
+  properties: Record<string, unknown>;
+}
+
+export interface ActivityEventListResponse {
+  events: ActivityEvent[];
+  next_cursor: string | null;
+}
+
+export interface ActivityEventFilters {
+  source?: string;
+  type?: string;
+  from?: string;
+  to?: string;
+  entityId?: string;
+  cursor?: string;
+  limit?: number;
+}
+
 /** Fonte de um cartão do painel de inteligência. */
 export type InsightsSource = "postgres" | "posthog";
 
