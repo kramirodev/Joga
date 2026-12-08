@@ -48,6 +48,8 @@ import type {
   MyClanRequest,
   MyRating,
   Network,
+  NetworkSummary,
+  NetworkWindowDays,
   Notification,
   PassReceipt,
   PassSubscription,
@@ -1056,6 +1058,23 @@ export const api = {
   seasonPass: {
     state(token: string) {
       return call<SeasonPassState>('/me/season-pass', { token });
+    },
+  },
+
+  /**
+   * Resumo agregado da rede. `pass_only` é decidido no servidor: `available`
+   * vem antes de qualquer número e listas `null` significam "não liberado".
+   */
+  network: {
+    summary(
+      token: string,
+      input: { region?: string; windowDays: NetworkWindowDays } = { windowDays: 7 },
+    ) {
+      const region = input.region?.trim();
+      return call<NetworkSummary>(
+        `/network/summary${qs({ region: region || undefined, window_days: input.windowDays })}`,
+        { token },
+      );
     },
   },
 
