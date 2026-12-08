@@ -33,6 +33,7 @@ RELEASE_STATUSES = ("PENDING", "RELEASED", "FAILED", "REVERSED")
 DISPUTE_STATUSES = ("OPEN", "ACCEPTED", "REJECTED", "WITHDRAWN")
 FEE_METHODS = ("pix", "credit_card", "boleto")
 FEE_SOURCES = ("psp_webhook", "calculated", "manual")
+CHARGEBACK_STATUSES = ("OPEN", "WON", "LOST", "CLOSED")
 
 JsonType = JSON().with_variant(JSONB(astext_type=Text()), "postgresql")
 
@@ -251,6 +252,56 @@ class PaymentFee(Base):
     settlement_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     fee_source: Mapped[str] = mapped_column(String(20), nullable=False)
     # Recorte do payload do PSP sem PII: fee_details, líquido e liberação.
+    raw: Mapped[dict[str, Any] | None] = mapped_column(JsonType, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utcnow,
+        onupdate=utcnow,
+        server_default=func.now(),
+    )
+
+
+class Chargeback(Base):
+    """Contestação de cartão (chargeback) recebida do PSP.
+
+    Separada de ``financial_disputes`` (contestação do fornecedor sobre uma
+    liberação). A linha é idempotente por ``provider_case_id``: o mesmo caso
+    notificado de novo atualiza o estado em vez de duplicar. O valor entra no
+    critério de receita líquida (receita − tarifas − reembolsos − chargebacks),
+    mas não gera lançamento no ledger automaticamente: compensação contábil
+    exige decisão registrada.
+    """
+
+    __tablename__ = "chargebacks"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('OPEN', 'WON', 'LOST', 'CLOSED')",
+            name="status_valid",
+        ),
+        CheckConstraint("amount_cents >= 0", name="amount_non_negative"),
+        UniqueConstraint("provider_case_id", name="uq_chargebacks_provider_case_id"),
+        Index("ix_chargebacks_payment_opened", "payment_id", "opened_at"),
+        Index("ix_chargebacks_status_opened", "status", "opened_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    payment_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("purchase_payments.id", ondelete="CASCADE"), nullable=False
+    )
+    # Identificador do caso no PSP (Mercado Pago). Único por provedor na prática.
+    provider_case_id: Mapped[str] = mapped_column(String(120), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="OPEN", server_default="OPEN"
+    )
+    amount_cents: Mapped[int] = mapped_column(Integer, nullable=False)
+    reason: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Recorte do payload do PSP sem PII: ids, status, valores e datas.
     raw: Mapped[dict[str, Any] | None] = mapped_column(JsonType, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow, server_default=func.now()

@@ -28,6 +28,11 @@ from app.modules.payments.adapter import (
     ProviderStatus,
     PspAdapter,
 )
+from app.modules.payments.chargebacks import (
+    ChargebackPaymentNotFound,
+    is_chargeback_event,
+    process_chargeback,
+)
 from app.modules.payments.models import (
     PaymentEvent,
     PaymentRefund,
@@ -256,6 +261,9 @@ class PaymentService:
             raise PaymentError("webhook sem data.id")
         event_type = webhook.event_type
         webhook.attempts = (webhook.attempts or 0) + 1
+        if is_chargeback_event(event_type):
+            self._process_chargeback_webhook(webhook, data_id)
+            return
         if event_type and "payment" in event_type.lower():
             status = self.adapter.get_payment(data_id)
         else:
@@ -290,6 +298,26 @@ class PaymentService:
         if booking is None:
             raise PaymentNotFound
         self._apply_status(booking, payment, status)
+        webhook.processed_at = utcnow()
+        webhook.last_error = None
+        webhook.next_attempt_at = None
+        self.session.flush()
+
+    def _process_chargeback_webhook(
+        self,
+        webhook: PspWebhookEvent,
+        provider_case_id: str,
+    ) -> None:
+        """Consulta o caso e aplica; cobrança ausente não fica em retry infinito."""
+
+        try:
+            process_chargeback(self.session, self.adapter, provider_case_id)
+        except ChargebackPaymentNotFound:
+            webhook.processed_at = utcnow()
+            webhook.last_error = "chargeback_payment_not_found"
+            webhook.next_attempt_at = None
+            self.session.flush()
+            return
         webhook.processed_at = utcnow()
         webhook.last_error = None
         webhook.next_attempt_at = None

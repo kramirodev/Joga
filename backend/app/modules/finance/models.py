@@ -43,6 +43,8 @@ EVENT_TYPES = (
     "payment.refunded",
     "chargeback.opened",
     "chargeback.decided",
+    "chargeback.won",
+    "chargeback.lost",
     "ticket_lot.issued",
     "ticket.consumed",
     "pass.subscribed",
