@@ -144,10 +144,9 @@ class QueueStateResponse(BaseModel):
     matched: list[QueueEntryResponse] = Field(default_factory=list)
 
 
-def get_matchmaking_service(
-    session: Annotated[Session, Depends(get_session)],
-    settings: Annotated[Settings, Depends(get_settings)],
-) -> MatchmakingService:
+def build_matchmaking_service(session: Session, settings: Settings) -> MatchmakingService:
+    """Constrói o serviço com os parâmetros vigentes da configuração."""
+
     return MatchmakingService(
         session,
         algorithm_version=settings.matchmaking_algorithm_version,
@@ -162,6 +161,13 @@ def get_matchmaking_service(
         trust_band_expand_minutes=settings.matchmaking_trust_band_expand_minutes,
         trust_band_any_minutes=settings.matchmaking_trust_band_any_minutes,
     )
+
+
+def get_matchmaking_service(
+    session: Annotated[Session, Depends(get_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> MatchmakingService:
+    return build_matchmaking_service(session, settings)
 
 
 def _error(status_code: int, code: str) -> HTTPException:
@@ -325,7 +331,7 @@ def enqueue(
     return _entry_response(session, entry)
 
 
-def _state_response(
+def queue_state_view(
     session: Session,
     service: MatchmakingService,
     user_id: UUID,
@@ -408,7 +414,7 @@ def replace_queue(
     except Exception:
         session.rollback()
         raise
-    return _state_response(session, service, current.user_id)
+    return queue_state_view(session, service, current.user_id)
 
 
 @router.get("/queue", response_model=QueueStateResponse)
@@ -418,7 +424,7 @@ def queue_state(
     service: Annotated[MatchmakingService, Depends(get_matchmaking_service)],
 ) -> QueueStateResponse:
     """Estado atual da fila: entradas aguardando e partidas já encontradas."""
-    return _state_response(session, service, current.user_id)
+    return queue_state_view(session, service, current.user_id)
 
 
 @router.delete("/queue", status_code=status.HTTP_204_NO_CONTENT)

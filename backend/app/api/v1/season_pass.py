@@ -95,17 +95,20 @@ def _offer(session: Session) -> SeasonPassOfferView | None:
     )
 
 
-@router.get("/season-pass", response_model=SeasonPassStateView)
-def read_season_pass_state(
-    current: Annotated[AuthenticatedSession, Depends(get_current_session)],
-    session: Annotated[Session, Depends(get_session)],
-    settings: Annotated[Settings, Depends(get_settings)],
+def season_pass_view(
+    session: Session,
+    user_id: UUID,
+    settings: Settings,
 ) -> SeasonPassStateView:
-    """Estado do Passe de Elite e direito de passe vigente do próprio jogador."""
+    """Estado do Passe de Elite com a regra única de entitlement.
+
+    Compartilhado por ``GET /me/season-pass`` e pelo bloco do bootstrap; o
+    cliente nunca infere ``active``, ``source`` ou ``purchase_available``.
+    """
 
     moment = ensure_utc(utcnow())
-    entitlement = active_pass_entitlement(session, current.user_id, moment)
-    season_pass = current_season_pass(session, current.user_id)
+    entitlement = active_pass_entitlement(session, user_id, moment)
+    season_pass = current_season_pass(session, user_id)
 
     if entitlement.active:
         status = "active"
@@ -144,6 +147,17 @@ def read_season_pass_state(
         purchase_available=purchase_available,
         offer=offer if purchase_available else None,
     )
+
+
+@router.get("/season-pass", response_model=SeasonPassStateView)
+def read_season_pass_state(
+    current: Annotated[AuthenticatedSession, Depends(get_current_session)],
+    session: Annotated[Session, Depends(get_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> SeasonPassStateView:
+    """Estado do Passe de Elite e direito de passe vigente do próprio jogador."""
+
+    return season_pass_view(session, current.user_id, settings)
 
 
 __all__ = ["SeasonPassStateView", "router"]

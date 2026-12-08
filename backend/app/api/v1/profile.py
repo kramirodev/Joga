@@ -203,7 +203,12 @@ def _error(status_code: int, code: str) -> HTTPException:
     return HTTPException(status_code=status_code, detail={"code": code})
 
 
-def _profile_response(session: Session, snapshot: ProfileSnapshot) -> ProfileResponse:
+def profile_response(session: Session, snapshot: ProfileSnapshot) -> ProfileResponse:
+    """Contrato público do perfil, reutilizado por ``GET /me/profile``.
+
+    A montagem é a mesma no bootstrap da home; a regra de leitura continua em
+    ``ProfileService.get_profile``.
+    """
     sports: list[UserSportResponse] = []
     for item in snapshot.sports:
         sport_format = session.get(SportFormat, item.format_id)
@@ -368,7 +373,7 @@ def get_my_profile(
     session: Annotated[Session, Depends(get_session)],
     service: Annotated[ProfileService, Depends(get_profile_service)],
 ) -> ProfileResponse:
-    return _profile_response(session, service.get_profile(current.user_id))
+    return profile_response(session, service.get_profile(current.user_id))
 
 
 @router.put("/me/profile", response_model=ProfileResponse)
@@ -384,7 +389,7 @@ def update_my_profile(
         bio=payload.bio,
     )
     session.commit()
-    return _profile_response(session, snapshot)
+    return profile_response(session, snapshot)
 
 
 @router.put("/me/theme", response_model=ThemeView)
@@ -428,7 +433,7 @@ def replace_my_sports(
     except InvalidProfile:
         raise _error(status.HTTP_400_BAD_REQUEST, "invalid_profile") from None
     session.commit()
-    return _profile_response(session, snapshot)
+    return profile_response(session, snapshot)
 
 
 @router.put("/me/availability", response_model=ProfileResponse)
@@ -454,7 +459,7 @@ def replace_my_availability(
     except InvalidAvailability:
         raise _error(status.HTTP_400_BAD_REQUEST, "invalid_availability") from None
     session.commit()
-    return _profile_response(session, snapshot)
+    return profile_response(session, snapshot)
 
 
 @router.put("/me/region", response_model=ProfileResponse)
@@ -482,7 +487,7 @@ def set_my_region_by_cep(
     except InvalidProfile:
         raise _error(status.HTTP_400_BAD_REQUEST, "invalid_region") from None
     session.commit()
-    return _profile_response(session, snapshot)
+    return profile_response(session, snapshot)
 
 
 @router.put("/me/location", response_model=ProfileResponse)
@@ -502,7 +507,7 @@ def set_my_region_by_location(
     except InvalidProfile:
         raise _error(status.HTTP_400_BAD_REQUEST, "invalid_region") from None
     session.commit()
-    return _profile_response(session, snapshot)
+    return profile_response(session, snapshot)
 
 
 @router.get("/discovery/venues", response_model=VenuePageResponse)
