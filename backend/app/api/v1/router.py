@@ -35,6 +35,7 @@ from app.api.v1.profile import router as profile_router
 from app.api.v1.progress import router as progress_router
 from app.api.v1.ratings import router as ratings_router
 from app.api.v1.results import router as results_router
+from app.api.v1.season_pass import router as season_pass_router
 from app.api.v1.social import router as social_router
 from app.api.v1.stats import router as stats_router
 from app.api.v1.substitutions import router as substitutions_router
@@ -75,6 +76,7 @@ api_router.include_router(substitutions_router)
 api_router.include_router(tickets_router)
 api_router.include_router(passes_router)
 api_router.include_router(catalog_v2_router)
+api_router.include_router(season_pass_router)
 api_router.include_router(presence_router)
 api_router.include_router(payments_router)
 api_router.include_router(chat_router)
