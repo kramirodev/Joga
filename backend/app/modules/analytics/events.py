@@ -35,6 +35,11 @@ QUEUE_MATCH_INVALIDATED = "queue_match_invalidated"
 LOBBY_CREATED = "lobby_created"
 LOBBY_CANCELLED = "lobby_cancelled"
 MATCH_CREATED = "match_created"
+REFERRAL_CODE_ROTATED = "referral_code_rotated"
+REFERRAL_REDEEMED = "referral_redeemed"
+REFERRAL_QUALIFIED = "referral_qualified"
+REFERRAL_CREDIT_GRANTED = "referral_credit_granted"
+REFERRAL_INVITE_EXPIRED = "referral_invite_expired"
 
 EVENT_NAMES = frozenset(
     {
@@ -47,6 +52,11 @@ EVENT_NAMES = frozenset(
         LOBBY_CREATED,
         LOBBY_CANCELLED,
         MATCH_CREATED,
+        REFERRAL_CODE_ROTATED,
+        REFERRAL_REDEEMED,
+        REFERRAL_QUALIFIED,
+        REFERRAL_CREDIT_GRANTED,
+        REFERRAL_INVITE_EXPIRED,
     }
 )
 

@@ -7,12 +7,14 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.v1.auth import (
+    ReferralStatusView,
+    RegistrationResponse,
     TokenResponse,
     UserSummary,
     get_current_session,
@@ -79,6 +81,13 @@ from app.modules.identity.sessions import (
     SessionService,
 )
 from app.modules.ratelimit.service import RateLimitExceeded, enforce
+from app.modules.referrals import service as referral_service
+from app.modules.referrals.service import (
+    InvalidReferralCode,
+    ReferralAlreadyUsed,
+    ReferralExpired,
+    hash_installation,
+)
 
 router = APIRouter(
     tags=["email-auth"],
@@ -86,6 +95,7 @@ router = APIRouter(
 )
 
 SIGNUP_SCOPE = "signup_email_ip"
+REFERRAL_REDEEM_SCOPE = "referral_redeem_ip"
 LOGIN_WINDOW_SECONDS = 15 * 60
 REQUEST_PURPOSES = {
     "registration": ChallengePurpose.email_verification,
@@ -110,6 +120,8 @@ class EmailRegisterRequest(BaseModel):
     display_name: OptionalDisplayName = Field(default=None)
     device_name: OptionalFreeText = Field(default=None, max_length=80)
     platform: Literal["android", "ios", "web", "unknown"] = "unknown"
+    referral_code: str | None = Field(default=None, max_length=20)
+    installation_id: str | None = Field(default=None, max_length=128)
 
 
 class EmailLoginRequest(BaseModel):
@@ -271,6 +283,18 @@ def _token_response(tokens: IssuedTokens, user: UserSummary) -> TokenResponse:
         access_expires_at=tokens.access_expires_at,
         refresh_expires_at=tokens.refresh_expires_at,
         user=user,
+    )
+
+
+def _registration_response(
+    tokens: IssuedTokens,
+    user: UserSummary,
+    referral: ReferralStatusView | None,
+) -> RegistrationResponse:
+    base = _token_response(tokens, user)
+    return RegistrationResponse(
+        **base.model_dump(),
+        referral=referral,
     )
 
 
@@ -477,7 +501,7 @@ def verify_email_code(
 @router.post(
     "/auth/email/register",
     status_code=status.HTTP_201_CREATED,
-    response_model=TokenResponse,
+    response_model=RegistrationResponse,
     dependencies=[Depends(require_email_registration_allowed)],
 )
 def register_with_email(
@@ -489,8 +513,17 @@ def register_with_email(
     deliveries: Annotated[EmailDeliveryService, Depends(get_email_delivery_service)],
     sessions: Annotated[SessionService, Depends(get_session_service)],
     devices: Annotated[DeviceService, Depends(get_device_service)],
-) -> TokenResponse:
-    """Cria conta com senha a partir de um recibo verificado."""
+    installation_id: Annotated[
+        str | None,
+        Header(alias="X-Installation-Id", max_length=128),
+    ] = None,
+) -> RegistrationResponse:
+    """Cria conta com senha a partir de um recibo verificado.
+
+    ``referral_code`` é opcional e validado **antes** de consumir o recibo:
+    código inválido/expirado não cria conta. A autoindicação detectada pelo
+    install id apenas rejeita o convite; o cadastro continua.
+    """
     ip_hash = _ip_hash(request, settings)
     try:
         enforce(
@@ -514,6 +547,49 @@ def register_with_email(
             retry_after_seconds=error.retry_after_seconds,
         ) from None
 
+    raw_referral_code = (payload.referral_code or "").strip()
+    referral_installation_hash: str | None = None
+    if raw_referral_code:
+        install_source = installation_id or payload.installation_id
+        if install_source:
+            referral_installation_hash = hash_installation(
+                install_source,
+                settings.phone_hash_secret.get_secret_value(),
+            )
+        try:
+            enforce(
+                session,
+                scope=REFERRAL_REDEEM_SCOPE,
+                key=ip_hash or "unknown",
+                limit=settings.referral_redeem_max_per_ip_per_hour,
+                window_seconds=3_600,
+            )
+        except RateLimitExceeded as error:
+            _record_rate_limited(
+                session,
+                operation="referral_redeem",
+                reason="ip_hourly",
+                ip_hash=ip_hash,
+            )
+            session.commit()
+            raise _error(
+                status.HTTP_429_TOO_MANY_REQUESTS,
+                "rate_limited",
+                retry_after_seconds=error.retry_after_seconds,
+            ) from None
+        # Persiste o contador antes de validar o código: tentativas inválidas
+        # também precisam consumir o limite contra força bruta.
+        session.commit()
+        try:
+            referral_service.resolve_code(session, raw_referral_code)
+        except InvalidReferralCode:
+            raise _error(
+                status.HTTP_422_UNPROCESSABLE_ENTITY,
+                "invalid_referral_code",
+            ) from None
+        except ReferralExpired:
+            raise _error(status.HTTP_409_CONFLICT, "referral_expired") from None
+
     try:
         account = accounts.register(
             payload.challenge_id,
@@ -532,6 +608,32 @@ def register_with_email(
     except IntegrityError:
         session.rollback()
         raise _error(status.HTTP_409_CONFLICT, "email_already_registered") from None
+
+    referral_status: ReferralStatusView | None = None
+    if raw_referral_code:
+        try:
+            invite = referral_service.create_invite(
+                session,
+                invitee_user_id=account.id,
+                raw_code=raw_referral_code,
+                invitee_installation_hash=referral_installation_hash,
+            )
+        except ReferralAlreadyUsed:
+            session.rollback()
+            raise _error(status.HTTP_409_CONFLICT, "referral_already_used") from None
+        except ReferralExpired:
+            session.rollback()
+            raise _error(status.HTTP_409_CONFLICT, "referral_expired") from None
+        except InvalidReferralCode:
+            session.rollback()
+            raise _error(
+                status.HTTP_422_UNPROCESSABLE_ENTITY,
+                "invalid_referral_code",
+            ) from None
+        referral_status = ReferralStatusView(
+            status=invite.status.lower(),
+            reason_code=invite.reason_code,
+        )
 
     tokens = _issue_session(
         sessions,
@@ -556,9 +658,10 @@ def register_with_email(
         pass
     record_security_event(session, EMAIL_REGISTRATION_COMPLETED, user_id=account.id)
     session.commit()
-    return _token_response(
+    return _registration_response(
         tokens,
         UserSummary(id=account.id, status=account.status),
+        referral_status,
     )
 
 
