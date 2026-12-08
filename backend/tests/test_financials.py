@@ -430,13 +430,14 @@ def test_commission_report_keeps_venue_and_joga_fee_separate(
     assert body["totals"] == {
         "bookings": 1,
         "venue_price_cents": 40_000,
-        "joga_fee_cents": 8_000,
         "total_cents": 48_000,
     }
+    # A margem interna da plataforma não é publicada na rota da organização.
+    assert "joga_fee_cents" not in body["totals"]
     assert body["rows"][0]["venue_price_cents"] == 40_000
     assert body["rows"][0]["fee_cents"] == 8_000
     # A comissão nunca inclui o valor do fornecedor.
-    assert body["totals"]["joga_fee_cents"] != body["totals"]["total_cents"]
+    assert body["rows"][0]["fee_cents"] != body["totals"]["total_cents"]
 
     filtered = api.get(
         f"/api/v1/organizations/{organization_id}/financial/commission"

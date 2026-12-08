@@ -142,10 +142,17 @@ def statement(
     *,
     organization_id: uuid.UUID | None = None,
     booking_id: uuid.UUID | None = None,
+    occurred_from: datetime | None = None,
+    occurred_to: datetime | None = None,
     limit: int = 50,
     offset: int = 0,
 ) -> list[StatementRow]:
-    """Extrato paginado por organização ou por reserva, em ordem decrescente."""
+    """Extrato paginado por organização ou por reserva, em ordem decrescente.
+
+    ``occurred_from`` é inclusivo e ``occurred_to`` é exclusivo. O filtro usa o
+    instante do fato contábil (``ledger_transactions.occurred_at``), que é
+    imutável por ser o ledger append-only.
+    """
 
     sub = _base_statement()
     statement_query = select(sub).where(sub.c.amount_cents > 0)
@@ -157,6 +164,10 @@ def statement(
         )
     if booking_id is not None:
         statement_query = statement_query.where(sub.c.booking_id == booking_id)
+    if occurred_from is not None:
+        statement_query = statement_query.where(sub.c.occurred_at >= occurred_from)
+    if occurred_to is not None:
+        statement_query = statement_query.where(sub.c.occurred_at < occurred_to)
     statement_query = (
         statement_query.order_by(
             sub.c.occurred_at.desc(),
@@ -173,6 +184,8 @@ def count_statement(
     *,
     organization_id: uuid.UUID | None = None,
     booking_id: uuid.UUID | None = None,
+    occurred_from: datetime | None = None,
+    occurred_to: datetime | None = None,
 ) -> int:
     sub = _base_statement()
     query = select(func.count()).select_from(sub).where(sub.c.amount_cents > 0)
@@ -184,6 +197,10 @@ def count_statement(
         )
     if booking_id is not None:
         query = query.where(sub.c.booking_id == booking_id)
+    if occurred_from is not None:
+        query = query.where(sub.c.occurred_at >= occurred_from)
+    if occurred_to is not None:
+        query = query.where(sub.c.occurred_at < occurred_to)
     return int(session.scalar(query) or 0)
 
 
