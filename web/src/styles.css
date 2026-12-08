@@ -5766,3 +5766,304 @@ dl.dialog-summary dd.dialog-summary__amount {
     grid-template-columns: 1fr;
   }
 }
+
+/* ---------- Painel da organização: estabelecimentos, membros e auditoria ---------- */
+
+/* As três telas usam os mesmos alvos mínimos de 44 px das demais telas do
+   Wave-01. O botão pequeno nasce com 34 px e, com mouse, ficava abaixo disso. */
+.venues-panel .button--small,
+.members-panel .button--small,
+.audit-panel .button--small,
+.venue-spaces .button--small {
+  min-height: 2.75rem;
+  padding-inline: 0.9rem;
+}
+
+/* --- Estabelecimentos --- */
+
+.venues-panel .venue-row {
+  align-items: flex-start;
+}
+
+.venue-row__text {
+  min-width: 0;
+}
+
+/* Nome e situação na mesma linha: o selo deixa de competir com os botões. */
+.venue-row__title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.venue-row__title strong {
+  min-width: 0;
+}
+
+/* O ícone do mapa não se separa do endereço: o texto quebra dentro do span. */
+.venues-panel .venue-row small {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+
+.venues-panel .venue-row small > span {
+  min-width: 0;
+}
+
+.venues-panel .venue-row__actions {
+  flex: 0 0 auto;
+  justify-content: flex-end;
+}
+
+/* O CEP e a precisão são números de comprimento fixo: alinham entre cartões. */
+.venues-panel .venue-row small.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 760px) {
+  /* Cada estabelecimento vira um cartão: identidade em cima, ações embaixo,
+     em uma grade de duas colunas com alvo cheio. */
+  .venues-panel .venue-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.9rem;
+  }
+
+  .venues-panel .venue-row__actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    justify-content: stretch;
+  }
+
+  .venues-panel .venue-row__actions > * {
+    width: 100%;
+  }
+
+  /* "Quadras e agenda" não cabe em uma linha na coluna estreita. */
+  .venues-panel .venue-row__actions .button {
+    padding-inline: 0.55rem;
+    white-space: normal;
+  }
+}
+
+@media (max-width: 430px) {
+  .venues-panel .venue-row__actions {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* --- Quadras e agenda do estabelecimento --- */
+
+.venue-spaces .space-card {
+  align-items: flex-start;
+}
+
+.venue-spaces .space-card__badges {
+  flex: 0 0 auto;
+}
+
+/* Dia, horário, preço, duração e faixa em uma linha que quebra por bloco:
+   nenhum trecho de moeda é cortado no meio em 390 px. */
+.schedule-row__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.1rem 0.55rem;
+}
+
+.schedule-row__meta > span + span::before {
+  margin-right: 0.5rem;
+  color: var(--subtle);
+  content: "·";
+}
+
+.schedule-row__price {
+  color: var(--ink);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.schedule-row__time {
+  font-variant-numeric: tabular-nums;
+}
+
+.venue-spaces .schedule-row__main {
+  flex: 1 1 auto;
+}
+
+/* A coluna do painel de quadras é estreita em qualquer largura: as ações vão
+   para a linha de baixo e o texto ganha a largura toda do cartão. */
+.venue-spaces .schedule-row {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.55rem;
+}
+
+.venue-spaces .schedule-row__actions {
+  justify-content: flex-start;
+}
+
+/* --- Membros --- */
+
+.members-panel {
+  scroll-margin-top: 8rem;
+}
+
+/* Foco devolvido pelo JS depois de remover a linha: o anel não cola na borda. */
+.members-panel:focus-visible {
+  outline-offset: 5px;
+}
+
+.members-panel .member-row {
+  align-items: start;
+}
+
+.member-row__role {
+  align-items: flex-start;
+}
+
+.member-row__role .field {
+  flex: 1 1 100%;
+}
+
+.member-row__role-note {
+  flex: 1 1 100%;
+  color: var(--ink-muted);
+  font-size: 0.72rem;
+  line-height: 1.4;
+}
+
+.members-panel .member-row__actions {
+  justify-content: flex-end;
+}
+
+@media (max-width: 760px) {
+  .members-panel .member-row__actions {
+    justify-content: stretch;
+  }
+
+  .members-panel .member-row__actions .button {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+}
+
+/* --- Auditoria --- */
+
+.audit-panel .audit-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  justify-content: initial;
+  gap: 0.75rem;
+  padding: 0.9rem 1rem;
+}
+
+/* O marcador fecha a leitura como trilha, sem desenhar uma nova arte. */
+.audit-row__marker {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 1.85rem;
+  height: 1.85rem;
+  margin-top: 0.1rem;
+  border: 1px solid var(--divider);
+  border-radius: 999px;
+  background: var(--surface-soft);
+  color: var(--ink-muted);
+}
+
+.audit-row__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.15rem 0.75rem;
+}
+
+.audit-row__head strong {
+  color: var(--ink);
+  font-size: 0.88rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.audit-row__time {
+  color: var(--ink-muted);
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
+
+.audit-row__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.15rem 0.4rem;
+  margin: 0.25rem 0 0;
+  color: var(--ink-muted);
+  font-size: 0.75rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.audit-row__label {
+  flex: 0 0 auto;
+  min-width: 2.2rem;
+  color: var(--subtle);
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.audit-row__details {
+  min-width: 8rem;
+}
+
+.audit-panel .audit-row__details summary {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  color: var(--ink-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.audit-row__details pre {
+  max-width: min(100%, 40rem);
+  max-height: 16rem;
+  overflow: auto;
+}
+
+@media (max-width: 760px) {
+  /* No celular o detalhe técnico desce para baixo do texto, na coluna do
+     conteúdo, e o marcador segue alinhado ao título. */
+  .audit-panel .audit-row {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .audit-row__details {
+    grid-column: 2;
+    min-width: 0;
+  }
+}
+
+@media (max-width: 560px) {
+  .audit-panel .audit-row {
+    padding: 0.8rem 0.85rem;
+  }
+
+  .audit-row__marker {
+    display: none;
+  }
+
+  .audit-panel .audit-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .audit-row__details {
+    grid-column: 1;
+  }
+}

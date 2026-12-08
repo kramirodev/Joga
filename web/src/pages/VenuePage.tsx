@@ -125,19 +125,19 @@ export function VenuePage() {
       <PageHeader
         eyebrow={roleLabel(organization.role)}
         title={venue.name}
-        description={
+        meta={
           <>
             <span
               className={venue.status === "active" ? "badge badge--success" : "badge badge--muted"}
             >
               {venue.status === "active" ? "Ativo" : "Inativo"}
-            </span>{" "}
+            </span>
             <span className="inline-meta">
               <MapPinIcon size={15} />
               {[venue.city, venue.state].filter(Boolean).join(" · ") || "Local não informado"}
               {venue.address_line ? ` · ${venue.address_line}` : ""}
-            </span>{" "}
-            · Fuso {venue.timezone}
+            </span>
+            <span className="inline-meta">Fuso {venue.timezone}</span>
           </>
         }
       />
