@@ -88,7 +88,7 @@ import { emotePlainText } from '../ui/emote';
 import { Icon } from '../ui/icons';
 import { useEditorialArt, Kicker, Muted, SectionTitle } from '../ui/editorial';
 import { PlayerAvatar } from '../ui/PlayerAvatar';
-import { friendIsOnline } from '../state/avatar';
+import { avatarUrlForUser, friendIsOnline } from '../state/avatar';
 import { displayFamily } from '../ui/theme';
 import {
   Badge,
@@ -3135,7 +3135,7 @@ type MemberAction = { kind: 'remove' | 'transfer'; member: ClanMember };
 function ClanMembers() {
   const nav = useNav();
   const { palette } = useTheme();
-  const { clan, clanMembers, session, profile, loadClan, visualCatalog } = useApp();
+  const { clan, clanMembers, session, profile, loadClan, visualCatalog, avatar } = useApp();
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [openFor, setOpenFor] = useState<string | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
@@ -3337,7 +3337,12 @@ function ClanMembers() {
               <ListRow last={!expanded && last}>
                 <PlayerAvatar
                   size={34}
-                  avatarUrl={member.avatar_url}
+                  avatarUrl={avatarUrlForUser({
+                    userId: member.user_id,
+                    avatarUrl: member.avatar_url,
+                    selfUserId: session?.userId,
+                    selfAvatarUrl: avatar?.avatar_url,
+                  })}
                   identity={identityFromSeed(member.user_id)}
                   catalog={visualCatalog}
                 />
@@ -4041,7 +4046,8 @@ function ClanReportFooter({
 function ClanChat() {
   const nav = useNav();
   const { palette, dark } = useTheme();
-  const { clan, clanMessages, session, loadClanMessages, loadClan, visualCatalog } = useApp();
+  const { clan, clanMessages, session, loadClanMessages, loadClan, visualCatalog, avatar } =
+    useApp();
   const clanId = clan?.id ?? null;
   const [draft, setDraft] = useState('');
   const [localRows, setLocalRows] = useState<ChatRow[]>([]);
@@ -4421,7 +4427,12 @@ function ClanChat() {
           ) : null}
           <PlayerAvatar
             size={24}
-            avatarUrl={item.avatarUrl}
+            avatarUrl={avatarUrlForUser({
+              userId: item.senderId,
+              avatarUrl: item.avatarUrl,
+              selfUserId: session?.userId,
+              selfAvatarUrl: avatar?.avatar_url,
+            })}
             identity={identityFromSeed(item.senderId)}
             catalog={visualCatalog}
           />
@@ -4830,7 +4841,7 @@ function ClanRanking() {
 
 function Ranking() {
   const { palette } = useTheme();
-  const { session, primaryFormatId, loadRating, clan, visualCatalog } = useApp();
+  const { session, primaryFormatId, loadRating, clan, visualCatalog, avatar } = useApp();
   const token = session?.accessToken ?? null;
   const { formats, busy: catalogBusy, failed: catalogFailed, retry } = useFormatOptions();
   const [selected, setSelected] = useState<string | null>(null);
@@ -4909,7 +4920,12 @@ function Ranking() {
             divisionCode: item.division,
             divisionProgress: item.progress ?? null,
             matches: item.matches_played,
-            avatarUrl: item.avatar_url ?? null,
+            avatarUrl: avatarUrlForUser({
+              userId: item.user_id,
+              avatarUrl: item.avatar_url,
+              selfUserId: session?.userId,
+              selfAvatarUrl: avatar?.avatar_url,
+            }),
             userId: item.user_id,
           })),
           myRating: mine.value,
@@ -4922,7 +4938,7 @@ function Ranking() {
         }
         setResult({ key: requestKey, status: 'error' });
       });
-  }, [token, formatId, requestKey, loadRating]);
+  }, [token, formatId, requestKey, loadRating, session?.userId, avatar?.avatar_url]);
 
   const clanRequestKey = `${formatId ?? 'none'}|${retryTick}`;
   const clanStatus: 'idle' | 'loading' | 'ready' | 'error' =

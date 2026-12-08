@@ -2,20 +2,27 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  avatarCacheVersion,
   avatarCooldownDays,
   avatarErrorCopy,
   avatarErrorIsRecoverable,
   avatarFileExtension,
   avatarFormData,
+  avatarMergeMetadata,
   avatarNormalizedUploadFile,
   avatarResizeTarget,
   avatarRetryAt,
   avatarRetryWaitSeconds,
+  avatarUpdatedAtMs,
   avatarUploadDiagnostic,
   avatarUploadErrorCode,
   avatarUploadFile,
+  avatarUploadMetadata,
+  avatarUrlForUser,
   avatarUri,
   avatarUriScheme,
+  avatarVersionedMetadata,
+  avatarVersionedUrl,
   friendIsOnline,
 } from './avatar.ts';
 
@@ -38,7 +45,7 @@ test('presença ausente é offline (backend antigo)', () => {
 });
 
 test('erros de upload têm copy específica e sem jargão', () => {
-  assert.match(avatarErrorCopy('avatar_rejected'), /moderação/i);
+  assert.match(avatarErrorCopy('avatar_rejected'), /outra imagem/i);
   assert.match(avatarErrorCopy('avatar_rejected'), /outra imagem/i);
   assert.match(avatarErrorCopy('avatar_moderation_unavailable'), /mais tarde/i);
   assert.match(avatarErrorCopy('avatar_too_large'), /menor/i);
@@ -256,5 +263,111 @@ test('normaliza o arquivo escolhido para o multipart', () => {
   assert.deepEqual(
     avatarUploadFile({ uri: 'file:///x', fileName: 'sem-extensao', mimeType: 'image/webp' }),
     { uri: 'file:///x', name: 'sem-extensao', type: 'image/webp' },
+  );
+});
+
+test('versão do avatar vem do updated_at e a URL com ?v= é idempotente', () => {
+  const meta = {
+    source: 'upload',
+    avatar_url: '/api/v1/me/avatar/content',
+    width: 512,
+    height: 512,
+    size_bytes: 6722,
+    updated_at: '2026-12-08T21:12:22.291704Z',
+  };
+  const version = avatarCacheVersion(meta);
+  assert.equal(version, String(Date.parse(meta.updated_at)));
+  assert.equal(avatarUpdatedAtMs(meta), Date.parse(meta.updated_at));
+  assert.equal(avatarUpdatedAtMs({ updated_at: null }), null);
+
+  const once = avatarVersionedUrl(meta.avatar_url, version);
+  assert.equal(once, `/api/v1/me/avatar/content?v=${version}`);
+  assert.equal(avatarVersionedUrl(once, version), once, 'aplicar de novo não duplica ?v=');
+  assert.equal(
+    avatarVersionedUrl('/api/v1/users/1/avatar/content?x=1', 42),
+    '/api/v1/users/1/avatar/content?x=1&v=42',
+    'query existente é preservada',
+  );
+  assert.equal(avatarVersionedUrl(null, 42), null);
+  assert.equal(avatarVersionedUrl(meta.avatar_url, null), meta.avatar_url);
+  assert.equal(avatarVersionedMetadata(meta)?.avatar_url, `/api/v1/me/avatar/content?v=${version}`);
+});
+
+test('upload já sai versionado para o Image não servir a foto antiga', () => {
+  const uploaded = {
+    source: 'upload',
+    avatar_url: '/api/v1/users/59c6/avatar/content',
+    width: 512,
+    height: 512,
+    size_bytes: 6722,
+  };
+  const now = Date.parse('2026-12-08T21:12:24.000Z');
+  const meta = avatarUploadMetadata(uploaded, now);
+  assert.equal(meta.avatar_url, `/api/v1/users/59c6/avatar/content?v=${now}`);
+  assert.equal(meta.updated_at, '2026-12-08T21:12:24.000Z');
+  assert.equal(meta.source, 'upload');
+  assert.equal(meta.width, 512);
+});
+
+test('leitura antiga do servidor não apaga a foto recém-enviada', () => {
+  const uploaded = avatarUploadMetadata(
+    {
+      source: 'upload',
+      avatar_url: '/api/v1/users/59c6/avatar/content',
+      width: 512,
+      height: 512,
+      size_bytes: 6722,
+    },
+    Date.parse('2026-12-08T21:12:24.000Z'),
+  );
+  // A leitura que já estava em voo antes do upload volta com "sem foto".
+  const stale = {
+    source: null,
+    avatar_url: null,
+    width: null,
+    height: null,
+    size_bytes: null,
+    updated_at: null,
+  };
+  assert.deepEqual(avatarMergeMetadata(uploaded, stale), uploaded);
+  assert.deepEqual(avatarMergeMetadata(uploaded, null), uploaded);
+
+  const older = { ...uploaded, updated_at: '2026-12-08T21:00:00.000Z' };
+  assert.deepEqual(avatarMergeMetadata(uploaded, older), uploaded, 'updated_at mais velho perde');
+
+  const newer = {
+    ...uploaded,
+    avatar_url: '/api/v1/me/avatar/content',
+    updated_at: '2026-12-08T21:30:00.000Z',
+  };
+  const merged = avatarMergeMetadata(uploaded, newer);
+  assert.equal(merged.avatar_url, `/api/v1/me/avatar/content?v=${Date.parse(newer.updated_at)}`);
+  assert.equal(merged.updated_at, newer.updated_at);
+});
+
+test('linha do próprio jogador usa a foto global versionada', () => {
+  const self = '/api/v1/me/avatar/content?v=123';
+  assert.equal(
+    avatarUrlForUser({
+      userId: 'me',
+      avatarUrl: '/api/v1/users/me/avatar/content',
+      selfUserId: 'me',
+      selfAvatarUrl: self,
+    }),
+    self,
+  );
+  assert.equal(
+    avatarUrlForUser({ userId: 'me', avatarUrl: '/api/v1/me/avatar/content' }),
+    '/api/v1/me/avatar/content',
+    'sem self explícito mantém a URL da linha',
+  );
+  assert.equal(
+    avatarUrlForUser({
+      userId: 'outro',
+      avatarUrl: '/api/v1/users/outro/avatar/content',
+      selfUserId: 'me',
+      selfAvatarUrl: self,
+    }),
+    '/api/v1/users/outro/avatar/content',
   );
 });
