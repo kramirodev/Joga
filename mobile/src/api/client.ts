@@ -31,6 +31,7 @@ import type {
   EmailVerification,
   Friend,
   FriendRequest,
+  Insignia,
   LobbyInvite,
   MatchSummary,
   Mission,
@@ -789,6 +790,13 @@ export const api = {
     },
     claim(token: string, level: number) {
       return call<TrackLevel>(`/me/progress/track/${level}/claim`, { method: 'POST', token });
+    },
+    /**
+     * Coleção canônica completa (conquistadas e bloqueadas), na ordem do
+     * produto. Nome, descrição, critério e arte vêm do servidor.
+     */
+    insignias(token: string) {
+      return call<{ insignias: Insignia[] }>('/me/progress/insignias', { token });
     },
     badges(token: string) {
       return call<{ badges: Badge[] }>('/me/progress/badges', { token });

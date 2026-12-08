@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { NavLink, useLocation, useNavigate } from "react-router-dom";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 
 import { useAuth } from "../lib/auth-context";
 import { MODERATION_READ_CAPABILITY, PLATFORM_ADMIN_CAPABILITY } from "../lib/features";
@@ -124,6 +124,35 @@ export function AppHeader() {
   const lastRequestToastAt = useRef(0);
   const navRef = useRef<HTMLElement | null>(null);
 
+  // A navegação é uma lista de links: Tab/Enter já funcionam. As setas, Home e
+  // End só movem o foco entre os itens, sem transformar a barra em menu nem
+  // esconder links do Tab.
+  function handleNavKeyDown(event: KeyboardEvent<HTMLElement>) {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const links = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(".app-nav__link"));
+    if (links.length === 0) return;
+    const current = links.indexOf(document.activeElement as HTMLElement);
+    const last = links.length - 1;
+    let next: number | null = null;
+    if (event.key === "ArrowRight" || event.key === "ArrowDown") {
+      next = current < 0 ? 0 : (current + 1) % links.length;
+    } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
+      next = current <= 0 ? last : current - 1;
+    } else if (event.key === "Home") {
+      next = 0;
+    } else if (event.key === "End") {
+      next = last;
+    }
+    if (next === null) return;
+    event.preventDefault();
+    links[next]?.focus();
+  }
+
+  const panelActive =
+    organizationTab === null || !["bookings", "financial"].includes(organizationTab);
+  const bookingsActive = organizationTab === "bookings";
+  const financialActive = organizationTab === "financial";
+
   // Na barra horizontal do mobile o link ativo pode começar fora da área
   // visível; centraliza-o para a navegação não esconder onde o operador está.
   useEffect(() => {
@@ -170,18 +199,24 @@ export function AppHeader() {
     <>
       <aside className="app-sidebar">
         <div className="app-sidebar__top">
-          <NavLink to={brandTarget} className="sidebar-brand">
+          <Link to={brandTarget} className="sidebar-brand">
             <span className="sidebar-brand__word">JOGA</span>
             <span className="sidebar-brand__dot" aria-hidden="true" />
             <span className="sidebar-brand__tag">{area.tag}</span>
             <span className="sr-only"> — início</span>
-          </NavLink>
+          </Link>
 
-          <nav className="app-nav" aria-label="Navegação principal" ref={navRef}>
+          <nav
+            className="app-nav"
+            aria-label="Navegação principal"
+            ref={navRef}
+            onKeyDown={handleNavKeyDown}
+          >
             <div className="app-nav__group">
               <span className="app-nav__group-label">Operação</span>
               <NavLink
                 to="/"
+                end
                 className={({ isActive }) =>
                   isActive ? "app-nav__link is-active" : "app-nav__link"
                 }
@@ -191,23 +226,18 @@ export function AppHeader() {
               </NavLink>
               {organizationId ? (
                 <>
-                  <NavLink
+                  <Link
                     to={`/organizations/${organizationId}`}
-                    className={
-                      organizationTab === null ||
-                      !["bookings", "financial"].includes(organizationTab)
-                        ? "app-nav__link is-active"
-                        : "app-nav__link"
-                    }
+                    className={panelActive ? "app-nav__link is-active" : "app-nav__link"}
+                    aria-current={panelActive ? "page" : undefined}
                   >
                     <Icon name="space_dashboard" />
                     <span>Painel</span>
-                  </NavLink>
-                  <NavLink
+                  </Link>
+                  <Link
                     to={organizationHref("bookings")}
-                    className={
-                      organizationTab === "bookings" ? "app-nav__link is-active" : "app-nav__link"
-                    }
+                    className={bookingsActive ? "app-nav__link is-active" : "app-nav__link"}
+                    aria-current={bookingsActive ? "page" : undefined}
                   >
                     <Icon name="event_available" />
                     <span>Reservas</span>
@@ -216,16 +246,15 @@ export function AppHeader() {
                         {pendingCount}
                       </span>
                     ) : null}
-                  </NavLink>
-                  <NavLink
+                  </Link>
+                  <Link
                     to={organizationHref("financial")}
-                    className={
-                      organizationTab === "financial" ? "app-nav__link is-active" : "app-nav__link"
-                    }
+                    className={financialActive ? "app-nav__link is-active" : "app-nav__link"}
+                    aria-current={financialActive ? "page" : undefined}
                   >
                     <Icon name="account_balance_wallet" />
                     <span>Financeiro</span>
-                  </NavLink>
+                  </Link>
                 </>
               ) : null}
             </div>

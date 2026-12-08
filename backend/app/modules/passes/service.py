@@ -13,7 +13,9 @@ from __future__ import annotations
 
 import calendar
 import uuid
+from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import Literal
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -298,12 +300,84 @@ def active_subscription(
     return None
 
 
+PassSource = Literal["subscription", "season_pass"]
+
+
+@dataclass(frozen=True)
+class PassEntitlement:
+    """Direito de passe vigente, com a origem que o concedeu.
+
+    ``source`` identifica a família do produto -- assinatura de tickets ou
+    passe de temporada (Passe de Elite) -- sem expor o registro ao cliente.
+    """
+
+    active: bool
+    source: PassSource | None = None
+    status: str = "inactive"
+    expires_at: datetime | None = None
+    reference_id: uuid.UUID | None = None
+    product_id: uuid.UUID | None = None
+
+
+def active_pass_entitlement(
+    session: Session,
+    user_id: uuid.UUID,
+    now: datetime | None = None,
+) -> PassEntitlement:
+    """Leitura única de "tem passe": assinatura ativa **ou** passe de temporada.
+
+    O passe de temporada tem precedência quando as duas famílias estão
+    vigentes, porque é ele que libera a trilha ``pass``, o card, os cosméticos,
+    o CEP e a rede. As regras de janela continuam em um único lugar: as
+    funções ``active_*`` do catálogo não são duplicadas aqui.
+    """
+
+    moment = ensure_utc(now or utcnow())
+
+    # Import local: ``catalog_v2.checkout`` já importa ``passes.service``.
+    from app.modules.catalog_v2 import checkout as catalog_checkout
+
+    season_pass = catalog_checkout.active_season_pass(session, user_id, now=moment)
+    if season_pass is not None and season_pass.ends_at is not None:
+        return PassEntitlement(
+            active=True,
+            source="season_pass",
+            status="active",
+            expires_at=ensure_utc(season_pass.ends_at),
+            reference_id=season_pass.id,
+            product_id=season_pass.product_id,
+        )
+
+    subscription = active_subscription(session, user_id, moment)
+    if subscription is not None and subscription.ends_at is not None:
+        return PassEntitlement(
+            active=True,
+            source="subscription",
+            status="active",
+            expires_at=ensure_utc(subscription.ends_at),
+            reference_id=subscription.id,
+        )
+
+    catalog_subscription = catalog_checkout.active_subscription(session, user_id, now=moment)
+    if catalog_subscription is not None and catalog_subscription.ends_at is not None:
+        return PassEntitlement(
+            active=True,
+            source="subscription",
+            status="active",
+            expires_at=ensure_utc(catalog_subscription.ends_at),
+            reference_id=catalog_subscription.id,
+            product_id=catalog_subscription.product_id,
+        )
+
+    return PassEntitlement(active=False)
+
+
 def has_active_pass(
     session: Session,
     user_id: uuid.UUID,
     now: datetime | None = None,
 ) -> bool:
-    return active_subscription(session, user_id, now) is not None
+    return active_pass_entitlement(session, user_id, now).active
 
 
 def deliveries_for(session: Session, subscription_id: uuid.UUID) -> list[PassDelivery]:

@@ -10,6 +10,11 @@ from datetime import datetime, timedelta
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.modules.analytics.events import (
+    LOBBY_CANCELLED,
+    QUEUE_MATCH_INVALIDATED,
+    AnalyticsRecorder,
+)
 from app.modules.identity.clock import ensure_utc, utcnow
 from app.modules.matches.models import Match, MatchParticipant, MatchStateTransition
 from app.modules.matchmaking.models import Lobby, LobbyParticipant, QueueEntry
@@ -545,6 +550,8 @@ class MatchService:
     def _dissolve(self, match: Match, now: datetime, reason: str) -> None:
         """Cancela a partida e devolve quem confirmou para a fila com prioridade."""
         current = ensure_utc(now)
+        analytics = AnalyticsRecorder(self._session)
+        invalidated: list[QueueEntry] = []
         for participant in self._session.scalars(
             select(MatchParticipant).where(MatchParticipant.match_id == match.id)
         ):
@@ -553,6 +560,8 @@ class MatchService:
                 if participant.queue_entry_id
                 else None
             )
+            if entry is not None and entry.status == "matched":
+                invalidated.append(entry)
             if participant.status == "confirmed" or participant.status == "checked_in":
                 if entry is not None:
                     entry.status = "waiting"
@@ -561,10 +570,28 @@ class MatchService:
                     entry.expires_at = current + timedelta(hours=24)
                     entry.updated_at = current
             elif entry is not None and entry.status in ("waiting", "matched"):
+                # A partida não se formou: a saída da fila é consequência dela,
+                # não do usuário. ``expired`` preserva o funil sem inventar um
+                # ``queue_cancelled`` depois de ``queue_matched``.
                 entry.status = "cancelled" if participant.status == "declined" else "expired"
+                entry.close_reason = "user_leave" if participant.status == "declined" else "expired"
+                entry.closed_at = current
                 entry.lobby_id = None
                 entry.updated_at = current
             participant.updated_at = current
+        for entry in invalidated:
+            analytics.record(
+                event_name=QUEUE_MATCH_INVALIDATED,
+                event_id=f"{entry.id}:match_invalidated",
+                user_id=entry.user_id,
+                occurred_at=current,
+                properties={
+                    "entry_id": str(entry.id),
+                    "lobby_id": str(match.lobby_id),
+                    "closed_lobby_id": None,
+                    "reason": reason,
+                },
+            )
         self._cancel(match, current, reason)
 
     def _cancel(self, match: Match, now: datetime, reason: str) -> None:
@@ -573,6 +600,38 @@ class MatchService:
         lobby = self._session.get(Lobby, match.lobby_id)
         if lobby is not None:
             lobby.status = "cancelled"
+            analytics = AnalyticsRecorder(self._session)
+            analytics.record(
+                event_name=LOBBY_CANCELLED,
+                event_id=f"{lobby.id}:cancelled",
+                occurred_at=current,
+                properties={
+                    "lobby_id": str(lobby.id),
+                    "reason": reason,
+                    "had_match": True,
+                },
+            )
+            matched_entries = list(
+                self._session.scalars(
+                    select(QueueEntry).where(
+                        QueueEntry.lobby_id == lobby.id,
+                        QueueEntry.status == "matched",
+                    )
+                )
+            )
+            for entry in matched_entries:
+                analytics.record(
+                    event_name=QUEUE_MATCH_INVALIDATED,
+                    event_id=f"{entry.id}:match_invalidated",
+                    user_id=entry.user_id,
+                    occurred_at=current,
+                    properties={
+                        "entry_id": str(entry.id),
+                        "lobby_id": str(lobby.id),
+                        "closed_lobby_id": None,
+                        "reason": reason,
+                    },
+                )
         for participant in self._session.scalars(
             select(MatchParticipant).where(MatchParticipant.match_id == match.id)
         ):

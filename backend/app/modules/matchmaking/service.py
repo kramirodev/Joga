@@ -15,6 +15,17 @@ from sqlalchemy import and_, or_, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 
+from app.modules.analytics.events import (
+    LOBBY_CREATED,
+    MATCH_CREATED,
+    QUEUE_CANCELLED,
+    QUEUE_EXPIRED,
+    QUEUE_JOINED,
+    QUEUE_MATCHED,
+    QUEUE_UPDATED,
+    AnalyticsRecorder,
+    waited_seconds,
+)
 from app.modules.closed_lobbies.models import ClosedLobby, ClosedLobbyParticipant
 from app.modules.closed_lobbies.service import ClosedLobbyError, ClosedLobbyService
 from app.modules.identity.clock import ensure_utc, utcnow
@@ -141,6 +152,8 @@ class MatchmakingService:
         # outro ``random.Random`` sem alterar o comportamento de produção.
         self._random = randomizer or secrets.SystemRandom()
         self._busy: dict[uuid.UUID, list[tuple[datetime, datetime]]] = {}
+        # Outbox de analytics: escreve na transação corrente, sem commit próprio.
+        self._analytics = AnalyticsRecorder(session)
 
     # Fila ---------------------------------------------------------------
 
@@ -362,7 +375,7 @@ class MatchmakingService:
                 raise RankedRestricted("restrição temporária para partidas ranqueadas")
 
         if not target:
-            self._cancel_waiting(user_id, current)
+            self._cancel_waiting(user_id, current, reason="replaced")
             return []
 
         if region is None:
@@ -406,29 +419,38 @@ class MatchmakingService:
             else:
                 # Fora da nova seleção (ou duplicata histórica): cancelar.
                 removed.append(entry)
-        self._cancel_entries(removed, current)
+        self._cancel_entries(removed, current, reason="replaced")
+
+        # Ordem canônica dos eventos do PUT: canceladas → preservadas
+        # (``queue_updated``) → novas (``queue_joined``). Por isso preservar
+        # todos os pares antes de criar qualquer linha nova.
+        by_key: dict[tuple[uuid.UUID, str], QueueEntry] = {}
+        for format_id, mode in target:
+            preserved = kept.get((format_id, mode))
+            if preserved is None:
+                continue
+            self._refresh_entry(
+                preserved,
+                court_preference=effective_preferences[(format_id, mode)],
+                profile=profiles[format_id],
+                now=current,
+            )
+            by_key[(format_id, mode)] = preserved
 
         entries: list[QueueEntry] = []
         for format_id, mode in target:
-            profile = profiles[format_id]
-            pair_preference = effective_preferences[(format_id, mode)]
-            preserved = kept.get((format_id, mode))
-            if preserved is not None:
-                self._refresh_entry(
-                    preserved,
-                    court_preference=pair_preference,
-                    profile=profile,
-                )
-                entries.append(preserved)
+            existing_entry = by_key.get((format_id, mode))
+            if existing_entry is not None:
+                entries.append(existing_entry)
                 continue
             entries.append(
                 self._build_entry(
                     user_id,
                     format_id,
                     mode,
-                    profile,
+                    profiles[format_id],
                     region,
-                    court_preference=pair_preference,
+                    court_preference=effective_preferences[(format_id, mode)],
                     now=current,
                 )
             )
@@ -473,6 +495,7 @@ class MatchmakingService:
         *,
         court_preference: str | None,
         profile: UserSportProfile,
+        now: datetime,
     ) -> None:
         """Atualiza no lugar os campos derivados da requisição e do perfil.
 
@@ -481,10 +504,30 @@ class MatchmakingService:
         servidor, nunca do corpo. ``level`` vem sempre do perfil; a quadra do
         par, quando informada, vence o perfil e é gravada. A linha preservada
         mantém ``created_at``, ``matched_at`` e ``expires_at`` originais.
+
+        Só emite ``queue_updated`` quando algum valor realmente muda: repetir a
+        mesma seleção não é novidade e não reinicia nada.
         """
+        changed: dict[str, object] = {}
+        if court_preference is not None and entry.court_preference != court_preference:
+            changed["court_preference"] = court_preference
+        if entry.level != profile.level:
+            changed["level"] = profile.level
         if court_preference is not None:
             entry.court_preference = court_preference
         entry.level = profile.level
+        if not changed:
+            return
+        self._analytics.record(
+            event_name=QUEUE_UPDATED,
+            event_id=self._analytics.updated_event_id(entry.id, changed),
+            user_id=entry.user_id,
+            occurred_at=now,
+            properties={
+                "entry_id": str(entry.id),
+                "changed": sorted(changed),
+            },
+        )
 
     def _build_entry(
         self,
@@ -507,21 +550,49 @@ class MatchmakingService:
             center_lat=region.center_lat,
             center_lng=region.center_lng,
             radius_km=region.radius_km,
+            created_at=now,
+            updated_at=now,
             expires_at=now + self._ttl,
         )
         self._session.add(entry)
+        # O id só existe depois do flush; o evento de domínio precisa dele.
+        self._session.flush()
+        self._analytics.record(
+            event_name=QUEUE_JOINED,
+            event_id=f"{entry.id}:joined",
+            user_id=entry.user_id,
+            occurred_at=now,
+            properties={
+                "entry_id": str(entry.id),
+                "format_id": str(entry.format_id),
+                "mode": entry.mode,
+                "level": entry.level,
+                "court_preference": entry.court_preference,
+                "radius_km": entry.radius_km,
+                # Bucket grosseiro (UF): coordenada precisa nunca sai daqui.
+                "region_bucket": region.state or "unknown",
+            },
+        )
         return entry
 
     def leave(self, user_id: uuid.UUID) -> bool:
         """Cancela todas as entradas aguardando do usuário."""
-        return self._cancel_waiting(user_id, ensure_utc(utcnow())) > 0
+        return self._cancel_waiting(user_id, ensure_utc(utcnow()), reason="user_leave") > 0
 
-    def _cancel_entries(self, entries: Sequence[QueueEntry], now: datetime) -> int:
+    def _cancel_entries(
+        self,
+        entries: Sequence[QueueEntry],
+        now: datetime,
+        *,
+        reason: str,
+    ) -> int:
         """Cancela apenas linhas ainda ``waiting`` no momento da escrita.
 
         O ``WHERE status = 'waiting'`` evita sobrescrever uma entrada que o
         worker pareou concorrentemente: entrada ``matched`` nunca é cancelada
-        pela troca de seleção.
+        pela troca de seleção. ``close_reason``/``closed_at`` registram o
+        motivo e o instante da transição; ``queue_cancelled`` sai uma vez por
+        linha efetivamente fechada.
         """
         if not entries:
             return 0
@@ -533,15 +604,31 @@ class MatchmakingService:
                     QueueEntry.id.in_([entry.id for entry in entries]),
                     QueueEntry.status == "waiting",
                 )
-                .values(status="cancelled", updated_at=now)
+                .values(
+                    status="cancelled",
+                    close_reason=reason,
+                    closed_at=now,
+                    updated_at=now,
+                )
                 .execution_options(synchronize_session="fetch")
             ),
         )
         # Cancela antes de inserir para não colidir com o índice único parcial.
         self._session.flush()
+        for entry in entries:
+            # ``fetch`` reflete no objeto só as linhas que o UPDATE alcançou.
+            if entry.status != "cancelled":
+                continue
+            self._analytics.record(
+                event_name=QUEUE_CANCELLED,
+                event_id=f"{entry.id}:cancelled",
+                user_id=entry.user_id,
+                occurred_at=ensure_utc(entry.closed_at or now),
+                properties={"entry_id": str(entry.id), "reason": reason},
+            )
         return int(result.rowcount or 0)
 
-    def _cancel_waiting(self, user_id: uuid.UUID, now: datetime) -> int:
+    def _cancel_waiting(self, user_id: uuid.UUID, now: datetime, *, reason: str) -> int:
         entries = list(
             self._session.scalars(
                 select(QueueEntry).where(
@@ -550,7 +637,7 @@ class MatchmakingService:
                 )
             )
         )
-        return self._cancel_entries(entries, now)
+        return self._cancel_entries(entries, now, reason=reason)
 
     # Worker -------------------------------------------------------------
 
@@ -581,15 +668,50 @@ class MatchmakingService:
             raise
 
     def _expire(self, now: datetime) -> int:
+        """Fecha entradas vencidas antes de qualquer formação de lobby.
+
+        Expiração vem primeiro no ciclo: uma entrada vencida não pode virar
+        ``matched`` no mesmo ``run_once``.
+        """
+        statement = (
+            select(QueueEntry)
+            .where(QueueEntry.status == "waiting", QueueEntry.expires_at <= now)
+            .order_by(QueueEntry.created_at, QueueEntry.id)
+        )
+        if self._session.get_bind().dialect.name == "postgresql":
+            statement = statement.with_for_update(skip_locked=True)
+        expired_entries = list(self._session.scalars(statement))
+        if not expired_entries:
+            return 0
         result = cast(
             "CursorResult[Any]",
             self._session.execute(
                 update(QueueEntry)
-                .where(QueueEntry.status == "waiting", QueueEntry.expires_at <= now)
-                .values(status="expired", updated_at=now)
-                .execution_options(synchronize_session=False)
+                .where(
+                    QueueEntry.id.in_([entry.id for entry in expired_entries]),
+                    QueueEntry.status == "waiting",
+                )
+                .values(
+                    status="expired",
+                    close_reason="expired",
+                    closed_at=now,
+                    updated_at=now,
+                )
+                .execution_options(synchronize_session="fetch")
             ),
         )
+        self._session.flush()
+        for entry in expired_entries:
+            self._analytics.record(
+                event_name=QUEUE_EXPIRED,
+                event_id=f"{entry.id}:expired",
+                user_id=entry.user_id,
+                occurred_at=now,
+                properties={
+                    "entry_id": str(entry.id),
+                    "waited_seconds": waited_seconds(entry.created_at, now),
+                },
+            )
         return int(result.rowcount or 0)
 
     def _form_all(self, now: datetime) -> int:
@@ -684,6 +806,20 @@ class MatchmakingService:
                 entry.closed_lobby_id = lobby.id
                 entry.matched_at = now
                 entry.updated_at = now
+                self._analytics.record(
+                    event_name=QUEUE_MATCHED,
+                    event_id=f"{entry.id}:matched",
+                    user_id=entry.user_id,
+                    occurred_at=now,
+                    properties={
+                        "entry_id": str(entry.id),
+                        "lobby_id": None,
+                        "closed_lobby_id": str(lobby.id),
+                        "match_id": None,
+                        "via": "closed_lobby",
+                        "waited_seconds": waited_seconds(entry.created_at, now),
+                    },
+                )
                 matched_users.add(entry.user_id)
                 self._busy.setdefault(entry.user_id, []).append(
                     (
@@ -1082,5 +1218,46 @@ class MatchmakingService:
         for entry in entries:
             self._busy.setdefault(entry.user_id, []).append((formation.start, lobby_end))
         self._session.flush()
-        create_match_for_lobby(self._session, lobby, participants, now=now)
+        match = create_match_for_lobby(self._session, lobby, participants, now=now)
+        # Ordem canônica do ciclo: entrada pareada → lobby → partida. Os ids
+        # sequenciais da Outbox preservam essa ordem dentro de ``occurred_at``.
+        for entry in entries:
+            self._analytics.record(
+                event_name=QUEUE_MATCHED,
+                event_id=f"{entry.id}:matched",
+                user_id=entry.user_id,
+                occurred_at=now,
+                properties={
+                    "entry_id": str(entry.id),
+                    "lobby_id": str(lobby.id),
+                    "closed_lobby_id": None,
+                    "match_id": str(match.id),
+                    "via": "new_lobby",
+                    "waited_seconds": waited_seconds(entry.created_at, now),
+                },
+            )
+        self._analytics.record(
+            event_name=LOBBY_CREATED,
+            event_id=f"{lobby.id}:created",
+            occurred_at=now,
+            properties={
+                "lobby_id": str(lobby.id),
+                "format_id": str(lobby.format_id),
+                "mode": lobby.mode,
+                "size": len(entries),
+                "origin": "matchmaking",
+            },
+        )
+        self._analytics.record(
+            event_name=MATCH_CREATED,
+            event_id=f"{match.id}:created",
+            occurred_at=now,
+            properties={
+                "match_id": str(match.id),
+                "lobby_id": str(lobby.id),
+                "format_id": str(lobby.format_id),
+                "mode": lobby.mode,
+                "participants": len(entries),
+            },
+        )
         return lobby

@@ -20,6 +20,32 @@ from app.modules.identity.clock import utcnow
 
 PRIVATE_LOBBY_ENTITLEMENT = "private_lobby"
 
+# Lista de apresentação do Passe de Elite. As chaves de entitlement continuam
+# sendo a autoridade de enforcement no catálogo; ``profile_card`` e ``network``
+# são rótulos de produto que hoje também dependem de passe ativo.
+SEASON_PASS_BENEFITS: tuple[str, ...] = (
+    "tickets",
+    "season_track",
+    "profile_card",
+    "cosmetics",
+    "advanced_stats",
+    "private_lobby",
+    "cep_search",
+    "network",
+)
+
+
+def benefits_for_product(session: Session, product_id: uuid.UUID) -> list[str]:
+    """Chaves de entitlement do produto, na ordem estável do catálogo."""
+
+    return list(
+        session.scalars(
+            select(CatalogV2ProductEntitlement.entitlement_key)
+            .where(CatalogV2ProductEntitlement.product_id == product_id)
+            .order_by(CatalogV2ProductEntitlement.entitlement_key.asc())
+        ).all()
+    )
+
 
 def has_entitlement(
     session: Session,
@@ -53,4 +79,9 @@ def has_entitlement(
     return found is not None
 
 
-__all__ = ["PRIVATE_LOBBY_ENTITLEMENT", "has_entitlement"]
+__all__ = [
+    "PRIVATE_LOBBY_ENTITLEMENT",
+    "SEASON_PASS_BENEFITS",
+    "benefits_for_product",
+    "has_entitlement",
+]

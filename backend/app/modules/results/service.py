@@ -18,6 +18,7 @@ from app.modules.matches.service import MatchNotFound, MatchService, transition
 from app.modules.matchmaking.models import Lobby
 from app.modules.profile.models import Sport, SportFormat, UserProfile
 from app.modules.ratings.service import RatingService
+from app.modules.referrals.service import qualify_for_finalized_match
 from app.modules.results.models import (
     DECISIONS,
     MAX_EVIDENCE_CHARS,
@@ -328,6 +329,7 @@ class ResultsService:
         # finalização inteira em vez de deixar MMR/XP pendentes.
         self._apply_rating(match, now)
         self._award_season_result(match, now)
+        qualify_for_finalized_match(self._session, match, now=now)
 
     def _apply_rating(self, match: Match, moment: datetime) -> None:
         """Aplica o MMR do modo do lobby na mesma transação da finalização."""
@@ -846,6 +848,7 @@ class ResultsService:
             transition(self._session, match, "FINALIZED", reason="human_finalize")
             self._apply_rating(match, current)
             self._award_season_result(match, current)
+            qualify_for_finalized_match(self._session, match, now=current)
         elif decision == "VOID":
             review.status = "RESOLVED"
             review.resolved_at = current
