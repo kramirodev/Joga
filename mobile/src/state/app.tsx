@@ -23,6 +23,8 @@ import {
 } from '../api/client';
 import { startRealtime, stopRealtime, subscribeRealtime } from '../api/realtime';
 import { classifyRefreshFailure } from '../api/refreshPolicy';
+import { cache, CACHE_TTL, userCacheKey } from '../cache';
+import type { CacheLoadResult } from '../cache/swr';
 import {
   defaultAccessibility,
   loadAccessibility,
@@ -54,6 +56,7 @@ import type {
   QueueEntry,
   QueueCourtPreference,
   QueueSelectionPayload,
+  QueueStateResponse,
   SeasonPassState,
   Sport,
   Stats,
@@ -126,6 +129,9 @@ export type AuthState = {
   challengeId: string | null;
   verifiedChallengeId: string | null;
 };
+
+/** `force` ignora o TTL: a tela pede atualização mesmo com snapshot fresco. */
+export type RefreshOptions = { force?: boolean };
 
 type AppValue = {
   ready: boolean;
@@ -201,39 +207,43 @@ type AppValue = {
   setClan: (clan: Clan | null) => void;
   setMatches: (matches: MatchSummary[]) => void;
   setQueue: (entries: QueueEntry[], matched?: QueueEntry | null) => void;
-  loadCatalog: () => Promise<Sport[]>;
-  loadProfile: () => Promise<Profile | null>;
-  loadWallet: () => Promise<Wallet | null>;
-  loadSeason: () => Promise<void>;
-  loadMatches: () => Promise<MatchSummary[]>;
-  loadQueue: () => Promise<QueueSnapshot | null>;
+  loadCatalog: (options?: RefreshOptions) => Promise<Sport[]>;
+  loadProfile: (options?: RefreshOptions) => Promise<Profile | null>;
+  loadWallet: (options?: RefreshOptions) => Promise<Wallet | null>;
+  loadSeason: (options?: RefreshOptions) => Promise<void>;
+  loadMatches: (options?: RefreshOptions) => Promise<MatchSummary[]>;
+  loadQueue: (options?: RefreshOptions) => Promise<QueueSnapshot | null>;
   /** Um único `PUT` com `selections` explícitas (pares, sem produto cartesiano). */
   replaceQueue: (payload: QueueSelectionPayload) => Promise<QueueReplaceOutcome>;
   cancelQueue: () => Promise<QueueCancelOutcome>;
   clearQueueNotice: () => void;
-  loadPass: () => Promise<void>;
-  loadBillingCatalog: () => Promise<BillingCatalog | null>;
-  loadSeasonPass: () => Promise<SeasonPassState | null>;
-  loadSocial: () => Promise<void>;
-  loadClan: () => Promise<void>;
+  loadPass: (options?: RefreshOptions) => Promise<void>;
+  loadBillingCatalog: (options?: RefreshOptions) => Promise<BillingCatalog | null>;
+  loadSeasonPass: (options?: RefreshOptions) => Promise<SeasonPassState | null>;
+  loadSocial: (options?: RefreshOptions) => Promise<void>;
+  loadClan: (options?: RefreshOptions) => Promise<void>;
   loadClanMessages: (clanId: string) => Promise<ClanMessage[]>;
-  loadStats: () => Promise<void>;
-  loadVenues: () => Promise<Venue[]>;
-  loadBookings: () => Promise<Booking[]>;
-  loadNotifications: () => Promise<void>;
+  loadStats: (options?: RefreshOptions) => Promise<void>;
+  loadVenues: (options?: RefreshOptions) => Promise<Venue[]>;
+  loadBookings: (options?: RefreshOptions) => Promise<Booking[]>;
+  loadNotifications: (options?: RefreshOptions) => Promise<void>;
   markNotificationRead: (notificationId: string) => Promise<void>;
   markAllNotificationsRead: () => Promise<void>;
-  loadModerationActions: () => Promise<void>;
-  loadModerationAppeals: () => Promise<void>;
+  loadModerationActions: (options?: RefreshOptions) => Promise<void>;
+  loadModerationAppeals: (options?: RefreshOptions) => Promise<void>;
   recheckSuspension: () => Promise<void>;
-  loadEmail: () => Promise<void>;
+  loadEmail: (options?: RefreshOptions) => Promise<void>;
   saveEmail: (email: string | null) => Promise<void>;
-  loadVisual: () => Promise<void>;
+  loadVisual: (options?: RefreshOptions) => Promise<void>;
   saveVisual: (
     patch: Partial<VisualIdentity>,
   ) => Promise<{ identity: VisualIdentity; synced: boolean; error?: string }>;
   loadRating: (formatId: string) => Promise<MyRating | null>;
-  refreshCore: () => Promise<void>;
+  refreshCore: (options?: RefreshOptions) => Promise<void>;
+  /** Recursos cuja revalidação falhou; a tela mostra o snapshot com aviso. */
+  cacheFailed: Record<string, boolean>;
+  /** Quando o snapshot exibido foi recebido do servidor (ms epoch). */
+  cacheUpdatedAt: Record<string, number>;
   formatForName: (name: string) => string | null;
   primaryFormatId: string | null;
 };
@@ -344,11 +354,58 @@ export function AppProvider({ children }: PropsWithChildren) {
   const [visualCatalog, setVisualCatalog] = useState<VisualCatalog>(LOCAL_VISUAL_CATALOG);
   /** Chaves confirmadas por `GET /me/visual`; autoridade para o próximo PUT. */
   const [confirmedVisual, setConfirmedVisual] = useState<VisualIdentityResponse | null>(null);
+  const [cacheFailed, setCacheFailed] = useState<Record<string, boolean>>({});
+  const [cacheUpdatedAt, setCacheUpdatedAt] = useState<Record<string, number>>({});
   const queueSnapshotRef = useRef<QueueSnapshot>(emptySnapshot());
   const queueRevisionRef = useRef(0);
   const socialRevisionRef = useRef(0);
+  const socialFailureRef = useRef<Set<string>>(new Set());
 
   const token = session?.accessToken ?? null;
+  const userId = session?.userId ?? null;
+
+  const clearCacheFailure = useCallback((resource: string) => {
+    setCacheFailed((current) => {
+      if (!current[resource]) {
+        return current;
+      }
+      const next = { ...current };
+      delete next[resource];
+      return next;
+    });
+  }, []);
+
+  const markCacheFailure = useCallback((resource: string) => {
+    setCacheFailed((current) => (current[resource] ? current : { ...current, [resource]: true }));
+  }, []);
+
+  /** Aplica um dado revalidado e remove o aviso de "desatualizado". */
+  const cacheApply = useCallback(
+    <T,>(resource: string, apply: (data: T) => void) =>
+      (data: T) => {
+        apply(data);
+        clearCacheFailure(resource);
+      },
+    [clearCacheFailure],
+  );
+
+  /**
+   * Registra o snapshot exibido. `stale` mantém o aviso até uma revalidação
+   * bem-sucedida; cache fresco/network limpa o aviso anterior.
+   */
+  const noteCacheRead = useCallback(
+    (resource: string, result: Pick<CacheLoadResult<unknown>, 'storedAt' | 'stale'>) => {
+      setCacheUpdatedAt((current) =>
+        current[resource] === result.storedAt
+          ? current
+          : { ...current, [resource]: result.storedAt },
+      );
+      if (!result.stale) {
+        clearCacheFailure(resource);
+      }
+    },
+    [clearCacheFailure],
+  );
 
   /**
    * Ponto único de aplicação do estado da fila. A UI nunca deriva entradas da
@@ -392,22 +449,48 @@ export function AppProvider({ children }: PropsWithChildren) {
     [commitQueueSnapshot],
   );
 
-  const loadQueue = useCallback(async (): Promise<QueueSnapshot | null> => {
-    if (!token) {
-      commitQueueSnapshot(emptySnapshot());
-      return null;
-    }
-    const revision = queueRevisionRef.current;
-    const response = await api.queue.state(token);
-    // Uma resposta de poll iniciada antes de `PUT`/`DELETE` não pode repor
-    // entradas antigas nem reabrir a busca.
-    if (isStaleRevision(revision, queueRevisionRef.current)) {
+  const queueCacheKey = userCacheKey('queue.state', userId);
+
+  const loadQueue = useCallback(
+    async (options?: RefreshOptions): Promise<QueueSnapshot | null> => {
+      if (!token || !queueCacheKey) {
+        commitQueueSnapshot(emptySnapshot());
+        return null;
+      }
+      const revision = queueRevisionRef.current;
+      const apply = (response: QueueStateResponse) => {
+        // Uma resposta de poll iniciada antes de `PUT`/`DELETE` não pode repor
+        // entradas antigas nem reabrir a busca.
+        if (isStaleRevision(revision, queueRevisionRef.current)) {
+          return;
+        }
+        const snapshot = reconcileEntries(response, Date.now());
+        commitQueueSnapshot(snapshot, true);
+      };
+      const result = await cache.load(queueCacheKey, () => api.queue.state(token), {
+        ttlMs: CACHE_TTL.queue,
+        force: options?.force,
+        shouldApply: () => sessionRef.current?.userId === userId,
+        onUpdate: cacheApply('queue', apply),
+        onRevalidateError: () => markCacheFailure('queue'),
+      });
+      if (sessionRef.current?.userId !== userId) {
+        return null;
+      }
+      apply(result.data);
+      noteCacheRead('queue', result);
       return queueSnapshotRef.current;
-    }
-    const snapshot = reconcileEntries(response, Date.now());
-    commitQueueSnapshot(snapshot, true);
-    return snapshot;
-  }, [token, commitQueueSnapshot]);
+    },
+    [
+      token,
+      userId,
+      queueCacheKey,
+      commitQueueSnapshot,
+      markCacheFailure,
+      cacheApply,
+      noteCacheRead,
+    ],
+  );
 
   const replaceQueue = useCallback(
     async (payload: QueueSelectionPayload): Promise<QueueReplaceOutcome> => {
@@ -473,6 +556,10 @@ export function AppProvider({ children }: PropsWithChildren) {
         // Invalida GETs que começaram durante o PUT: eles podem trazer o
         // estado antigo e não podem repor a fila depois da substituição.
         queueRevisionRef.current += 1;
+        if (queueCacheKey) {
+          // O próximo GET pinta o estado confirmado sem esperar a rede.
+          void cache.seed(queueCacheKey, response, CACHE_TTL.queue);
+        }
         return { ok: true, snapshot, reconciled: false };
       } catch (caught) {
         const apiError = caught instanceof ApiError ? caught : null;
@@ -522,7 +609,7 @@ export function AppProvider({ children }: PropsWithChildren) {
         };
       }
     },
-    [token, commitQueueSnapshot],
+    [token, commitQueueSnapshot, queueCacheKey],
   );
 
   const cancelQueue = useCallback(async (): Promise<QueueCancelOutcome> => {
@@ -541,6 +628,9 @@ export function AppProvider({ children }: PropsWithChildren) {
       const empty = emptySnapshot();
       if (revision === queueRevisionRef.current) {
         commitQueueSnapshot(empty);
+      }
+      if (queueCacheKey) {
+        void cache.invalidate(queueCacheKey);
       }
       // GETs iniciados durante o DELETE não podem repor entradas canceladas.
       queueRevisionRef.current += 1;
@@ -566,6 +656,9 @@ export function AppProvider({ children }: PropsWithChildren) {
           commitQueueSnapshot(empty);
         }
         queueRevisionRef.current += 1;
+        if (queueCacheKey) {
+          void cache.invalidate(queueCacheKey);
+        }
         setQueueNotice(null);
         return { ok: true, cleared: true, code: null, snapshot: empty };
       }
@@ -576,7 +669,7 @@ export function AppProvider({ children }: PropsWithChildren) {
         snapshot: queueSnapshotRef.current,
       };
     }
-  }, [token, commitQueueSnapshot]);
+  }, [token, commitQueueSnapshot, queueCacheKey]);
 
   const clearQueueNotice = useCallback(() => setQueueNotice(null), []);
 
@@ -608,6 +701,11 @@ export function AppProvider({ children }: PropsWithChildren) {
     setSeasonPassUnavailable(false);
     setVenues([]);
     setFriends([]);
+    setFriendRequestsIncoming([]);
+    setFriendRequestsOutgoing([]);
+    setBlocks([]);
+    setSocialFailures([]);
+    socialFailureRef.current.clear();
     setInvites([]);
     setClan(null);
     setClanMembers([]);
@@ -635,6 +733,10 @@ export function AppProvider({ children }: PropsWithChildren) {
     void saveCardThemeUploadPending(false);
     setAuthState(initialAuth);
     setOnboardingState(initialOnboarding);
+    setCacheFailed({});
+    setCacheUpdatedAt({});
+    // Snapshots são por conta; ao sair, nada fica legível para a próxima.
+    void cache.clearAll();
   }, [setQueue]);
 
   const signOut = useCallback(async () => {
@@ -680,11 +782,20 @@ export function AppProvider({ children }: PropsWithChildren) {
     setOnboardingState((current) => ({ ...current, ...patch }));
   }, []);
 
-  const loadCatalog = useCallback(async () => {
-    const result = await api.profile.catalog();
-    setCatalog(result.sports);
-    return result.sports;
-  }, []);
+  const loadCatalog = useCallback(
+    async (options?: RefreshOptions) => {
+      const result = await cache.load('catalog', () => api.profile.catalog(), {
+        ttlMs: CACHE_TTL.catalog,
+        force: options?.force,
+        onUpdate: cacheApply('catalog', (data) => setCatalog(data.sports)),
+        onRevalidateError: () => markCacheFailure('catalog'),
+      });
+      setCatalog(result.data.sports);
+      noteCacheRead('catalog', result);
+      return result.data.sports;
+    },
+    [markCacheFailure, cacheApply, noteCacheRead],
+  );
 
   /** Lê a preferência local uma única vez e memoriza também a pendência de PUT. */
   const ensureThemeLocal = useCallback(async () => {
@@ -795,221 +906,578 @@ export function AppProvider({ children }: PropsWithChildren) {
     [token, ensureThemeLocal],
   );
 
-  const loadProfile = useCallback(async () => {
-    if (!token) {
-      return null;
-    }
-    const editAtStart = cardUserEditRef.current;
-    const result = await api.profile.me(token);
-    setProfile(result);
-    await syncCardThemeFromServer(result.theme_id, editAtStart);
-    return result;
-  }, [token, syncCardThemeFromServer]);
-
-  const loadWallet = useCallback(async () => {
-    if (!token) {
-      return null;
-    }
-    const result = await api.tickets.wallet(token);
-    setWallet(result);
-    return result;
-  }, [token]);
-
-  const loadSeason = useCallback(async () => {
-    if (!token) {
-      return;
-    }
-    const [progressResult, trackResult, badgeResult, missionResult] = await Promise.all([
-      api.progress.get(token),
-      api.progress.track(token),
-      api.progress.badges(token),
-      api.progress.missions(token),
-    ]);
-    setProgress(progressResult);
-    setTrack(trackResult);
-    setBadges(badgeResult.badges);
-    setMissions(missionResult.missions);
-  }, [token]);
-
-  const loadMatches = useCallback(async () => {
-    if (!token) {
-      return [];
-    }
-    const result = await api.matches.list(token);
-    setMatches(result.matches);
-    return result.matches;
-  }, [token]);
-
-  const loadPass = useCallback(async () => {
-    if (!token) {
-      return;
-    }
-    const [plans, current] = await Promise.all([api.passes.plans(token), api.passes.get(token)]);
-    setPassPlans(plans.plans);
-    setPass(current.subscription);
-  }, [token]);
-
-  const loadBillingCatalog = useCallback(async () => {
-    if (!token) {
-      return null;
-    }
-    try {
-      const result = await api.billing.catalog(token);
-      setBillingCatalog(result);
-      setBillingLegacy(false);
-      return result;
-    } catch (error) {
-      // Só o 404 desliga o catálogo v2. Rede/5xx mantêm o erro visível para
-      // a tela oferecer nova tentativa em vez de trocar de contrato sozinha.
-      if (error instanceof ApiError && error.status === 404) {
-        setBillingCatalog(null);
-        setBillingLegacy(true);
+  const loadProfile = useCallback(
+    async (options?: RefreshOptions) => {
+      if (!token || !userId) {
         return null;
       }
-      throw error;
-    }
-  }, [token]);
-
-  const loadSeasonPass = useCallback(async () => {
-    if (!token) {
-      return null;
-    }
-    try {
-      const result = await api.seasonPass.state(token);
-      setSeasonPass(result);
-      setSeasonPassUnavailable(false);
-      return result;
-    } catch (error) {
-      // Demo atrás da main: sem a rota nova, a tela cai no estado legado sem
-      // mostrar erro técnico. Rede/5xx continuam visíveis para nova tentativa.
-      if (error instanceof ApiError && error.status === 404) {
-        setSeasonPass(null);
-        setSeasonPassUnavailable(true);
+      const key = userCacheKey('profile', userId);
+      if (!key) {
         return null;
       }
-      throw error;
-    }
-  }, [token]);
+      const editAtStart = cardUserEditRef.current;
+      const result = await cache.load(key, () => api.profile.me(token), {
+        ttlMs: CACHE_TTL.profile,
+        force: options?.force,
+        shouldApply: () => sessionRef.current?.userId === userId,
+        onUpdate: cacheApply('profile', (data: Profile) => {
+          setProfile(data);
+          void syncCardThemeFromServer(data.theme_id, editAtStart);
+        }),
+        onRevalidateError: () => markCacheFailure('profile'),
+      });
+      if (sessionRef.current?.userId !== userId) {
+        return null;
+      }
+      setProfile(result.data);
+      noteCacheRead('profile', result);
+      await syncCardThemeFromServer(result.data.theme_id, editAtStart);
+      return result.data;
+    },
+    [token, userId, syncCardThemeFromServer, markCacheFailure, cacheApply, noteCacheRead],
+  );
 
-  const loadSocial = useCallback(async () => {
-    if (!token) {
-      return;
-    }
-    // Uma resposta antiga (boot, foreground, foco de tela) não pode sobrescrever
-    // o resultado de uma recarga disparada depois de uma mutação.
-    const revision = ++socialRevisionRef.current;
-    // Paralelo tolerante: uma rota que falha não impede as outras de atualizar
-    // a tela e não derruba as listas já carregadas. A seção afetada fica em
-    // `socialFailures` para a tela avisar sem esconder o que está bom.
-    const [friendResult, incomingResult, outgoingResult, blockResult, inviteResult] =
-      await Promise.allSettled([
-        api.social.friends(token),
-        api.social.friendRequests(token, 'incoming'),
-        api.social.friendRequests(token, 'outgoing'),
-        api.social.blocks(token),
-        api.social.invites(token),
-      ]);
-    if (revision !== socialRevisionRef.current) {
-      return;
-    }
-    const failures: string[] = [];
-    if (friendResult.status === 'fulfilled') {
-      setFriends(friendResult.value.friends);
-    } else {
-      failures.push('friends');
-    }
-    if (incomingResult.status === 'fulfilled') {
-      setFriendRequestsIncoming(incomingResult.value.requests);
-    } else {
-      failures.push('incoming');
-    }
-    if (outgoingResult.status === 'fulfilled') {
-      setFriendRequestsOutgoing(outgoingResult.value.requests);
-    } else {
-      failures.push('outgoing');
-    }
-    if (blockResult.status === 'fulfilled') {
-      setBlocks(blockResult.value.blocks);
-    } else {
-      failures.push('blocks');
-    }
-    if (inviteResult.status === 'fulfilled') {
-      setInvites(inviteResult.value.invites);
-    } else {
-      failures.push('invites');
-    }
-    setSocialFailures(failures);
-  }, [token]);
+  const loadWallet = useCallback(
+    async (options?: RefreshOptions) => {
+      if (!token || !userId) {
+        return null;
+      }
+      const key = userCacheKey('wallet', userId);
+      if (!key) {
+        return null;
+      }
+      const result = await cache.load(key, () => api.tickets.wallet(token), {
+        ttlMs: CACHE_TTL.wallet,
+        force: options?.force,
+        shouldApply: () => sessionRef.current?.userId === userId,
+        onUpdate: cacheApply('wallet', setWallet),
+        onRevalidateError: () => markCacheFailure('wallet'),
+      });
+      if (sessionRef.current?.userId !== userId) {
+        return null;
+      }
+      setWallet(result.data);
+      noteCacheRead('wallet', result);
+      return result.data;
+    },
+    [token, userId, markCacheFailure, cacheApply, noteCacheRead],
+  );
 
-  const loadClan = useCallback(async () => {
-    if (!token) {
-      return;
-    }
-    const current = await api.clans.mine(token);
-    setClan(current);
-    if (current) {
-      const [memberResult, messageResult] = await Promise.all([
-        api.clans.members(token, current.id),
-        api.clans.messages(token, current.id),
+  const loadSeason = useCallback(
+    async (options?: RefreshOptions) => {
+      if (!token || !userId) {
+        return;
+      }
+      const seasonKey = (name: string) => userCacheKey(`season.${name}`, userId) as string;
+      const [progressResult, trackResult, badgeResult, missionResult] = await Promise.all([
+        cache.load<Progress>(seasonKey('progress'), () => api.progress.get(token), {
+          ttlMs: CACHE_TTL.season,
+          force: options?.force,
+          shouldApply: () => sessionRef.current?.userId === userId,
+          onUpdate: cacheApply('season', setProgress),
+          onRevalidateError: () => markCacheFailure('season'),
+        }),
+        cache.load<Track>(seasonKey('track'), () => api.progress.track(token), {
+          ttlMs: CACHE_TTL.season,
+          force: options?.force,
+          shouldApply: () => sessionRef.current?.userId === userId,
+          onUpdate: cacheApply('season', setTrack),
+          onRevalidateError: () => markCacheFailure('season'),
+        }),
+        cache.load<{ badges: Badge[] }>(seasonKey('badges'), () => api.progress.badges(token), {
+          ttlMs: CACHE_TTL.season,
+          force: options?.force,
+          shouldApply: () => sessionRef.current?.userId === userId,
+          onUpdate: cacheApply('season', (data: { badges: Badge[] }) => setBadges(data.badges)),
+          onRevalidateError: () => markCacheFailure('season'),
+        }),
+        cache.load<{ missions: Mission[] }>(
+          seasonKey('missions'),
+          () => api.progress.missions(token),
+          {
+            ttlMs: CACHE_TTL.season,
+            force: options?.force,
+            shouldApply: () => sessionRef.current?.userId === userId,
+            onUpdate: cacheApply('season', (data: { missions: Mission[] }) =>
+              setMissions(data.missions),
+            ),
+            onRevalidateError: () => markCacheFailure('season'),
+          },
+        ),
       ]);
-      setClanMembers(memberResult.members);
-      setClanMessages(messageResult.messages);
-    } else {
-      setClanMembers([]);
-      setClanMessages([]);
-    }
-  }, [token]);
+      if (sessionRef.current?.userId !== userId) {
+        return;
+      }
+      setProgress(progressResult.data);
+      setTrack(trackResult.data);
+      setBadges(badgeResult.data.badges);
+      setMissions(missionResult.data.missions);
+      setCacheUpdatedAt((current) =>
+        current.season === progressResult.storedAt
+          ? current
+          : { ...current, season: progressResult.storedAt },
+      );
+      // "Desatualizado" só aparece quando a revalidação falha; TTL vencido com
+      // rede boa é apenas revalidação em segundo plano.
+      if (
+        !progressResult.stale &&
+        !trackResult.stale &&
+        !badgeResult.stale &&
+        !missionResult.stale
+      ) {
+        clearCacheFailure('season');
+      }
+    },
+    [token, userId, markCacheFailure, cacheApply, clearCacheFailure],
+  );
+
+  const loadMatches = useCallback(
+    async (options?: RefreshOptions) => {
+      if (!token || !userId) {
+        return [];
+      }
+      const key = userCacheKey('matches', userId);
+      if (!key) {
+        return [];
+      }
+      const result = await cache.load(key, () => api.matches.list(token), {
+        ttlMs: CACHE_TTL.matches,
+        force: options?.force,
+        shouldApply: () => sessionRef.current?.userId === userId,
+        onUpdate: cacheApply('matches', (data) => setMatches(data.matches)),
+        onRevalidateError: () => markCacheFailure('matches'),
+      });
+      if (sessionRef.current?.userId !== userId) {
+        return [];
+      }
+      setMatches(result.data.matches);
+      noteCacheRead('matches', result);
+      return result.data.matches;
+    },
+    [token, userId, markCacheFailure, cacheApply, noteCacheRead],
+  );
+
+  const loadPass = useCallback(
+    async (options?: RefreshOptions) => {
+      if (!token || !userId) {
+        return;
+      }
+      const plansKey = userCacheKey('pass.plans', userId) as string;
+      const currentKey = userCacheKey('pass.current', userId) as string;
+      const [plans, current] = await Promise.all([
+        cache.load(plansKey, () => api.passes.plans(token), {
+          ttlMs: CACHE_TTL.passPlans,
+          force: options?.force,
+          shouldApply: () => sessionRef.current?.userId === userId,
+          onUpdate: cacheApply('pass', (data) => setPassPlans(data.plans)),
+          onRevalidateError: () => markCacheFailure('pass'),
+        }),
+        cache.load(currentKey, () => api.passes.get(token), {
+          ttlMs: CACHE_TTL.pass,
+          force: options?.force,
+          shouldApply: () => sessionRef.current?.userId === userId,
+          onUpdate: cacheApply('pass', (data) => setPass(data.subscription)),
+          onRevalidateError: () => markCacheFailure('pass'),
+        }),
+      ]);
+      if (sessionRef.current?.userId !== userId) {
+        return;
+      }
+      setPassPlans(plans.data.plans);
+      setPass(current.data.subscription);
+      const passStoredAt = current.storedAt;
+      setCacheUpdatedAt((state) =>
+        state.pass === passStoredAt ? state : { ...state, pass: passStoredAt },
+      );
+      if (!plans.stale && !current.stale) {
+        clearCacheFailure('pass');
+      }
+    },
+    [token, userId, markCacheFailure, cacheApply, clearCacheFailure],
+  );
+
+  const loadBillingCatalog = useCallback(
+    async (options?: RefreshOptions) => {
+      if (!token || !userId) {
+        return null;
+      }
+      const key = userCacheKey('billing.catalog', userId) as string;
+      try {
+        const result = await cache.load(key, () => api.billing.catalog(token), {
+          ttlMs: CACHE_TTL.billingCatalog,
+          force: options?.force,
+          shouldApply: () => sessionRef.current?.userId === userId,
+          onUpdate: cacheApply('billing', (data) => {
+            setBillingCatalog(data);
+            setBillingLegacy(false);
+          }),
+          onRevalidateError: (error) => {
+            markCacheFailure('billing');
+            if (error instanceof ApiError && error.status === 404) {
+              setBillingCatalog(null);
+              setBillingLegacy(true);
+              void cache.invalidate(key);
+            }
+          },
+        });
+        if (sessionRef.current?.userId !== userId) {
+          return null;
+        }
+        setBillingCatalog(result.data);
+        setBillingLegacy(false);
+        noteCacheRead('billing', result);
+        return result.data;
+      } catch (error) {
+        // Só o 404 desliga o catálogo v2. Rede/5xx mantêm o erro visível para
+        // a tela oferecer nova tentativa em vez de trocar de contrato sozinha.
+        if (error instanceof ApiError && error.status === 404) {
+          setBillingCatalog(null);
+          setBillingLegacy(true);
+          await cache.invalidate(key);
+          return null;
+        }
+        throw error;
+      }
+    },
+    [token, userId, markCacheFailure, cacheApply, noteCacheRead],
+  );
+
+  const loadSeasonPass = useCallback(
+    async (options?: RefreshOptions) => {
+      if (!token || !userId) {
+        return null;
+      }
+      const key = userCacheKey('seasonPass', userId) as string;
+      try {
+        const result = await cache.load(key, () => api.seasonPass.state(token), {
+          ttlMs: CACHE_TTL.seasonPass,
+          force: options?.force,
+          shouldApply: () => sessionRef.current?.userId === userId,
+          onUpdate: cacheApply('seasonPass', (data) => {
+            setSeasonPass(data);
+            setSeasonPassUnavailable(false);
+          }),
+          onRevalidateError: (error) => {
+            markCacheFailure('seasonPass');
+            if (error instanceof ApiError && error.status === 404) {
+              setSeasonPass(null);
+              setSeasonPassUnavailable(true);
+              void cache.invalidate(key);
+            }
+          },
+        });
+        if (sessionRef.current?.userId !== userId) {
+          return null;
+        }
+        setSeasonPass(result.data);
+        setSeasonPassUnavailable(false);
+        noteCacheRead('seasonPass', result);
+        return result.data;
+      } catch (error) {
+        // Demo atrás da main: sem a rota nova, a tela cai no estado legado sem
+        // mostrar erro técnico. Rede/5xx continuam visíveis para nova tentativa.
+        if (error instanceof ApiError && error.status === 404) {
+          setSeasonPass(null);
+          setSeasonPassUnavailable(true);
+          await cache.invalidate(key);
+          return null;
+        }
+        throw error;
+      }
+    },
+    [token, userId, markCacheFailure, cacheApply, noteCacheRead],
+  );
+
+  const loadSocial = useCallback(
+    async (options?: RefreshOptions) => {
+      if (!token || !userId) {
+        return;
+      }
+      // Uma resposta antiga (boot, foreground, foco de tela) não pode sobrescrever
+      // o resultado de uma recarga disparada depois de uma mutação.
+      const revision = ++socialRevisionRef.current;
+      const shouldApply = () =>
+        sessionRef.current?.userId === userId && revision === socialRevisionRef.current;
+      const noteFailure = (name: string, failed: boolean) => {
+        if (!shouldApply()) {
+          return;
+        }
+        if (failed) {
+          socialFailureRef.current.add(name);
+        } else {
+          socialFailureRef.current.delete(name);
+        }
+        setSocialFailures([...socialFailureRef.current]);
+      };
+
+      // Paralelo tolerante: uma rota que falha não impede as outras de atualizar
+      // a tela e não derruba as listas já carregadas. A seção afetada fica em
+      // `socialFailures` para a tela avisar sem esconder o que está bom.
+      async function section<T>(
+        name: string,
+        fetcher: () => Promise<T>,
+        apply: (data: T) => void,
+      ): Promise<void> {
+        const key = userCacheKey(`social.${name}`, userId) as string;
+        try {
+          const result = await cache.load(key, fetcher, {
+            ttlMs: CACHE_TTL.social,
+            force: options?.force,
+            shouldApply,
+            onUpdate: (data) => {
+              if (!shouldApply()) {
+                return;
+              }
+              apply(data);
+              noteFailure(name, false);
+            },
+            onRevalidateError: () => {
+              noteFailure(name, true);
+              markCacheFailure('social');
+            },
+          });
+          if (!shouldApply()) {
+            return;
+          }
+          apply(result.data);
+          noteFailure(name, false);
+        } catch {
+          noteFailure(name, true);
+          markCacheFailure('social');
+        }
+      }
+
+      await Promise.all([
+        section(
+          'friends',
+          () => api.social.friends(token),
+          (data) => setFriends(data.friends),
+        ),
+        section(
+          'incoming',
+          () => api.social.friendRequests(token, 'incoming'),
+          (data) => setFriendRequestsIncoming(data.requests),
+        ),
+        section(
+          'outgoing',
+          () => api.social.friendRequests(token, 'outgoing'),
+          (data) => setFriendRequestsOutgoing(data.requests),
+        ),
+        section(
+          'blocks',
+          () => api.social.blocks(token),
+          (data) => setBlocks(data.blocks),
+        ),
+        section(
+          'invites',
+          () => api.social.invites(token),
+          (data) => setInvites(data.invites),
+        ),
+      ]);
+    },
+    [token, userId, markCacheFailure],
+  );
+
+  const loadClanDetails = useCallback(
+    async (clanId: string, options?: RefreshOptions) => {
+      if (!token || !userId) {
+        return;
+      }
+      const membersKey = userCacheKey(`clan.members.${clanId}`, userId) as string;
+      const messagesKey = userCacheKey(`clan.messages.${clanId}`, userId) as string;
+      const [members, messages] = await Promise.all([
+        cache.load(membersKey, () => api.clans.members(token, clanId), {
+          ttlMs: CACHE_TTL.clanDetails,
+          force: options?.force,
+          shouldApply: () => sessionRef.current?.userId === userId,
+          onUpdate: cacheApply('clan', (data) => setClanMembers(data.members)),
+          onRevalidateError: () => markCacheFailure('clan'),
+        }),
+        cache.load(messagesKey, () => api.clans.messages(token, clanId), {
+          ttlMs: CACHE_TTL.clanDetails,
+          force: options?.force,
+          shouldApply: () => sessionRef.current?.userId === userId,
+          onUpdate: cacheApply('clan', (data) => setClanMessages(data.messages)),
+          onRevalidateError: () => markCacheFailure('clan'),
+        }),
+      ]);
+      if (sessionRef.current?.userId !== userId) {
+        return;
+      }
+      setClanMembers(members.data.members);
+      setClanMessages(messages.data.messages);
+      const storedAt = members.storedAt;
+      setCacheUpdatedAt((state) =>
+        state.clan === storedAt ? state : { ...state, clan: storedAt },
+      );
+      if (!members.stale && !messages.stale) {
+        clearCacheFailure('clan');
+      }
+    },
+    [token, userId, markCacheFailure, cacheApply, clearCacheFailure],
+  );
+
+  const loadClan = useCallback(
+    async (options?: RefreshOptions) => {
+      if (!token || !userId) {
+        return;
+      }
+      const key = userCacheKey('clan.mine', userId) as string;
+      const result = await cache.load(key, () => api.clans.mine(token), {
+        ttlMs: CACHE_TTL.clan,
+        force: options?.force,
+        shouldApply: () => sessionRef.current?.userId === userId,
+        onUpdate: cacheApply('clan', (current: Clan | null) => {
+          setClan(current);
+          if (current) {
+            void loadClanDetails(current.id).catch(() => undefined);
+          } else {
+            setClanMembers([]);
+            setClanMessages([]);
+          }
+        }),
+        onRevalidateError: () => markCacheFailure('clan'),
+      });
+      if (sessionRef.current?.userId !== userId) {
+        return;
+      }
+      setClan(result.data);
+      noteCacheRead('clan', result);
+      if (result.data) {
+        await loadClanDetails(result.data.id, options);
+      } else {
+        setClanMembers([]);
+        setClanMessages([]);
+      }
+    },
+    [token, userId, loadClanDetails, markCacheFailure, cacheApply, noteCacheRead],
+  );
 
   const loadClanMessages = useCallback(
     async (clanId: string) => {
-      if (!token) {
+      if (!token || !userId) {
         return [];
       }
-      const result = await api.clans.messages(token, clanId);
+      const key = userCacheKey(`clan.messages.${clanId}`, userId) as string;
+      const result = await cache.refresh(key, () => api.clans.messages(token, clanId), {
+        ttlMs: CACHE_TTL.clanDetails,
+        shouldApply: () => sessionRef.current?.userId === userId,
+        onUpdate: cacheApply('clan', (data) => setClanMessages(data.messages)),
+      });
+      if (sessionRef.current?.userId !== userId) {
+        return [];
+      }
       setClanMessages(result.messages);
       return result.messages;
     },
-    [token],
+    [token, userId, cacheApply],
   );
 
-  const loadStats = useCallback(async () => {
-    if (!token) {
-      return;
-    }
-    const [statsResult, networkResult] = await Promise.all([
-      api.stats.me(token),
-      api.stats.network(token),
-    ]);
-    setStats(statsResult);
-    setNetwork(networkResult);
-  }, [token]);
+  const loadStats = useCallback(
+    async (options?: RefreshOptions) => {
+      if (!token || !userId) {
+        return;
+      }
+      const statsKey = userCacheKey('stats.me', userId) as string;
+      const networkKey = userCacheKey('stats.network', userId) as string;
+      const [statsResult, networkResult] = await Promise.all([
+        cache.load(statsKey, () => api.stats.me(token), {
+          ttlMs: CACHE_TTL.stats,
+          force: options?.force,
+          shouldApply: () => sessionRef.current?.userId === userId,
+          onUpdate: cacheApply('stats', setStats),
+          onRevalidateError: () => markCacheFailure('stats'),
+        }),
+        cache.load(networkKey, () => api.stats.network(token), {
+          ttlMs: CACHE_TTL.network,
+          force: options?.force,
+          shouldApply: () => sessionRef.current?.userId === userId,
+          onUpdate: cacheApply('network', setNetwork),
+          onRevalidateError: () => markCacheFailure('network'),
+        }),
+      ]);
+      if (sessionRef.current?.userId !== userId) {
+        return;
+      }
+      setStats(statsResult.data);
+      setNetwork(networkResult.data);
+      noteCacheRead('stats', statsResult);
+      noteCacheRead('network', networkResult);
+    },
+    [token, userId, markCacheFailure, cacheApply, noteCacheRead],
+  );
 
-  const loadVenues = useCallback(async () => {
-    if (!token) {
-      return [];
-    }
-    const result = await api.profile.venues(token);
-    setVenues(result.items);
-    return result.items;
-  }, [token]);
+  const loadVenues = useCallback(
+    async (options?: RefreshOptions) => {
+      if (!token || !userId) {
+        return [];
+      }
+      const key = userCacheKey('venues', userId) as string;
+      const result = await cache.load(key, () => api.profile.venues(token), {
+        ttlMs: CACHE_TTL.venues,
+        force: options?.force,
+        shouldApply: () => sessionRef.current?.userId === userId,
+        onUpdate: cacheApply('venues', (data) => setVenues(data.items)),
+        onRevalidateError: () => markCacheFailure('venues'),
+      });
+      if (sessionRef.current?.userId !== userId) {
+        return [];
+      }
+      setVenues(result.data.items);
+      noteCacheRead('venues', result);
+      return result.data.items;
+    },
+    [token, userId, markCacheFailure, cacheApply, noteCacheRead],
+  );
 
-  const loadBookings = useCallback(async () => {
-    if (!token) {
-      return [];
-    }
-    const result = await api.bookings.list(token);
-    setBookings(result.bookings);
-    return result.bookings;
-  }, [token]);
+  const loadBookings = useCallback(
+    async (options?: RefreshOptions) => {
+      if (!token || !userId) {
+        return [];
+      }
+      const key = userCacheKey('bookings', userId) as string;
+      const result = await cache.load(key, () => api.bookings.list(token), {
+        ttlMs: CACHE_TTL.bookings,
+        force: options?.force,
+        shouldApply: () => sessionRef.current?.userId === userId,
+        onUpdate: cacheApply('bookings', (data) => setBookings(data.bookings)),
+        onRevalidateError: () => markCacheFailure('bookings'),
+      });
+      if (sessionRef.current?.userId !== userId) {
+        return [];
+      }
+      setBookings(result.data.bookings);
+      noteCacheRead('bookings', result);
+      return result.data.bookings;
+    },
+    [token, userId, markCacheFailure, cacheApply, noteCacheRead],
+  );
 
-  const loadNotifications = useCallback(async () => {
-    if (!token) {
-      return;
-    }
-    const result = await api.notifications.list(token);
-    setNotifications(result.notifications);
-    setUnreadNotifications(result.unread_count);
-  }, [token]);
+  const loadNotifications = useCallback(
+    async (options?: RefreshOptions) => {
+      if (!token || !userId) {
+        return;
+      }
+      const key = userCacheKey('notifications', userId) as string;
+      const result = await cache.load(key, () => api.notifications.list(token), {
+        ttlMs: CACHE_TTL.notifications,
+        force: options?.force,
+        shouldApply: () => sessionRef.current?.userId === userId,
+        onUpdate: cacheApply('notifications', (data) => {
+          setNotifications(data.notifications);
+          setUnreadNotifications(data.unread_count);
+        }),
+        onRevalidateError: () => markCacheFailure('notifications'),
+      });
+      if (sessionRef.current?.userId !== userId) {
+        return;
+      }
+      setNotifications(result.data.notifications);
+      setUnreadNotifications(result.data.unread_count);
+      noteCacheRead('notifications', result);
+    },
+    [token, userId, markCacheFailure, cacheApply, noteCacheRead],
+  );
 
   const markNotificationRead = useCallback(
     async (notificationId: string) => {
@@ -1042,83 +1510,157 @@ export function AppProvider({ children }: PropsWithChildren) {
     setUnreadNotifications(0);
   }, [token]);
 
-  const loadModerationActions = useCallback(async () => {
-    if (!token) {
-      return;
-    }
-    const result = await api.moderation.listMyActions(token);
-    setModerationActions(result.actions);
-  }, [token]);
+  const loadModerationActions = useCallback(
+    async (options?: RefreshOptions) => {
+      if (!token || !userId) {
+        return;
+      }
+      const key = userCacheKey('moderation.actions', userId) as string;
+      const result = await cache.load(key, () => api.moderation.listMyActions(token), {
+        ttlMs: CACHE_TTL.moderation,
+        force: options?.force,
+        shouldApply: () => sessionRef.current?.userId === userId,
+        onUpdate: cacheApply('moderation', (data) => setModerationActions(data.actions)),
+        onRevalidateError: () => markCacheFailure('moderation'),
+      });
+      if (sessionRef.current?.userId !== userId) {
+        return;
+      }
+      setModerationActions(result.data.actions);
+      noteCacheRead('moderation', result);
+    },
+    [token, userId, markCacheFailure, cacheApply, noteCacheRead],
+  );
 
-  const loadModerationAppeals = useCallback(async () => {
-    if (!token) {
-      return;
-    }
-    const result = await api.moderation.listMyAppeals(token);
-    setModerationAppeals(result.appeals);
-  }, [token]);
+  const loadModerationAppeals = useCallback(
+    async (options?: RefreshOptions) => {
+      if (!token || !userId) {
+        return;
+      }
+      const key = userCacheKey('moderation.appeals', userId) as string;
+      const result = await cache.load(key, () => api.moderation.listMyAppeals(token), {
+        ttlMs: CACHE_TTL.moderation,
+        force: options?.force,
+        shouldApply: () => sessionRef.current?.userId === userId,
+        onUpdate: cacheApply('moderation', (data) => setModerationAppeals(data.appeals)),
+        onRevalidateError: () => markCacheFailure('moderation'),
+      });
+      if (sessionRef.current?.userId !== userId) {
+        return;
+      }
+      setModerationAppeals(result.data.appeals);
+      noteCacheRead('moderation', result);
+    },
+    [token, userId, markCacheFailure, cacheApply, noteCacheRead],
+  );
 
-  const loadEmail = useCallback(async () => {
-    if (!token) {
-      setEmail(null);
-      setEmailReady(true);
-      return;
-    }
-    try {
-      const result = await api.profile.email(token);
-      setEmail(result.email);
-    } finally {
-      setEmailReady(true);
-    }
-  }, [token]);
+  const loadEmail = useCallback(
+    async (options?: RefreshOptions) => {
+      if (!token || !userId) {
+        setEmail(null);
+        setEmailReady(true);
+        return;
+      }
+      const key = userCacheKey('email', userId) as string;
+      try {
+        const result = await cache.load(key, () => api.profile.email(token), {
+          ttlMs: CACHE_TTL.email,
+          force: options?.force,
+          shouldApply: () => sessionRef.current?.userId === userId,
+          onUpdate: cacheApply('email', (data) => setEmail(data.email)),
+          onRevalidateError: () => markCacheFailure('email'),
+        });
+        if (sessionRef.current?.userId !== userId) {
+          return;
+        }
+        setEmail(result.data.email);
+        noteCacheRead('email', result);
+      } finally {
+        setEmailReady(true);
+      }
+    },
+    [token, userId, markCacheFailure, cacheApply, noteCacheRead],
+  );
 
   const saveEmail = useCallback(
     async (value: string | null) => {
-      if (!token) {
+      if (!token || !userId) {
         return;
       }
       const result = await api.profile.updateEmail(token, value?.trim() || null);
       setEmail(result.email);
       setEmailReady(true);
+      const key = userCacheKey('email', userId);
+      if (key) {
+        // A resposta do PATCH é a verdade nova; não deixe o próximo GET antigo.
+        void cache.seed(key, result, CACHE_TTL.email);
+      }
     },
-    [token],
+    [token, userId],
   );
 
-  const loadVisual = useCallback(async () => {
-    let catalog = LOCAL_VISUAL_CATALOG;
-    try {
-      const remote = await api.visual.catalog();
-      if (remote?.items?.length) {
-        catalog = remote;
+  const loadVisual = useCallback(
+    async (options?: RefreshOptions) => {
+      let catalog = LOCAL_VISUAL_CATALOG;
+      try {
+        const remote = await cache.load('visual.catalog', () => api.visual.catalog(), {
+          ttlMs: CACHE_TTL.visualCatalog,
+          force: options?.force,
+          onUpdate: cacheApply('visualCatalog', (data: VisualCatalog) => {
+            if (data?.items?.length) {
+              setVisualCatalog(data);
+            }
+          }),
+          onRevalidateError: () => markCacheFailure('visualCatalog'),
+        });
+        if (remote.data?.items?.length) {
+          catalog = remote.data;
+        }
+        noteCacheRead('visualCatalog', remote);
+      } catch (error) {
+        if (__DEV__) {
+          // O catálogo remoto ainda pode não existir; o fallback local mantém a UI.
+          console.warn('catalog/visual indisponível, usando catálogo local', error);
+        }
       }
-    } catch (error) {
-      if (__DEV__) {
-        // O catálogo remoto ainda pode não existir; o fallback local mantém a UI.
-        console.warn('catalog/visual indisponível, usando catálogo local', error);
-      }
-    }
-    setVisualCatalog(catalog);
-    if (!token) {
-      setVisual((current) => normalizeIdentity(current, catalog));
-      return;
-    }
-    try {
-      const remoteIdentity = await api.visual.me(token);
-      setConfirmedVisual(remoteIdentity);
-      setVisual(normalizeIdentity(remoteIdentity, catalog));
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 401) {
-        // O `call` já passou pelo refresh single-flight e, se ele falhou,
-        // acionou `sessionExpiredHandler`. Não trate 401 como “identidade
-        // indisponível”: isso mascarava o logout e repetia o aviso.
+      setVisualCatalog(catalog);
+      if (!token || !userId) {
+        setVisual((current) => normalizeIdentity(current, catalog));
         return;
       }
-      if (__DEV__) {
-        console.warn('me/visual indisponível, usando identidade padrão', error);
+      const key = userCacheKey('visual.me', userId) as string;
+      try {
+        const remoteIdentity = await cache.load(key, () => api.visual.me(token), {
+          ttlMs: CACHE_TTL.visual,
+          force: options?.force,
+          shouldApply: () => sessionRef.current?.userId === userId,
+          onUpdate: cacheApply('visual', (data) => {
+            setConfirmedVisual(data);
+            setVisual(normalizeIdentity(data, catalog));
+          }),
+          onRevalidateError: () => markCacheFailure('visual'),
+        });
+        if (sessionRef.current?.userId !== userId) {
+          return;
+        }
+        setConfirmedVisual(remoteIdentity.data);
+        setVisual(normalizeIdentity(remoteIdentity.data, catalog));
+        noteCacheRead('visual', remoteIdentity);
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 401) {
+          // O `call` já passou pelo refresh single-flight e, se ele falhou,
+          // acionou `sessionExpiredHandler`. Não trate 401 como “identidade
+          // indisponível”: isso mascarava o logout e repetia o aviso.
+          return;
+        }
+        if (__DEV__) {
+          console.warn('me/visual indisponível, usando identidade padrão', error);
+        }
+        setVisual((current) => normalizeIdentity(current, catalog));
       }
-      setVisual((current) => normalizeIdentity(current, catalog));
-    }
-  }, [token]);
+    },
+    [token, userId, markCacheFailure, cacheApply, noteCacheRead],
+  );
 
   const saveVisual = useCallback(
     async (patch: Partial<VisualIdentity>) => {
@@ -1174,58 +1716,73 @@ export function AppProvider({ children }: PropsWithChildren) {
 
   const loadRating = useCallback(
     async (formatId: string) => {
-      if (!token) {
+      if (!token || !userId) {
         return null;
       }
-      const result = await api.ratings.me(token, formatId);
-      setRatings((current) => ({ ...current, [formatId]: result }));
-      return result;
+      const key = userCacheKey(`rating.${formatId}`, userId) as string;
+      const result = await cache.load(key, () => api.ratings.me(token, formatId), {
+        ttlMs: CACHE_TTL.rating,
+        shouldApply: () => sessionRef.current?.userId === userId,
+        onUpdate: cacheApply('rating', (data) =>
+          setRatings((current) => ({ ...current, [formatId]: data })),
+        ),
+        onRevalidateError: () => markCacheFailure('rating'),
+      });
+      if (sessionRef.current?.userId !== userId) {
+        return null;
+      }
+      setRatings((current) => ({ ...current, [formatId]: result.data }));
+      noteCacheRead('rating', result);
+      return result.data;
     },
-    [token],
+    [token, userId, markCacheFailure, cacheApply, noteCacheRead],
   );
 
-  const refreshCore = useCallback(async () => {
-    if (!token) {
-      return;
-    }
-    await Promise.allSettled([
-      loadProfile(),
-      loadWallet(),
-      loadMatches(),
-      loadQueue(),
-      loadSeason(),
-      loadSeasonPass(),
-      loadNotifications(),
-      loadModerationActions(),
-      loadEmail(),
-      loadSocial(),
-      loadClan(),
-    ]);
-    if (catalog.length === 0) {
-      await loadCatalog().catch(() => []);
-    }
-  }, [
-    token,
-    loadProfile,
-    loadWallet,
-    loadMatches,
-    loadQueue,
-    loadSeason,
-    loadSeasonPass,
-    loadNotifications,
-    loadModerationActions,
-    loadEmail,
-    loadSocial,
-    loadClan,
-    catalog.length,
-    loadCatalog,
-  ]);
+  const refreshCore = useCallback(
+    async (options?: RefreshOptions) => {
+      if (!token) {
+        return;
+      }
+      await Promise.allSettled([
+        loadProfile(options),
+        loadWallet(options),
+        loadMatches(options),
+        loadQueue(options),
+        loadSeason(options),
+        loadSeasonPass(options),
+        loadNotifications(options),
+        loadModerationActions(options),
+        loadEmail(options),
+        loadSocial(options),
+        loadClan(options),
+        loadCatalog(options),
+      ]);
+    },
+    [
+      token,
+      loadProfile,
+      loadWallet,
+      loadMatches,
+      loadQueue,
+      loadSeason,
+      loadSeasonPass,
+      loadNotifications,
+      loadModerationActions,
+      loadEmail,
+      loadSocial,
+      loadClan,
+      loadCatalog,
+    ],
+  );
 
   const recheckSuspension = useCallback(async () => {
     if (!token) {
       return;
     }
-    await Promise.allSettled([loadModerationActions(), loadModerationAppeals()]);
+    await Promise.allSettled([
+      loadModerationActions({ force: true }),
+      loadModerationAppeals({ force: true }),
+    ]);
     try {
       const current = sessionRef.current;
       if (!current) {
@@ -1238,7 +1795,7 @@ export function AppProvider({ children }: PropsWithChildren) {
         // O refresh já trocou os tokens; o efeito de token recarrega os dados.
         return;
       }
-      await refreshCore();
+      await refreshCore({ force: true });
     } catch {
       // A conta continua suspensa ou a rede falhou; a tela permanece.
     }
@@ -1522,14 +2079,38 @@ export function AppProvider({ children }: PropsWithChildren) {
   }, [token]);
 
   const pollQueue = useCallback(async () => {
+    if (!token || !queueCacheKey) {
+      return;
+    }
+    const revision = queueRevisionRef.current;
     try {
-      await loadQueue();
+      // Poll não pode ser servido pelo TTL: a partida pode aparecer em 5 s.
+      await cache.refresh(queueCacheKey, () => api.queue.state(token), {
+        ttlMs: CACHE_TTL.queue,
+        shouldApply: () => sessionRef.current?.userId === userId,
+        onUpdate: cacheApply('queue', (response: QueueStateResponse) => {
+          if (isStaleRevision(revision, queueRevisionRef.current)) {
+            return;
+          }
+          commitQueueSnapshot(reconcileEntries(response, Date.now()), true);
+        }),
+      });
+      noteCacheRead('queue', { storedAt: Date.now(), stale: false });
       setQueueReconnecting(false);
     } catch (cause) {
+      markCacheFailure('queue');
       setQueueReconnecting(true);
       throw cause;
     }
-  }, [loadQueue]);
+  }, [
+    token,
+    userId,
+    queueCacheKey,
+    commitQueueSnapshot,
+    noteCacheRead,
+    markCacheFailure,
+    cacheApply,
+  ]);
 
   // Um único poller global: ativo enquanto houver entradas `waiting`; pausa em
   // segundo plano e faz poll imediato ao voltar. Para quando a fila zera ou
@@ -1727,6 +2308,8 @@ export function AppProvider({ children }: PropsWithChildren) {
       recheckSuspension,
       loadRating,
       refreshCore,
+      cacheFailed,
+      cacheUpdatedAt,
       formatForName,
       primaryFormatId,
     }),
@@ -1821,6 +2404,8 @@ export function AppProvider({ children }: PropsWithChildren) {
       recheckSuspension,
       loadRating,
       refreshCore,
+      cacheFailed,
+      cacheUpdatedAt,
       formatForName,
       primaryFormatId,
     ],

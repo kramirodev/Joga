@@ -15,6 +15,8 @@ import * as Location from 'expo-location';
 
 import { api, ApiError, describeApiError } from '../api/client';
 import { subscribeLobby, subscribeRealtime } from '../api/realtime';
+import { cache, CACHE_TTL, userCacheKey } from '../cache';
+import { useEntryPerf } from '../perf/useEntryPerf';
 import type {
   MatchSummary,
   PublicPlayer,
@@ -191,24 +193,39 @@ function Home() {
     unreadNotifications,
     queue,
     catalog,
+    cacheFailed,
+    refreshCore,
   } = useApp();
   const [now, setNow] = useState(() => Date.now());
   const [keyBalance, setKeyBalance] = useState<number | null>(null);
   const [keysUnavailable, setKeysUnavailable] = useState(false);
   useActiveInterval(() => setNow(Date.now()), 60_000);
+  useEntryPerf('home', !session || hydrated);
   useEffect(() => {
     if (!session) {
       return;
     }
+    const key = userCacheKey('lobbyKeys', session.userId);
+    if (!key) {
+      return;
+    }
     let active = true;
-    api.lobbyKeys
-      .get(session.accessToken)
-      .then((value) => {
-        if (active) {
-          setKeyBalance(lobbyKeyBalance(value));
-          setKeysUnavailable(false);
-        }
+    const apply = (value: Parameters<typeof lobbyKeyBalance>[0]) => {
+      if (!active) {
+        return;
+      }
+      setKeyBalance(lobbyKeyBalance(value));
+      setKeysUnavailable(false);
+    };
+    cache
+      .load(key, () => api.lobbyKeys.get(session.accessToken), {
+        ttlMs: CACHE_TTL.keys,
+        onUpdate: apply,
+        onRevalidateError: () => {
+          // Mantém o saldo salvo; o aviso de conexão fica no topo da Home.
+        },
       })
+      .then((result) => apply(result.data))
       .catch(() => {
         if (active) {
           setKeysUnavailable(true);
@@ -218,6 +235,9 @@ function Home() {
       active = false;
     };
   }, [session]);
+  const coreCacheFailed = ['profile', 'wallet', 'season', 'matches', 'notifications', 'queue'].some(
+    (name) => cacheFailed[name],
+  );
   const nextMatch = matches.find(
     (match) => !['CANCELLED', 'EXPIRED', 'FINALIZED', 'VOIDED'].includes(match.state),
   );
@@ -360,6 +380,17 @@ function Home() {
   }
   return (
     <Page brandHeader rightNode={bellNode}>
+      {coreCacheFailed ? (
+        <View style={{ gap: 8 }}>
+          <Notice tone="orange" icon="wifi-off">
+            Sem conexão agora. Mostrando os dados salvos neste aparelho; alguns números podem estar
+            desatualizados.
+          </Notice>
+          <Btn small block={false} tone="ghost" onPress={() => void refreshCore({ force: true })}>
+            Tentar atualizar
+          </Btn>
+        </View>
+      ) : null}
       <ScreenHero
         art="home"
         artWidth={225}
