@@ -672,7 +672,7 @@ describe("cliente HTTP do painel", () => {
     const fetchMock = vi.fn().mockResolvedValue(
       jsonResponse({
         rows: [],
-        totals: { bookings: 0, venue_price_cents: 0, joga_fee_cents: 0, total_cents: 0 },
+        totals: { bookings: 0, venue_price_cents: 0, total_cents: 0 },
         limit: 50,
         offset: 0,
       }),

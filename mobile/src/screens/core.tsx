@@ -190,15 +190,22 @@ function Home() {
     queue,
     catalog,
     cacheFailed,
+    lobbyKeysBalance,
     refreshCore,
   } = useApp();
   const [now, setNow] = useState(() => Date.now());
-  const [keyBalance, setKeyBalance] = useState<number | null>(null);
+  const [fallbackKeyBalance, setFallbackKeyBalance] = useState<number | null>(null);
   const [keysUnavailable, setKeysUnavailable] = useState(false);
+  const keyBalance = lobbyKeysBalance ?? fallbackKeyBalance;
   useActiveInterval(() => setNow(Date.now()), 60_000);
   useEntryPerf('home', !session || hydrated);
   useEffect(() => {
-    if (!session) {
+    if (!session || !hydrated) {
+      return;
+    }
+    // O bootstrap já trouxe o saldo no mesmo round trip da home. Só cai na
+    // rota detalhada quando o bloco veio indisponível (ou o backend é antigo).
+    if (lobbyKeysBalance !== null) {
       return;
     }
     const key = userCacheKey('lobbyKeys', session.userId);
@@ -210,7 +217,7 @@ function Home() {
       if (!active) {
         return;
       }
-      setKeyBalance(lobbyKeyBalance(value));
+      setFallbackKeyBalance(lobbyKeyBalance(value));
       setKeysUnavailable(false);
     };
     cache
@@ -230,7 +237,7 @@ function Home() {
     return () => {
       active = false;
     };
-  }, [session]);
+  }, [session, hydrated, lobbyKeysBalance]);
   const coreCacheFailed = ['profile', 'wallet', 'season', 'matches', 'notifications', 'queue'].some(
     (name) => cacheFailed[name],
   );

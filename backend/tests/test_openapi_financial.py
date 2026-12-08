@@ -34,7 +34,14 @@ def test_openapi_exposes_financial_contract() -> None:
     assert {"pricing", "release", "dispute", "fiscal_document"} <= booking
 
     summary = set(schemas["OrganizationSummaryResponse"]["properties"])
-    assert {"venue_price_cents", "joga_fee_cents", "reversed_cents", "failed_cents"} <= summary
+    assert {"venue_price_cents", "reversed_cents", "failed_cents"} <= summary
+    assert "joga_fee_cents" not in summary
 
     commission = schemas["CommissionResponse"]["properties"]
     assert {"rows", "totals"} <= set(commission)
+    totals = set(schemas["CommissionTotalsView"]["properties"])
+    assert {"bookings", "venue_price_cents", "total_cents"} <= totals
+    assert "joga_fee_cents" not in totals
+
+    platform_summary = set(schemas["PlatformOrganizationSummaryResponse"]["properties"])
+    assert "joga_fee_cents" in platform_summary
