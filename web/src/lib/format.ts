@@ -87,6 +87,19 @@ export function formatDateRange(
   return `${formatDate(startsAt, timeZone)} — ${formatDate(endsAt, timeZone)}`;
 }
 
+/** Prazo curto na linha: dd/mm, HH:MM no fuso do estabelecimento. */
+export function formatDeadline(value: string, timeZone?: string | null): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return new Intl.DateTimeFormat("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: safeTimeZone(timeZone),
+  }).format(date);
+}
+
 export function formatMoney(cents: number): string {
   return new Intl.NumberFormat("pt-BR", {
     style: "currency",

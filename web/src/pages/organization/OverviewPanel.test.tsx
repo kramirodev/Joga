@@ -102,12 +102,14 @@ function stubApi({
   requestedTotal = 2,
   confirmedTotal = 3,
   commissionError = false,
+  failedCents = 0,
   failAll = false,
 }: {
   org?: Organization;
   requestedTotal?: number;
   confirmedTotal?: number;
   commissionError?: boolean;
+  failedCents?: number;
   failAll?: boolean;
 } = {}) {
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
@@ -155,7 +157,7 @@ function stubApi({
         released_cents: 12000,
         pending_release_cents: 40000,
         reversed_cents: 0,
-        failed_cents: 0,
+        failed_cents: failedCents,
         disputed_cents: 5000,
         venue_price_cents: 40000,
         joga_fee_cents: 8000,
@@ -203,7 +205,7 @@ describe("OverviewPanel — visão geral da organização", () => {
     expect(await within(requested).findByText("2")).toBeInTheDocument();
     const confirmed = screen.getByRole("button", { name: /Reservas confirmadas/ });
     expect(await within(confirmed).findByText("3")).toBeInTheDocument();
-    const revenue = screen.getByRole("button", { name: /Sua receita no mês/ });
+    const revenue = screen.getByRole("button", { name: /Valor do espaço confirmado em/ });
     expect(await within(revenue).findByText("R$ 400,00")).toBeInTheDocument();
     const pending = screen.getByRole("button", { name: /Repasses a liberar/ });
     expect(await within(pending).findByText("R$ 400,00")).toBeInTheDocument();
@@ -232,7 +234,9 @@ describe("OverviewPanel — visão geral da organização", () => {
     stubApi({ failAll: true });
     renderOverview();
 
-    const revenue = await screen.findByRole("button", { name: /Sua receita no mês/ });
+    const revenue = await screen.findByRole("button", {
+      name: /Valor do espaço confirmado em/,
+    });
     await waitFor(() => expect(within(revenue).getByText("—")).toBeInTheDocument());
     expect(screen.queryByText(/Atualizado às/)).not.toBeInTheDocument();
   });
@@ -244,24 +248,46 @@ describe("OverviewPanel — visão geral da organização", () => {
 
     expect(await screen.findByText("2 solicitações aguardando resposta")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Responder" }));
-    expect(onOpenTab).toHaveBeenCalledWith("bookings");
+    expect(onOpenTab).toHaveBeenCalledWith("bookings", { status: "REQUESTED" });
   });
 
-  it("abre a aba de reservas ao acionar o KPI de solicitações", async () => {
+  it("abre a aba de reservas ao acionar o KPI de solicitações, já com o filtro", async () => {
     stubApi();
     const { onOpenTab } = renderOverview();
     const user = userEvent.setup();
 
     const requested = await screen.findByRole("button", { name: /Solicitações para responder/ });
     await user.click(requested);
-    expect(onOpenTab).toHaveBeenCalledWith("bookings");
+    expect(onOpenTab).toHaveBeenCalledWith("bookings", { status: "REQUESTED" });
+  });
+
+  it("leva o período das confirmadas e o filtro dos repasses para a URL", async () => {
+    stubApi();
+    const { onOpenTab } = renderOverview();
+    const user = userEvent.setup();
+
+    const confirmed = await screen.findByRole("button", { name: /Reservas confirmadas/ });
+    await user.click(confirmed);
+    expect(onOpenTab).toHaveBeenCalledWith("bookings", {
+      status: "CONFIRMED",
+      from: expect.any(String),
+      to: expect.any(String),
+    });
+
+    const pending = screen.getByRole("button", { name: /Repasses a liberar/ });
+    await waitFor(() => expect(pending).toBeEnabled());
+    await user.click(pending);
+    expect(onOpenTab).toHaveBeenCalledWith("financial", { receivableStatus: "PENDING" });
+    expect(within(pending).getByText("Ver datas de liberação")).toBeInTheDocument();
   });
 
   it("mostra traço no KPI quando a consulta falha sem derrubar a página", async () => {
     stubApi({ commissionError: true });
     renderOverview();
 
-    const revenue = await screen.findByRole("button", { name: /Sua receita no mês/ });
+    const revenue = await screen.findByRole("button", {
+      name: /Valor do espaço confirmado em/,
+    });
     await waitFor(() => expect(within(revenue).getByText("—")).toBeInTheDocument());
     expect(screen.getByRole("heading", { name: "Próximas reservas" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Estabelecimentos" })).toBeInTheDocument();
@@ -290,5 +316,33 @@ describe("OverviewPanel — visão geral da organização", () => {
     renderOverview();
 
     expect(await screen.findByText(/Tudo em dia/)).toBeInTheDocument();
+  });
+
+  it("inclui repasse com falha na atenção e leva o filtro FAILED", async () => {
+    stubApi({ requestedTotal: 0, failedCents: 18000 });
+    const { onOpenTab } = renderOverview();
+    const user = userEvent.setup();
+
+    expect(await screen.findByText("R$ 180,00 em repasse com falha")).toBeInTheDocument();
+    expect(screen.queryByText(/Tudo em dia/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Conferir no financeiro" }));
+    expect(onOpenTab).toHaveBeenCalledWith("financial", { receivableStatus: "FAILED" });
+  });
+
+  it("não anuncia repasse com falha quando o valor é zero", async () => {
+    stubApi({ requestedTotal: 0, failedCents: 0 });
+    renderOverview();
+
+    expect(await screen.findByText(/Tudo em dia/)).toBeInTheDocument();
+    expect(screen.queryByText(/em repasse com falha/)).not.toBeInTheDocument();
+  });
+
+  it("leva às contestações abertas a partir do resumo financeiro", async () => {
+    stubApi();
+    const { onOpenTab } = renderOverview();
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("button", { name: "Ver contestações" }));
+    expect(onOpenTab).toHaveBeenCalledWith("financial", { disputeStatus: "OPEN" });
   });
 });

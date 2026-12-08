@@ -20,6 +20,7 @@ import {
   bookingStatusLabel,
   formatDate,
   formatDateRange,
+  formatDeadline,
   formatError,
   formatMoney,
   holdStatusLabel,
@@ -40,6 +41,29 @@ type DialogKind = "accept" | "decline" | "complete" | "cancel" | "refund";
 interface DialogState {
   kind: DialogKind;
   booking: Booking;
+}
+
+function bookingDeadline(booking: Booking): { label: string; at: string } | null {
+  const timerDeadline = (type: string): string | null => {
+    const running = booking.timers.find(
+      (timer) => timer.timer_type === type && timer.status === "RUNNING",
+    );
+    const any = running ?? booking.timers.find((timer) => timer.timer_type === type);
+    return any?.deadline_at ?? null;
+  };
+  if (booking.status === "REQUESTED") {
+    const at = booking.response_due_at ?? timerDeadline("T2");
+    return at ? { label: "Responder até", at } : null;
+  }
+  if (booking.status === "PAYMENT_PENDING") {
+    const at = booking.payment_due_at ?? timerDeadline("T3");
+    return at ? { label: "Pagamento até", at } : null;
+  }
+  if (booking.status === "HOLD_CONFIRMED") {
+    const at = booking.hold_expires_at ?? timerDeadline("T3");
+    return at ? { label: "Bloqueio expira", at } : null;
+  }
+  return null;
 }
 
 function statusTone(status: string): string {
@@ -552,6 +576,7 @@ export function BookingsPanel({
                     (participant) => participant.active,
                   ).length;
                   const hasPaid = booking.payments.some((payment) => payment.status === "PAID");
+                  const deadline = bookingDeadline(booking);
                   const canManageFinances =
                     organization.role === "OWNER" || organization.role === "ADMIN";
                   return (
@@ -566,6 +591,11 @@ export function BookingsPanel({
                             />
                           </strong>
                           <small className="muted">#{shortId(booking.id)}</small>
+                          {deadline ? (
+                            <small className="booking-deadline">
+                              {deadline.label} {formatDeadline(deadline.at, booking.timezone)}
+                            </small>
+                          ) : null}
                         </td>
                         <td data-label="Estabelecimento · Quadra" className="bookings-table__place">
                           <strong>{booking.organization_venue_name ?? "Estabelecimento"}</strong>

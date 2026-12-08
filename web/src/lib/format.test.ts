@@ -5,6 +5,7 @@ import {
   formatClock,
   formatDateRange,
   formatDay,
+  formatDeadline,
   formatError,
   formatRelative,
   formatTime,
@@ -22,6 +23,12 @@ describe("format", () => {
     expect(formatDay("2026-11-15T23:00:00Z", "America/Sao_Paulo")).toBe("15 de nov. de 2026");
     expect(formatTime("2026-11-15T23:00:00Z", "America/Sao_Paulo")).toBe("20:00");
     expect(formatTime("2026-11-16T01:00:00Z", "America/Sao_Paulo")).toBe("22:00");
+  });
+
+  it("formata prazos curtos no fuso do estabelecimento", () => {
+    expect(formatDeadline("2026-11-15T23:30:00Z", "America/Sao_Paulo")).toBe("15/11, 20:30");
+    expect(formatDeadline("2026-12-08T21:47:00Z", "America/Sao_Paulo")).toBe("08/12, 18:47");
+    expect(formatDeadline("data-invalida")).toBe("data-invalida");
   });
 
   it("considera o mesmo dia no fuso do estabelecimento", () => {

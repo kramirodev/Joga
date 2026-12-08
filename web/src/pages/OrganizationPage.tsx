@@ -1,5 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState, type FormEvent } from "react";
+import { useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 
 import { ErrorNotice, SkeletonList } from "../components/Feedback";
@@ -59,6 +59,44 @@ function parseIsoDate(value: string | null): string | null {
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
+/**
+ * Altura das barras fixas que cobrem o topo da viewport na coluna do painel,
+ * mais a faixa de abas que fica logo acima dele. No desktop a barra fixa é o
+ * header; no celular é a barra lateral compacta. A barra lateral do desktop é
+ * uma coluna à esquerda, então não entra na conta (não sobrepõe o painel).
+ */
+function stickyTopOffset(panel: HTMLElement): number {
+  const panelRect = panel.getBoundingClientRect();
+  let offset = 0;
+  for (const selector of [".app-header", ".app-sidebar"]) {
+    const bar = document.querySelector(selector);
+    if (!(bar instanceof HTMLElement)) continue;
+    const position = window.getComputedStyle(bar).position;
+    if (position !== "sticky" && position !== "fixed") continue;
+    const rect = bar.getBoundingClientRect();
+    if (rect.height <= 0 || rect.top > 1) continue;
+    if (rect.right <= panelRect.left || rect.left >= panelRect.right) continue;
+    offset = Math.max(offset, rect.height);
+  }
+  const tabs = panel.closest(".page")?.querySelector(".tabs");
+  if (tabs instanceof HTMLElement) offset += tabs.getBoundingClientRect().height;
+  return offset;
+}
+
+/**
+ * Troca de aba começa no topo do painel, abaixo das barras fixas. O `behavior`
+ * "instant" ignora o `scroll-behavior: smooth` global: a troca é imediata e o
+ * foco continua no botão da aba (não movemos o foco para o painel).
+ */
+function scrollTabPanelToTop(panel: HTMLElement | null) {
+  if (!panel || typeof panel.scrollIntoView !== "function") return;
+  panel.scrollIntoView({ block: "start", behavior: "instant" });
+  const offset = stickyTopOffset(panel);
+  if (offset > 0 && typeof window.scrollBy === "function") {
+    window.scrollBy({ top: -offset, left: 0, behavior: "instant" });
+  }
+}
+
 function bookingParamsFrom(searchParams: URLSearchParams): BookingListParams {
   const status = searchParams.get("status");
   return {
@@ -76,6 +114,7 @@ export function OrganizationPage() {
   const queryClient = useQueryClient();
   const toast = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
+  const tabPanelRef = useRef<HTMLDivElement>(null);
 
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState("");
@@ -197,10 +236,16 @@ export function OrganizationPage() {
     verifyMutation.mutate();
   }
 
-  function setTab(next: Tab) {
+  function setTab(next: Tab, extraParams?: Record<string, string>) {
     const params = new URLSearchParams(searchParams);
     params.set("tab", next);
+    if (extraParams) {
+      for (const [key, value] of Object.entries(extraParams)) params.set(key, value);
+      // Um filtro novo começa na primeira página.
+      params.delete("page");
+    }
     setSearchParams(params);
+    scrollTabPanelToTop(tabPanelRef.current);
   }
 
   function changeBookingParams(next: BookingListParams) {
@@ -382,6 +427,7 @@ export function OrganizationPage() {
       />
 
       <div
+        ref={tabPanelRef}
         key={activeTab}
         role="tabpanel"
         id={tabPanelId("organization", activeTab)}
