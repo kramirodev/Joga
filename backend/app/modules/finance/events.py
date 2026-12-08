@@ -5,6 +5,29 @@ Regras:
 - ``dedupe_key`` é determinística e a repetição devolve a linha existente;
 - ``metadata`` é redigida e chaves de PII são removidas antes de persistir;
 - o log estruturado ``finance.event`` nunca contém PII.
+
+Contrato do ``metadata`` v1
+===========================
+
+Todo evento gravado por :func:`record_event` carrega a chave reservada
+``schema_version``. A versão é por ``event_type`` (``METADATA_SCHEMA_BY_EVENT``)
+e começa em ``1``; um payload de domínio que tente declarar outra versão é
+rejeitado em vez de gravar um contrato ambíguo.
+
+- ``schema_version`` é um inteiro positivo; hoje ``1`` para todo ``event_type``.
+- O restante do ``metadata`` continua sendo o payload do domínio, já sanitizado
+  e sem PII. A injeção é central: nenhum emissor precisa repetir a chave.
+- **Compatibilidade:** eventos gravados antes deste contrato não têm
+  ``schema_version`` e continuam válidos. Leia com :func:`metadata_version`,
+  que devolve ``METADATA_SCHEMA_VERSION_LEGACY`` (``0``) quando a chave está
+  ausente. O extrato é append-only; não há backfill.
+- ``METADATA_V1_REQUIRED_KEYS`` documenta as chaves obrigatórias por evento.
+  Nesta versão a validação é aplicada aos eventos introduzidos junto do v1
+  (``pass.renewed``, ``xp.capped`` e ``season.closed``). Os emissores
+  anteriores mantêm o payload histórico para não reescrever o extrato.
+- Evolução: mudar as chaves obrigatórias ou o significado de um campo exige
+  incrementar a versão daquele ``event_type``; consumidores devem tratar uma
+  versão maior como desconhecida, nunca reinterpretar ``v1``.
 """
 
 from __future__ import annotations
@@ -50,6 +73,29 @@ SECRET_METADATA_KEYS = frozenset(
     }
 )
 MAX_DEDUPE_KEY = 120
+
+# Contrato do metadata v1: versão por ``event_type``, chave reservada e chaves
+# obrigatórias dos eventos novos. Ver o docstring do módulo.
+METADATA_SCHEMA_VERSION = 1
+METADATA_SCHEMA_VERSION_LEGACY = 0
+METADATA_SCHEMA_VERSION_KEY = "schema_version"
+METADATA_SCHEMA_BY_EVENT: dict[str, int] = {
+    event_type: METADATA_SCHEMA_VERSION for event_type in EVENT_TYPES
+}
+METADATA_V1_REQUIRED_KEYS: dict[str, tuple[str, ...]] = {
+    "pass.renewed": ("plan_code", "cycle_months", "renewal_of"),
+    "xp.capped": ("day", "xp_gross", "xp_credited", "cap"),
+    "season.closed": (
+        "season",
+        "starts_at",
+        "ends_at",
+        "closed_at",
+        "participants",
+        "xp_total",
+        "claims",
+        "following_season",
+    ),
+}
 
 
 def _is_forbidden_key(key: str) -> bool:
@@ -111,6 +157,47 @@ def sanitize_finance_metadata(metadata: Mapping[str, Any] | None) -> dict[str, A
         "_truncated": True,
         "preview": encoded[: MAX_METADATA_BYTES - 64],
     }
+
+
+def metadata_schema_version(event_type: str) -> int:
+    """Versão do contrato de ``metadata`` para ``event_type`` (hoje sempre 1)."""
+
+    return METADATA_SCHEMA_BY_EVENT.get(event_type, METADATA_SCHEMA_VERSION)
+
+
+def metadata_version(metadata: Mapping[str, Any] | None) -> int:
+    """Versão de um ``metadata`` já persistido; ausente = evento legado (0)."""
+
+    if not metadata:
+        return METADATA_SCHEMA_VERSION_LEGACY
+    declared = metadata.get(METADATA_SCHEMA_VERSION_KEY)
+    if isinstance(declared, int) and not isinstance(declared, bool):
+        return declared
+    return METADATA_SCHEMA_VERSION_LEGACY
+
+
+def build_finance_metadata(
+    event_type: str,
+    metadata: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    """Sanitiza o payload e injeta o contrato do metadata v1.
+
+    A injeção fica centralizada aqui para que todo emissor -- inclusive os que
+    passam ``metadata=None`` -- grave ``schema_version``. A chave é reservada:
+    um valor divergente falha em vez de produzir duas versões no mesmo evento.
+    """
+
+    payload = sanitize_finance_metadata(metadata)
+    version = metadata_schema_version(event_type)
+    declared = payload.get(METADATA_SCHEMA_VERSION_KEY)
+    if declared is not None and declared != version:
+        raise FinanceEventInvalid("schema_version_invalid")
+    payload[METADATA_SCHEMA_VERSION_KEY] = version
+
+    missing = [key for key in METADATA_V1_REQUIRED_KEYS.get(event_type, ()) if key not in payload]
+    if missing:
+        raise FinanceEventInvalid("metadata_v1_missing:" + ",".join(missing))
+    return payload
 
 
 def _validate(
@@ -176,7 +263,7 @@ def record_event(
         ref_type=ref_type,
         ref_id=ref_id,
         amount_cents=amount_cents,
-        event_metadata=sanitize_finance_metadata(metadata),
+        event_metadata=build_finance_metadata(event_type, metadata),
         source=source,
         dedupe_key=key,
     )
@@ -221,6 +308,14 @@ def record_event(
 __all__ = [
     "FORBIDDEN_METADATA_KEYS",
     "FinanceEventInvalid",
+    "METADATA_SCHEMA_BY_EVENT",
+    "METADATA_SCHEMA_VERSION",
+    "METADATA_SCHEMA_VERSION_KEY",
+    "METADATA_SCHEMA_VERSION_LEGACY",
+    "METADATA_V1_REQUIRED_KEYS",
+    "build_finance_metadata",
+    "metadata_schema_version",
+    "metadata_version",
     "record_event",
     "sanitize_finance_metadata",
 ]

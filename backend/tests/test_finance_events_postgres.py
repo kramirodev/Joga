@@ -539,8 +539,12 @@ def test_record_event_sanitizes_dedupe_and_rolls_back(
     assert stored.event_metadata == {
         "nested": {"seat": 2},
         "sku": "ticket_pack",
+        "schema_version": 1,
     }
-    assert sanitize_finance_metadata(metadata) == stored.event_metadata
+    assert sanitize_finance_metadata(metadata) == {
+        "nested": {"seat": 2},
+        "sku": "ticket_pack",
+    }
 
     record = [item for item in caplog.records if item.message == "finance.event"][-1]
     logged = json.dumps(record.finance_event)  # type: ignore[attr-defined]
@@ -658,7 +662,11 @@ def test_admin_finance_events_filters_pagination_and_csv(
     assert filtered.status_code == 200
     filtered_body = filtered.json()
     assert filtered_body["total"] == 1
-    assert filtered_body["items"][0]["metadata"] == {"source": "purchase", "qty": 2}
+    assert filtered_body["items"][0]["metadata"] == {
+        "source": "purchase",
+        "qty": 2,
+        "schema_version": 1,
+    }
 
     page = client.get(
         "/api/v1/admin/finance/events",
