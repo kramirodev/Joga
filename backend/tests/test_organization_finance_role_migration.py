@@ -142,6 +142,9 @@ def test_finance_role_migration_accepts_role_and_reverts_safely(
     connection.commit()
 
     assert connection.scalar(text("SELECT version_num FROM alembic_version")) == HEAD_REVISION
+    # A constraint antiga pode ter nome autogerado pela convenção do SQLAlchemy;
+    # o comportamento abaixo é a prova real de que ela foi substituída. Só o
+    # nome canônico criado por esta migração é verificado explicitamente.
     assert "ck_organization_memberships_role_valid" in _constraint_names(
         connection, "organization_memberships"
     )
