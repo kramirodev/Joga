@@ -323,6 +323,13 @@ class Settings(BaseSettings):
     analytics_outbox_max_attempts: int = Field(default=10, ge=1, le=100)
     analytics_outbox_retry_base_seconds: int = Field(default=30, ge=1, le=3600)
     analytics_outbox_timeout_seconds: int = Field(default=5, ge=1, le=60)
+    # Drenagem da Outbox dentro do processo da API. O Render free não mantém
+    # worker dedicado; com a flag ligada a API envia lotes ao PostHog enquanto
+    # estiver acordada, sob o mesmo advisory lock do worker agendado. Desligada
+    # por padrão (inclusive em teste); sem chave do projeto os ciclos ficam em
+    # no-op e nada é marcado como processado.
+    analytics_inline_drain_enabled: bool = False
+    analytics_inline_drain_interval_seconds: int = Field(default=30, ge=10, le=300)
 
     # Liberação ao estabelecimento: no horário da partida (ADR 0039). O atraso
     # opcional existe apenas para operação; o padrão é zero.

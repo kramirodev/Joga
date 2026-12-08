@@ -15,6 +15,7 @@ from app.core.logging import configure_logging
 from app.core.observability import install_observability
 from app.core.text import TextPolicyError
 from app.infrastructure.database.dependency import get_session_factory
+from app.modules.analytics.inline_drain import InlineAnalyticsDrain
 from app.modules.email.inline_drain import InlineEmailDrain
 from app.modules.observability.service import LogDispatcher
 
@@ -49,6 +50,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     inline_drain = (
         InlineEmailDrain.from_settings(resolved) if resolved.email_inline_drain_enabled else None
     )
+    analytics_inline_drain = (
+        InlineAnalyticsDrain.from_settings(resolved)
+        if resolved.analytics_inline_drain_enabled
+        else None
+    )
     dispatcher = (
         LogDispatcher(resolved, session_factory=get_session_factory())
         if resolved.observability_enabled
@@ -58,9 +64,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.email_inline_drain = inline_drain
+        app.state.analytics_inline_drain = analytics_inline_drain
         app.state.observability = dispatcher
         if inline_drain is not None:
             await inline_drain.start()
+        if analytics_inline_drain is not None:
+            await analytics_inline_drain.start()
         if dispatcher is not None:
             await dispatcher.start()
         try:
@@ -68,6 +77,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         finally:
             if inline_drain is not None:
                 await inline_drain.stop()
+            if analytics_inline_drain is not None:
+                await analytics_inline_drain.stop()
             if dispatcher is not None:
                 await dispatcher.stop()
 
