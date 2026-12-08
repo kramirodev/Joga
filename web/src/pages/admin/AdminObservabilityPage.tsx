@@ -117,6 +117,7 @@ export function AdminObservabilityPage() {
   return (
     <>
       <PageHeader
+        className="admin-observability__header"
         eyebrow="JOGA y ADMINISTRAÇÃO"
         title="Monitoramento"
         description="Acompanhe erros, acessos e tarefas da plataforma. Os números comparam o período escolhido com o anterior."
@@ -128,7 +129,7 @@ export function AdminObservabilityPage() {
         }
       />
 
-      <section className="card">
+      <section className="card admin-observability">
         <SectionHeading
           title="Alertas"
           description="Limites de erro ultrapassados no período selecionado."
@@ -167,7 +168,7 @@ export function AdminObservabilityPage() {
         )}
       </section>
 
-      <section className="card">
+      <section className="card admin-observability">
         <SectionHeading
           title="Visão geral"
           description="Resumo dos eventos registrados no período."
@@ -305,7 +306,7 @@ export function AdminObservabilityPage() {
         ) : null}
       </section>
 
-      <section className="card">
+      <section className="card admin-observability">
         <SectionHeading
           title="Contas com mais eventos de segurança"
           description="Contas que geraram eventos de segurança no período. Abra a conta para ver a cronologia completa."
@@ -344,7 +345,7 @@ export function AdminObservabilityPage() {
         )}
       </section>
 
-      <section className="card">
+      <section className="card admin-observability">
         <SectionHeading
           title="Explorar eventos"
           description="Filtre a cronologia por período, nível, categoria, conta, endereço IP, rota ou identificadores."

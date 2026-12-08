@@ -7,15 +7,17 @@ export function PageHeader({
   description,
   meta,
   actions,
+  className,
 }: {
   eyebrow?: string;
   title: string;
   description?: ReactNode;
   meta?: ReactNode;
   actions?: ReactNode;
+  className?: string;
 }) {
   return (
-    <header className="page-heading">
+    <header className={className ? `page-heading ${className}` : "page-heading"}>
       <div className="page-heading__main">
         {eyebrow ? <p className="eyebrow">{eyebrow}</p> : null}
         <h1>{title}</h1>

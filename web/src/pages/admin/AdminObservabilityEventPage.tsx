@@ -3,7 +3,7 @@ import { Link, useLocation, useParams } from "react-router-dom";
 
 import { EmptyState, SkeletonList } from "../../components/Feedback";
 import { AlertIcon } from "../../components/ui/Icons";
-import { PageHeader } from "../../components/ui/PageHeader";
+import { PageHeader, Breadcrumbs } from "../../components/ui/PageHeader";
 import { ApiError, api } from "../../lib/api";
 import { observabilityErrorMessage } from "../../lib/observability";
 import { queryKeys } from "../../lib/query";
@@ -37,9 +37,19 @@ export function AdminObservabilityEventPage() {
   return (
     <>
       <PageHeader
+        className="admin-observability__header"
         eyebrow="JOGA y ADMINISTRAÇÃO"
         title="Detalhe do evento"
         description="Informações completas do registro, com identificadores para correlação."
+        meta={
+          <Breadcrumbs
+            items={[
+              { label: "Monitoramento", to: "/admin/observability" },
+              { label: "Eventos", to: "/admin/observability/events" },
+              { label: "Detalhe do evento" },
+            ]}
+          />
+        }
         actions={
           <div className="admin-actions admin-actions--inline">
             <Link className="button button--small button--ghost" to={backTo}>
@@ -50,7 +60,7 @@ export function AdminObservabilityEventPage() {
         }
       />
 
-      <section className="card">
+      <section className="card admin-observability">
         {eventQuery.error ? (
           missing ? (
             <EmptyState title="Evento não encontrado" icon={<AlertIcon size={28} />}>
