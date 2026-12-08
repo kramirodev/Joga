@@ -148,19 +148,25 @@ def _handle(exc: Exception) -> HTTPException:
     raise exc
 
 
-@router.get("", response_model=ProgressView)
-def read_progress(
-    current: Annotated[AuthenticatedSession, Depends(get_current_session)],
-    session: Annotated[Session, Depends(get_session)],
-) -> ProgressView:
-    """XP, nível, tier e streak da temporada ativa. O cliente não escreve nada."""
+def build_progress(
+    session: Session,
+    user_id: UUID,
+    now: datetime,
+) -> ProgressView | None:
+    """View de XP/nível/streak da temporada ativa; ``None`` sem temporada.
 
-    now = utcnow()
-    season = _require_season(session, now)
-    progress = get_progress(session, current.user_id, season)
+    Regra única compartilhada por ``GET /me/progress`` e pelo bloco de
+    progresso do bootstrap. Sem temporada ativa não cria linha de projeção.
+    """
+
+    try:
+        season = active_season(session, now)
+    except SeasonNotFound:
+        return None
+    progress = get_progress(session, user_id, season)
     xp_total = progress.xp_total if progress else 0
     level = level_for(xp_total)
-    record = streak_for(session, current.user_id)
+    record = streak_for(session, user_id)
 
     return ProgressView(
         season=_season_view(season),
@@ -173,6 +179,22 @@ def read_progress(
             best=record.best_wins,
         ),
     )
+
+
+@router.get("", response_model=ProgressView)
+def read_progress(
+    current: Annotated[AuthenticatedSession, Depends(get_current_session)],
+    session: Annotated[Session, Depends(get_session)],
+) -> ProgressView:
+    """XP, nível, tier e streak da temporada ativa. O cliente não escreve nada."""
+
+    view = build_progress(session, current.user_id, utcnow())
+    if view is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "season_not_found"},
+        )
+    return view
 
 
 @router.get("/track", response_model=TrackView)
