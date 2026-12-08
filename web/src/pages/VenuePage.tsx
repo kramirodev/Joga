@@ -154,6 +154,7 @@ export function VenuePage() {
       />
 
       <div
+        key={tab}
         role="tabpanel"
         id={tabPanelId("venue", tab)}
         aria-labelledby={tabId("venue", tab)}

@@ -115,10 +115,17 @@
   --space-8: 2rem;
   --space-10: 2.5rem;
 
-  --duration-fast: 120ms;
-  --duration-base: 190ms;
-  --duration-slow: 300ms;
-  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  /* Movimento (DS §Motion): estado 100 ms, entrada 220 ms, saída 150 ms. */
+  --duration-state: 100ms;
+  --duration-enter: 220ms;
+  --duration-exit: 150ms;
+  --ease-state: ease-out;
+  --ease-enter: cubic-bezier(0.2, 0, 0, 1);
+  --ease-exit: cubic-bezier(0.3, 0, 1, 1);
+  /* Aliases consumidos pelo CSS atual; apontam para os tokens do DS. */
+  --duration-fast: var(--duration-state);
+  --duration-base: var(--duration-enter);
+  --ease: var(--ease-enter);
 
   font-family: var(--font-body);
   font-size: 16px;
@@ -207,7 +214,7 @@ body.drawer-open {
 a {
   color: var(--accent-text);
   text-decoration: none;
-  transition: color var(--duration-fast) var(--ease);
+  transition: color var(--duration-state) var(--ease-state);
 }
 
 a:hover {
@@ -335,7 +342,7 @@ pre {
   background: var(--ink);
   color: var(--surface);
   font-weight: 600;
-  transition: transform var(--duration-fast) var(--ease);
+  transition: transform var(--duration-state) var(--ease-state);
 }
 
 .skip-link:focus {
@@ -457,13 +464,19 @@ pre {
   line-height: 1.35;
   white-space: nowrap;
   transition:
-    background var(--duration-fast) var(--ease),
-    color var(--duration-fast) var(--ease);
+    background var(--duration-state) var(--ease-state),
+    color var(--duration-state) var(--ease-state),
+    transform var(--duration-state) var(--ease-state);
 }
 
 .app-nav__link:hover {
   background: var(--surface-soft);
   color: var(--ink);
+}
+
+/* Press: resposta curta e mecânica, inclusive na faixa móvel. */
+.app-nav__link:active {
+  transform: translateY(1px);
 }
 
 .app-nav__link.is-active {
@@ -595,7 +608,7 @@ pre {
   min-width: 0;
   margin: 0 auto;
   padding: 2rem 2rem 3rem;
-  animation: page-in var(--duration-slow) var(--ease) both;
+  animation: page-in var(--duration-enter) var(--ease-enter) both;
 }
 
 .page:focus {
@@ -729,6 +742,11 @@ pre {
   background: var(--surface);
 }
 
+/* Formulários inline aparecem no fluxo: mesma entrada de painel do DS. */
+.card--form {
+  animation: panel-in var(--duration-enter) var(--ease-enter) both;
+}
+
 .grid {
   display: grid;
   gap: 1.25rem;
@@ -830,10 +848,10 @@ pre {
   text-align: center;
   white-space: nowrap;
   transition:
-    background var(--duration-fast) var(--ease),
-    border-color var(--duration-fast) var(--ease),
-    color var(--duration-fast) var(--ease),
-    transform var(--duration-fast) var(--ease);
+    background var(--duration-state) var(--ease-state),
+    border-color var(--duration-state) var(--ease-state),
+    color var(--duration-state) var(--ease-state),
+    transform var(--duration-state) var(--ease-state);
 }
 
 .button:hover:not(:disabled) {
@@ -975,13 +993,18 @@ pre {
   background: transparent;
   color: var(--ink-muted);
   transition:
-    background var(--duration-fast) var(--ease),
-    color var(--duration-fast) var(--ease);
+    background var(--duration-state) var(--ease-state),
+    color var(--duration-state) var(--ease-state),
+    transform var(--duration-state) var(--ease-state);
 }
 
 .icon-button:hover {
   background: var(--surface-soft);
   color: var(--ink);
+}
+
+.icon-button:active {
+  transform: scale(0.94);
 }
 
 .icon-button--small {
@@ -1128,9 +1151,8 @@ pre {
   color: var(--ink);
   font-size: 0.9rem;
   transition:
-    border-color var(--duration-fast) var(--ease),
-    box-shadow var(--duration-fast) var(--ease),
-    background var(--duration-fast) var(--ease);
+    border-color var(--duration-state) var(--ease-state),
+    background var(--duration-state) var(--ease-state);
 }
 
 .input::placeholder,
@@ -1332,12 +1354,17 @@ pre {
   font-weight: 500;
   white-space: nowrap;
   transition:
-    color var(--duration-fast) var(--ease),
-    border-color var(--duration-fast) var(--ease);
+    color var(--duration-state) var(--ease-state),
+    border-color var(--duration-state) var(--ease-state),
+    transform var(--duration-state) var(--ease-state);
 }
 
 .tab:hover {
   color: var(--ink);
+}
+
+.tab:active {
+  transform: translateY(1px);
 }
 
 .tab--active {
@@ -1367,7 +1394,7 @@ pre {
 
 .tab-panel {
   outline: none;
-  animation: panel-in var(--duration-base) var(--ease) both;
+  animation: panel-in var(--duration-enter) var(--ease-enter) both;
 }
 
 .segmented {
@@ -1397,12 +1424,17 @@ pre {
   font-size: 0.78rem;
   font-weight: 600;
   transition:
-    background var(--duration-fast) var(--ease),
-    color var(--duration-fast) var(--ease);
+    background var(--duration-state) var(--ease-state),
+    color var(--duration-state) var(--ease-state),
+    transform var(--duration-state) var(--ease-state);
 }
 
 .segmented__item:hover {
   color: var(--ink);
+}
+
+.segmented__item:active {
+  transform: translateY(1px);
 }
 
 .segmented__item.is-active {
@@ -1462,6 +1494,7 @@ pre {
   color: var(--ink);
   font-size: 0.84rem;
   line-height: 1.5;
+  animation: panel-in var(--duration-enter) var(--ease-enter) both;
 }
 
 .notice__icon {
@@ -1525,6 +1558,7 @@ pre {
   border: 1px dashed var(--divider);
   border-radius: var(--radius-md);
   background: var(--surface);
+  animation: panel-in var(--duration-enter) var(--ease-enter) both;
 }
 
 .state-block--empty h3 {
@@ -1590,16 +1624,22 @@ pre {
 }
 
 .skeleton {
+  position: relative;
   display: block;
+  overflow: hidden;
   border-radius: 6px;
-  background: linear-gradient(
-    90deg,
-    var(--surface-soft) 20%,
-    var(--divider) 40%,
-    var(--surface-soft) 60%
-  );
-  background-size: 220% 100%;
-  animation: skeleton-pulse 1.4s ease-in-out infinite;
+  background: var(--surface-soft);
+}
+
+/* O brilho do skeleton anda em `transform` (não em background-position),
+   mantendo o custo de pintura baixo durante o carregamento. */
+.skeleton::after {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent 0%, var(--divider) 50%, transparent 100%);
+  content: "";
+  transform: translateX(-100%);
+  animation: skeleton-sweep 1.4s ease-in-out infinite;
 }
 
 .skeleton--line {
@@ -1831,12 +1871,18 @@ pre {
   gap: 1rem;
   padding: 1rem 1.15rem;
   color: var(--ink);
-  transition: background var(--duration-fast) var(--ease);
+  transition:
+    background var(--duration-state) var(--ease-state),
+    transform var(--duration-state) var(--ease-state);
 }
 
 .orgs-card:hover {
   background: var(--surface-soft);
   color: var(--ink);
+}
+
+.orgs-card:active {
+  transform: translateY(1px);
 }
 
 .orgs-card__identity {
@@ -1881,8 +1927,8 @@ pre {
   flex: 0 0 auto;
   color: var(--ink-muted);
   transition:
-    color var(--duration-fast) var(--ease),
-    transform var(--duration-fast) var(--ease);
+    color var(--duration-state) var(--ease-state),
+    transform var(--duration-state) var(--ease-state);
 }
 
 .orgs-card:hover .orgs-card__arrow {
@@ -2055,14 +2101,19 @@ pre {
   color: var(--text);
   text-align: left;
   transition:
-    border-color var(--duration-fast) var(--ease),
-    background var(--duration-fast) var(--ease);
+    border-color var(--duration-state) var(--ease-state),
+    background var(--duration-state) var(--ease-state),
+    transform var(--duration-state) var(--ease-state);
 }
 
 .space-card:hover,
 .space-card--active {
   border-color: var(--brand);
   background: color-mix(in srgb, var(--accent) 5%, transparent);
+}
+
+.space-card:active {
+  transform: translateY(1px);
 }
 
 .space-card__main {
@@ -2638,13 +2689,18 @@ pre {
   color: var(--text);
   text-align: left;
   transition:
-    border-color var(--duration-fast) var(--ease),
-    background var(--duration-fast) var(--ease);
+    border-color var(--duration-state) var(--ease-state),
+    background var(--duration-state) var(--ease-state),
+    transform var(--duration-state) var(--ease-state);
 }
 
 .moderation-item:hover {
   border-color: var(--line-strong);
   background: color-mix(in srgb, var(--ink) 3%, transparent);
+}
+
+.moderation-item:active {
+  transform: translateY(1px);
 }
 
 .moderation-item--active {
@@ -2768,7 +2824,7 @@ pre {
   place-items: center;
   padding: 1rem;
   background: rgb(0 0 0 / 55%);
-  animation: overlay-in var(--duration-base) var(--ease) both;
+  animation: overlay-in var(--duration-enter) var(--ease-enter) both;
 }
 
 .modal {
@@ -2781,7 +2837,18 @@ pre {
   border-radius: var(--radius-lg);
   background: var(--surface);
   box-shadow: var(--shadow-lg);
-  animation: modal-in var(--duration-base) var(--ease) both;
+  animation: modal-in var(--duration-enter) var(--ease-enter) both;
+}
+
+/* Saída em 150 ms: o portal permanece montado apenas durante o gesto de
+   fechar; `inert` + `aria-hidden` no componente evitam foco e leitura. */
+.modal-overlay.is-closing {
+  pointer-events: none;
+  animation: overlay-out var(--duration-exit) var(--ease-exit) both;
+}
+
+.modal.is-closing {
+  animation: modal-out var(--duration-exit) var(--ease-exit) both;
 }
 
 .modal--sm {
@@ -2911,7 +2978,7 @@ dl.dialog-summary dd.dialog-summary__amount {
   inset: 0;
   z-index: 130;
   background: rgb(0 0 0 / 45%);
-  animation: overlay-in var(--duration-base) var(--ease) both;
+  animation: overlay-in var(--duration-enter) var(--ease-enter) both;
 }
 
 .drawer {
@@ -2925,7 +2992,16 @@ dl.dialog-summary dd.dialog-summary__amount {
   border-left: 1px solid var(--line-subtle);
   background: var(--surface);
   box-shadow: var(--shadow-lg);
-  animation: drawer-in var(--duration-base) var(--ease) both;
+  animation: drawer-in var(--duration-enter) var(--ease-enter) both;
+}
+
+.drawer-overlay.is-closing {
+  pointer-events: none;
+  animation: overlay-out var(--duration-exit) var(--ease-exit) both;
+}
+
+.drawer.is-closing {
+  animation: drawer-out var(--duration-exit) var(--ease-exit) both;
 }
 
 @keyframes drawer-in {
@@ -2994,14 +3070,19 @@ dl.dialog-summary dd.dialog-summary__amount {
   padding: 0.3rem 0.7rem;
   cursor: pointer;
   transition:
-    background var(--duration-fast) var(--ease),
-    color var(--duration-fast) var(--ease),
-    border-color var(--duration-fast) var(--ease);
+    background var(--duration-state) var(--ease-state),
+    color var(--duration-state) var(--ease-state),
+    border-color var(--duration-state) var(--ease-state),
+    transform var(--duration-state) var(--ease-state);
 }
 
 .chip:hover {
   color: var(--text);
   border-color: var(--line-focus);
+}
+
+.chip:active {
+  transform: translateY(1px);
 }
 
 .chip--active {
@@ -3030,13 +3111,18 @@ dl.dialog-summary dd.dialog-summary__amount {
   text-align: left;
   cursor: pointer;
   transition:
-    border-color var(--duration-fast) var(--ease),
-    background var(--duration-fast) var(--ease);
+    border-color var(--duration-state) var(--ease-state),
+    background var(--duration-state) var(--ease-state),
+    transform var(--duration-state) var(--ease-state);
 }
 
 .notification-item:hover {
   border-color: var(--line-focus);
   background: var(--surface-3);
+}
+
+.notification-item:active {
+  transform: translateY(1px);
 }
 
 .notification-item--unread {
@@ -3129,7 +3215,7 @@ dl.dialog-summary dd.dialog-summary__amount {
   background: var(--surface-2);
   box-shadow: var(--shadow-md);
   pointer-events: auto;
-  animation: toast-in var(--duration-base) var(--ease) both;
+  animation: toast-in var(--duration-enter) var(--ease-enter) both;
 }
 
 .toast--success {
@@ -3423,7 +3509,7 @@ dl.dialog-summary dd.dialog-summary__amount {
   gap: 1.1rem;
   width: 100%;
   max-width: 25.5rem;
-  animation: page-in var(--duration-slow) var(--ease) 60ms both;
+  animation: page-in var(--duration-enter) var(--ease-enter) 60ms both;
 }
 
 .login-access__heading h2 {
@@ -4069,7 +4155,7 @@ dl.dialog-summary dd.dialog-summary__amount {
 .photo-card,
 .audit-row,
 .moderation-item {
-  animation: panel-in var(--duration-base) var(--ease) both;
+  animation: panel-in var(--duration-enter) var(--ease-enter) both;
 }
 
 @keyframes page-in {
@@ -4103,6 +4189,15 @@ dl.dialog-summary dd.dialog-summary__amount {
   }
 }
 
+@keyframes overlay-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
 @keyframes modal-in {
   from {
     opacity: 0;
@@ -4111,6 +4206,28 @@ dl.dialog-summary dd.dialog-summary__amount {
   to {
     opacity: 1;
     transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes modal-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(8px) scale(0.99);
+  }
+}
+
+@keyframes drawer-out {
+  from {
+    opacity: 1;
+    transform: translateX(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateX(24px);
   }
 }
 
@@ -4131,12 +4248,9 @@ dl.dialog-summary dd.dialog-summary__amount {
   }
 }
 
-@keyframes skeleton-pulse {
-  0% {
-    background-position: 120% 0;
-  }
-  100% {
-    background-position: -80% 0;
+@keyframes skeleton-sweep {
+  to {
+    transform: translateX(100%);
   }
 }
 
@@ -4505,15 +4619,15 @@ dl.dialog-summary dd.dialog-summary__amount {
 @media (hover: hover) {
   .card {
     transition:
-      border-color var(--duration-base) var(--ease),
-      transform var(--duration-base) var(--ease);
+      border-color var(--duration-state) var(--ease-state),
+      transform var(--duration-state) var(--ease-state);
   }
 
   .booking-card,
   .member-row,
   .venue-row,
   .schedule-row {
-    transition: border-color var(--duration-fast) var(--ease);
+    transition: border-color var(--duration-state) var(--ease-state);
   }
 
   .booking-card:hover,
@@ -4521,6 +4635,14 @@ dl.dialog-summary dd.dialog-summary__amount {
   .venue-row:hover,
   .schedule-row:hover {
     border-color: var(--line-strong);
+  }
+
+  /* Hover de linha é estado, não animação de rolagem: só a cor de fundo
+     resolve em 100 ms e nada é aplicado ao conteúdo da célula. */
+  .data-table tbody tr,
+  .admin-table tbody tr,
+  .pricing-table tbody tr {
+    transition: background-color var(--duration-state) var(--ease-state);
   }
 }
 
@@ -4532,10 +4654,18 @@ dl.dialog-summary dd.dialog-summary__amount {
   *,
   *::before,
   *::after {
+    animation-delay: 0ms !important;
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
+    transition-delay: 0ms !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+
+  /* O brilho do skeleton não é conteúdo: sem movimento, fica estático. */
+  .skeleton::after {
+    animation: none !important;
+    opacity: 0;
   }
 }
 
@@ -5000,13 +5130,18 @@ dl.dialog-summary dd.dialog-summary__amount {
   text-align: left;
   cursor: pointer;
   transition:
-    border-color var(--duration-fast) var(--ease),
-    background var(--duration-fast) var(--ease);
+    border-color var(--duration-state) var(--ease-state),
+    background var(--duration-state) var(--ease-state),
+    transform var(--duration-state) var(--ease-state);
 }
 
 .kpi-card:hover:not(:disabled) {
   border-color: var(--line-strong);
   background: var(--surface-soft);
+}
+
+.kpi-card:active:not(:disabled) {
+  transform: translateY(1px);
 }
 
 .kpi-card:disabled {
@@ -5347,7 +5482,7 @@ dl.dialog-summary dd.dialog-summary__amount {
 .bookings-table__details-row .booking-details > summary .material-symbols-outlined {
   margin-left: auto;
   font-size: 1.1rem;
-  transition: transform var(--duration-fast) var(--ease);
+  transition: transform var(--duration-state) var(--ease-state);
 }
 
 .bookings-table__details-row .booking-details[open] > summary {
@@ -5653,6 +5788,9 @@ dl.dialog-summary dd.dialog-summary__amount {
   background: var(--surface);
   color: var(--ink);
   cursor: pointer;
+  transition:
+    background var(--duration-state) var(--ease-state),
+    border-color var(--duration-state) var(--ease-state);
 }
 
 .theme-option:hover {
