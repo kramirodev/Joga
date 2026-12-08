@@ -776,6 +776,85 @@ export type Network = {
   cells: { space_id: string; space_name: string; band: string; matches: number; level: string }[];
 };
 
+/** Janelas aceitas pelo contrato de `/network/summary`. */
+export type NetworkWindowDays = 7 | 30;
+
+export type NetworkBestSlot = {
+  band: string;
+  bookings: number;
+  free_seats: number;
+};
+
+export type NetworkCourt = {
+  court_id: string;
+  name: string;
+  city: string | null;
+  state: string | null;
+  matches: number;
+  lobbies: number;
+  best_slots: NetworkBestSlot[];
+};
+
+export type NetworkMovementPoint = {
+  date: string;
+  matches: number;
+  lobbies: number;
+};
+
+export type NetworkDensityCell = {
+  court_id: string;
+  court_name: string;
+  city: string | null;
+  state: string | null;
+  band: string;
+  matches: number;
+  level: string;
+};
+
+export type NetworkStrongestCourt = {
+  court_id: string;
+  name: string;
+  city: string | null;
+  state: string | null;
+  matches: number;
+  level: string;
+};
+
+export type NetworkOccupancy = {
+  court_id: string;
+  name: string;
+  bookings: number;
+  seats: number;
+  filled_seats: number;
+  occupancy_rate: number;
+};
+
+/**
+ * Bloco pago do resumo. `null` é ausência de liberação, nunca zero: só leia as
+ * listas quando `available` for `true`.
+ */
+export type NetworkPassOnly = {
+  available: boolean;
+  reason: string | null;
+  density: NetworkDensityCell[] | null;
+  strongest_courts: NetworkStrongestCourt[] | null;
+  occupancy: NetworkOccupancy[] | null;
+};
+
+export type NetworkSummary = {
+  generated_at: string;
+  updated_on: string;
+  window_days: number;
+  region: string | null;
+  sample_size: number;
+  minimum_sample: number;
+  available: boolean;
+  reason: string | null;
+  courts: NetworkCourt[];
+  movement: NetworkMovementPoint[];
+  pass_only: NetworkPassOnly;
+};
+
 export type BookingParticipant = {
   id: string;
   user_id: string;
