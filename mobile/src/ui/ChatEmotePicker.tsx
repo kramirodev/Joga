@@ -152,7 +152,7 @@ export function ChatEmotePicker({
       ) : items.length === 0 ? (
         <View style={{ gap: 6 }}>
           <Txt variant="tiny">Nenhum emote liberado ainda.</Txt>
-          <Txt variant="tiny">Emotes novos entram pelo passe da temporada.</Txt>
+          <Txt variant="tiny">Emotes novos entram pelo Passe de Elite.</Txt>
           <Btn small tone="ghost" onPress={onOpenTrack}>
             Ver trilha
           </Btn>

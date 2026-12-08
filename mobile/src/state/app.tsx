@@ -54,6 +54,7 @@ import type {
   QueueEntry,
   QueueCourtPreference,
   QueueSelectionPayload,
+  SeasonPassState,
   Sport,
   Stats,
   Track,
@@ -162,6 +163,10 @@ type AppValue = {
   billingCatalog: BillingCatalog | null;
   /** `/me/catalog` respondeu 404: a carteira mantém a UI legada. */
   billingLegacy: boolean;
+  /** Entitlement do Passe de Elite decidido pelo servidor. */
+  seasonPass: SeasonPassState | null;
+  /** `/me/season-pass` respondeu 404: o app cai na UI legada sem erro técnico. */
+  seasonPassUnavailable: boolean;
   venues: Venue[];
   friends: Friend[];
   friendRequestsIncoming: FriendRequest[];
@@ -207,6 +212,7 @@ type AppValue = {
   clearQueueNotice: () => void;
   loadPass: () => Promise<void>;
   loadBillingCatalog: () => Promise<BillingCatalog | null>;
+  loadSeasonPass: () => Promise<SeasonPassState | null>;
   loadSocial: () => Promise<void>;
   loadClan: () => Promise<void>;
   loadClanMessages: (clanId: string) => Promise<ClanMessage[]>;
@@ -298,6 +304,9 @@ export function AppProvider({ children }: PropsWithChildren) {
   /** Catálogo v2; `billingLegacy` só fica true quando a rota responde 404. */
   const [billingCatalog, setBillingCatalog] = useState<BillingCatalog | null>(null);
   const [billingLegacy, setBillingLegacy] = useState(false);
+  /** Passe de Elite: o servidor manda `active`, origem, validade e oferta. */
+  const [seasonPass, setSeasonPass] = useState<SeasonPassState | null>(null);
+  const [seasonPassUnavailable, setSeasonPassUnavailable] = useState(false);
   const [venues, setVenues] = useState<Venue[]>([]);
   const [friends, setFriends] = useState<Friend[]>([]);
   const [friendRequestsIncoming, setFriendRequestsIncoming] = useState<FriendRequest[]>([]);
@@ -585,6 +594,8 @@ export function AppProvider({ children }: PropsWithChildren) {
     setPassPlans([]);
     setBillingCatalog(null);
     setBillingLegacy(false);
+    setSeasonPass(null);
+    setSeasonPassUnavailable(false);
     setVenues([]);
     setFriends([]);
     setInvites([]);
@@ -828,6 +839,27 @@ export function AppProvider({ children }: PropsWithChildren) {
       if (error instanceof ApiError && error.status === 404) {
         setBillingCatalog(null);
         setBillingLegacy(true);
+        return null;
+      }
+      throw error;
+    }
+  }, [token]);
+
+  const loadSeasonPass = useCallback(async () => {
+    if (!token) {
+      return null;
+    }
+    try {
+      const result = await api.seasonPass.state(token);
+      setSeasonPass(result);
+      setSeasonPassUnavailable(false);
+      return result;
+    } catch (error) {
+      // Demo atrás da main: sem a rota nova, a tela cai no estado legado sem
+      // mostrar erro técnico. Rede/5xx continuam visíveis para nova tentativa.
+      if (error instanceof ApiError && error.status === 404) {
+        setSeasonPass(null);
+        setSeasonPassUnavailable(true);
         return null;
       }
       throw error;
@@ -1137,6 +1169,7 @@ export function AppProvider({ children }: PropsWithChildren) {
       loadMatches(),
       loadQueue(),
       loadSeason(),
+      loadSeasonPass(),
       loadNotifications(),
       loadModerationActions(),
       loadEmail(),
@@ -1153,6 +1186,7 @@ export function AppProvider({ children }: PropsWithChildren) {
     loadMatches,
     loadQueue,
     loadSeason,
+    loadSeasonPass,
     loadNotifications,
     loadModerationActions,
     loadEmail,
@@ -1574,6 +1608,8 @@ export function AppProvider({ children }: PropsWithChildren) {
       passPlans,
       billingCatalog,
       billingLegacy,
+      seasonPass,
+      seasonPassUnavailable,
       venues,
       friends,
       friendRequestsIncoming,
@@ -1617,6 +1653,7 @@ export function AppProvider({ children }: PropsWithChildren) {
       clearQueueNotice,
       loadPass,
       loadBillingCatalog,
+      loadSeasonPass,
       loadSocial,
       loadClan,
       loadClanMessages,
@@ -1669,6 +1706,8 @@ export function AppProvider({ children }: PropsWithChildren) {
       passPlans,
       billingCatalog,
       billingLegacy,
+      seasonPass,
+      seasonPassUnavailable,
       venues,
       friends,
       friendRequestsIncoming,
@@ -1708,6 +1747,7 @@ export function AppProvider({ children }: PropsWithChildren) {
       clearQueueNotice,
       loadPass,
       loadBillingCatalog,
+      loadSeasonPass,
       loadSocial,
       loadClan,
       loadClanMessages,

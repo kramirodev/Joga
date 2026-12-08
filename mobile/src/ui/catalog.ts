@@ -45,8 +45,14 @@ export function catalogPlanPrice(plan: CatalogPlan, method: CatalogPaymentMethod
   return method === 'pix' ? plan.pix_cents : plan.card_1x_cents;
 }
 
+/** Preço do Passe de Elite; aceita a oferta de `/me/season-pass` ou o produto do catálogo. */
+type SeasonPassPricing = Pick<
+  CatalogSeasonPassProduct,
+  'pix_cents' | 'card_1x_cents' | 'card_3x_cents' | 'card_3x_installments_cents'
+>;
+
 export function seasonPassPrice(
-  product: CatalogSeasonPassProduct,
+  product: SeasonPassPricing,
   method: CatalogPaymentMethod,
   installments: number,
 ): number {
@@ -58,7 +64,7 @@ export function seasonPassPrice(
 
 /** Parcelas exatas informadas pelo serviço; nunca recalculadas no app. */
 export function seasonPassInstallmentValues(
-  product: CatalogSeasonPassProduct,
+  product: SeasonPassPricing,
   method: CatalogPaymentMethod,
   installments: number,
 ): number[] {
@@ -78,13 +84,13 @@ export function installmentValuesLabel(values: number[]): string {
 }
 
 export function catalogProductTitle(kind: CatalogProductKind): string {
-  return kind === 'season_pass' ? 'Passe de temporada' : 'Assinatura';
+  return kind === 'season_pass' ? 'Passe de Elite' : 'Assinatura';
 }
 
 const ENTITLEMENT_LABELS: Record<string, string> = {
-  season_track: 'Trilha do passe',
-  pass_track: 'Trilha do passe',
-  track: 'Trilha do passe',
+  season_track: 'Trilha do Passe de Elite',
+  pass_track: 'Trilha do Passe de Elite',
+  track: 'Trilha do Passe de Elite',
   cosmetics: 'Cosméticos e itens da temporada',
   cosmetic: 'Cosméticos e itens da temporada',
   advanced_stats: 'Estatísticas avançadas',
@@ -93,8 +99,8 @@ const ENTITLEMENT_LABELS: Record<string, string> = {
   lobby: 'Lobby privado',
   cep_search: 'Busca por CEP',
   cep: 'Busca por CEP',
-  tickets: 'Ingressos de recompensa do passe',
-  free_tickets: 'Ingressos de recompensa do passe',
+  tickets: 'Ingressos de recompensa do Passe de Elite',
+  free_tickets: 'Ingressos de recompensa do Passe de Elite',
 };
 
 export function entitlementLabel(code: string): string {

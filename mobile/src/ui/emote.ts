@@ -25,13 +25,17 @@ function catalogIsLocal(catalog: VisualCatalog): boolean {
   return version === LOCAL_CATALOG_VERSION;
 }
 
-/** Emotes que o app pode oferecer: catálogo do servidor, `kind='emote'`, `free`. */
-export function chatEmoteOptions(catalog: VisualCatalog): VisualItem[] {
+/** Emotes que o app pode oferecer: catálogo do servidor, `kind='emote'`.
+ *  `free` está sempre disponível; `pass` só quando o servidor confirma o Passe de Elite ativo. */
+export function chatEmoteOptions(catalog: VisualCatalog, passActive = false): VisualItem[] {
   if (catalogIsLocal(catalog)) {
     return [];
   }
   return catalog.items.filter(
-    (item) => item.kind === 'emote' && item.active !== false && item.unlock_state === 'free',
+    (item) =>
+      item.kind === 'emote' &&
+      item.active !== false &&
+      (item.unlock_state === 'free' || (passActive && item.unlock_state === 'pass')),
   );
 }
 

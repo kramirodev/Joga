@@ -342,31 +342,87 @@ function CatalogSubscriptionCard({ catalog }: { catalog: BillingCatalog }) {
           ))}
         </CardList>
       ) : null}
-      {catalog.season_pass ? (
-        <Card
-          tone="blue"
-          onPress={() => nav.go('season-pass')}
-          accessibilityLabel="Ver passe de temporada"
-        >
-          <Row between>
-            <Txt variant="h3">Passe de temporada</Txt>
-            <Badge tone="blue">
-              {catalog.current_season_pass
-                ? catalogStatusLabel(catalog.current_season_pass.status)
-                : 'SEPARADO'}
-            </Badge>
-          </Row>
-          <Txt variant="tiny" style={{ marginTop: 4 }}>
-            Recompensas da temporada e benefícios do passe.
-          </Txt>
-          <Txt variant="tiny" style={{ marginTop: 3 }}>
-            Pix {cents(catalog.season_pass.pix_cents)} · cartão 1x{' '}
-            {cents(catalog.season_pass.card_1x_cents)} · 3x{' '}
-            {cents(catalog.season_pass.card_3x_cents)}
-          </Txt>
-        </Card>
-      ) : null}
     </>
+  );
+}
+
+function ElitePassCard({ catalog }: { catalog: BillingCatalog | null }) {
+  const nav = useNav();
+  const { seasonPass, seasonPassUnavailable } = useApp();
+  const seasonPassLoading = !seasonPass && !seasonPassUnavailable;
+  const eliteAvailable = Boolean(seasonPass?.purchase_available && seasonPass?.offer);
+  if (seasonPassUnavailable) {
+    if (!catalog?.season_pass) {
+      return null;
+    }
+    return (
+      <Card
+        tone="blue"
+        onPress={() => nav.go('season-pass')}
+        accessibilityLabel="Ver Passe de Elite"
+      >
+        <Row between>
+          <Txt variant="h3">Passe de Elite</Txt>
+          <Badge tone="blue">
+            {catalog.current_season_pass
+              ? catalogStatusLabel(catalog.current_season_pass.status)
+              : 'SEPARADO'}
+          </Badge>
+        </Row>
+        <Txt variant="tiny" style={{ marginTop: 4 }}>
+          Recompensas da temporada e benefícios do Passe de Elite.
+        </Txt>
+        <Txt variant="tiny" style={{ marginTop: 3 }}>
+          Pix {cents(catalog.season_pass.pix_cents)} · cartão 1x{' '}
+          {cents(catalog.season_pass.card_1x_cents)} · 3x {cents(catalog.season_pass.card_3x_cents)}
+        </Txt>
+      </Card>
+    );
+  }
+  return (
+    <Card tone="blue" onPress={() => nav.go('season-pass')} accessibilityLabel="Ver Passe de Elite">
+      <Row between>
+        <Txt variant="h3">Passe de Elite</Txt>
+        <Badge
+          tone={
+            seasonPassLoading
+              ? 'default'
+              : seasonPass?.active
+                ? 'lime'
+                : eliteAvailable
+                  ? 'blue'
+                  : 'default'
+          }
+        >
+          {seasonPassLoading
+            ? 'CARREGANDO'
+            : seasonPass?.active
+              ? 'ATIVO'
+              : eliteAvailable
+                ? 'DISPONÍVEL'
+                : 'INDISPONÍVEL'}
+        </Badge>
+      </Row>
+      <Txt variant="tiny" style={{ marginTop: 4 }}>
+        {seasonPassLoading
+          ? 'Buscando o Passe de Elite.'
+          : seasonPass?.active
+            ? `${seasonPass.source === 'subscription' ? 'Incluído na assinatura' : 'Ativo'}${
+                seasonPass.expires_at ? ` · até ${dateOnly(seasonPass.expires_at)}` : ''
+              }`
+            : 'Trilha, cosméticos, CEP e rede em um passe só.'}
+      </Txt>
+      {seasonPass?.offer ? (
+        <Txt variant="tiny" style={{ marginTop: 3 }}>
+          Pix {cents(seasonPass.offer.pix_cents)} · cartão 1x{' '}
+          {cents(seasonPass.offer.card_1x_cents)} · 3x {cents(seasonPass.offer.card_3x_cents)}
+        </Txt>
+      ) : seasonPassLoading ? null : (
+        <Txt variant="tiny" style={{ marginTop: 3 }}>
+          Compra indisponível agora.
+        </Txt>
+      )}
+    </Card>
   );
 }
 
@@ -374,8 +430,16 @@ function Wallet() {
   const { palette } = useTheme();
   const nav = useNav();
   const gate = useBetaMoneyGate();
-  const { wallet, pass, loadWallet, loadPass, billingCatalog, billingLegacy, loadBillingCatalog } =
-    useApp();
+  const {
+    wallet,
+    pass,
+    loadWallet,
+    loadPass,
+    billingCatalog,
+    billingLegacy,
+    loadBillingCatalog,
+    loadSeasonPass,
+  } = useApp();
   const [loading, setLoading] = useState(true);
   const [failure, setFailure] = useState<'unavailable' | 'network' | null>(null);
   const [passFailure, setPassFailure] = useState(false);
@@ -389,6 +453,7 @@ function Wallet() {
       loadWallet(),
       loadPass().catch(() => setPassFailure(true)),
       loadBillingCatalog().catch(() => setCatalogFailure(true)),
+      loadSeasonPass().catch(() => undefined),
     ])
       .catch((error) => {
         setFailure(
@@ -413,6 +478,7 @@ function Wallet() {
           setCatalogFailure(true);
         }
       }),
+      loadSeasonPass().catch(() => undefined),
     ])
       .catch((error) => {
         if (active) {
@@ -431,7 +497,7 @@ function Wallet() {
     return () => {
       active = false;
     };
-  }, [loadBillingCatalog, loadPass, loadWallet]);
+  }, [loadBillingCatalog, loadPass, loadSeasonPass, loadWallet]);
   const retry = () => {
     void load();
   };
@@ -631,6 +697,8 @@ function Wallet() {
           </Btn>
         </Card>
       ) : null}
+
+      <ElitePassCard catalog={billingCatalog} />
 
       <View style={{ gap: 10 }}>
         <SectionTitle
