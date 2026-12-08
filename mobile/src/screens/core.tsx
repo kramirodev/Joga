@@ -108,7 +108,7 @@ import { InsigniaMark } from '../ui/InsigniaMark';
 import { AvatarSheet } from '../ui/AvatarSheet';
 import type { ScreenDef } from './types';
 import { QueueScreen, QueueSearch, SportsSearch } from './queue';
-import { LobbyKeysScreen } from './keys';
+import { LobbyKeysScreen, lobbyKeyBalance } from './keys';
 import { Icon } from '../ui/icons';
 
 const TICKET_PURCHASE_DISABLED_TEXT =
@@ -181,7 +181,31 @@ function Home() {
     catalog,
   } = useApp();
   const [now, setNow] = useState(() => Date.now());
+  const [keyBalance, setKeyBalance] = useState<number | null>(null);
+  const [keysUnavailable, setKeysUnavailable] = useState(false);
   useActiveInterval(() => setNow(Date.now()), 60_000);
+  useEffect(() => {
+    if (!session) {
+      return;
+    }
+    let active = true;
+    api.lobbyKeys
+      .get(session.accessToken)
+      .then((value) => {
+        if (active) {
+          setKeyBalance(lobbyKeyBalance(value));
+          setKeysUnavailable(false);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setKeysUnavailable(true);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [session]);
   const nextMatch = matches.find(
     (match) => !['CANCELLED', 'EXPIRED', 'FINALIZED', 'VOIDED'].includes(match.state),
   );
@@ -229,8 +253,14 @@ function Home() {
   const queueMinutes = queueEntry
     ? Math.max(0, Math.floor((now - new Date(queueEntry.created_at).getTime()) / 60_000))
     : 0;
+  const keyLabel =
+    keysUnavailable || keyBalance == null
+      ? 'Chaves'
+      : keyBalance === 1
+        ? '1 chave'
+        : `${keyBalance} chaves`;
   const bellNode = (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
       <Pressable
         onPress={() => nav.go('wallet')}
         accessibilityRole="button"
@@ -249,6 +279,31 @@ function Home() {
         <Icon name="wallet" size={14} color={palette.limeDeep} />
         <Text style={{ fontSize: 12, lineHeight: 14, fontWeight: '800', color: palette.ink }}>
           {wallet ? `${wallet.balance} ingressos` : 'Carteira'}
+        </Text>
+      </Pressable>
+      <Pressable
+        onPress={() => nav.go('lobby-keys')}
+        accessibilityRole="button"
+        accessibilityLabel={
+          keyBalance == null ? 'Chaves de lobby' : `Chaves de lobby: ${keyBalance}`
+        }
+        style={({ pressed }) => ({
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 5,
+          paddingHorizontal: 10,
+          paddingVertical: 8,
+          borderRadius: 999,
+          backgroundColor: palette.surface2,
+          opacity: pressed ? 0.85 : 1,
+        })}
+      >
+        <Icon name="lock" size={14} color={palette.limeDeep} />
+        <Text
+          numberOfLines={1}
+          style={{ fontSize: 12, lineHeight: 14, fontWeight: '800', color: palette.ink }}
+        >
+          {keyLabel}
         </Text>
       </Pressable>
       <View>
@@ -2379,7 +2434,6 @@ function ProfileMe() {
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
           {[
             { label: 'Carteira', go: 'wallet' },
-            { label: 'Chaves de lobby', go: 'lobby-keys' },
             { label: 'Estatísticas', go: 'stats' },
             { label: 'Evolução', go: 'stats-evolution' },
             { label: 'Quadras', go: 'stats-venues' },
@@ -3545,7 +3599,7 @@ export const coreScreens: ScreenDef[] = [
   { id: 'queue', tab: 'jogar', immersive: true, render: () => <QueueScreen /> },
   { id: 'queue-search', tab: 'jogar', immersive: true, render: () => <QueueSearch /> },
   { id: 'sports-search', tab: 'jogar', immersive: true, render: () => <SportsSearch /> },
-  { id: 'lobby-keys', tab: 'perfil', render: () => <LobbyKeysScreen /> },
+  { id: 'lobby-keys', tab: 'jogar', render: () => <LobbyKeysScreen /> },
   { id: 'queue-empty', tab: 'jogar', render: () => <QueueEmpty /> },
   { id: 'queue-restricted', tab: 'jogar', render: () => <QueueRestricted /> },
   { id: 'lobby-found', tab: 'jogar', render: () => <LobbyFound /> },

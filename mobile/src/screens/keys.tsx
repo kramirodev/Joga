@@ -27,7 +27,7 @@ import { displayFamily } from '../ui/theme';
 
 type LedgerFilter = 'all' | 'gained' | 'used';
 
-function balanceOf(data: LobbyKeys | null): number | null {
+export function lobbyKeyBalance(data: LobbyKeys | null): number | null {
   if (!data) {
     return null;
   }
@@ -188,7 +188,7 @@ export function LobbyKeysScreen() {
     }
   }, [loadProfile, profile, session]);
 
-  const balance = balanceOf(data);
+  const balance = lobbyKeyBalance(data);
   const expiresAt = expiryOf(data);
   const ledger = ledgerOf(data);
   const filtered = ledger.filter((entry) => filter === 'all' || entryKind(entry) === filter);
