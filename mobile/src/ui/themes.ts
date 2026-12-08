@@ -13,14 +13,17 @@ export type ThemeId =
   | 'ceu-claro';
 
 /**
- * Id reservado no aparelho para o card sem arte: fundo sólido, sem imagem.
- * Não entra em `themes` (o catálogo continua sendo o de temas do app) e nunca
- * é enviado ao servidor — o contrato de tema só carrega claro/escuro.
+ * Id do card sem arte: fundo sólido, sem imagem. Não entra em `themes` (o
+ * catálogo de artes), mas é um `theme_id` válido no servidor — o backend
+ * aceita qualquer id no padrão `^[a-z0-9][a-z0-9-]{0,39}$`.
  */
 export const SOLID_CARD_THEME_ID = 'sem-arte';
 
-/** Preferência do card: uma arte do catálogo ou o fundo sólido local. */
+/** Preferência do card: uma arte do catálogo ou o fundo sólido. */
 export type CardThemeId = ThemeId | typeof SOLID_CARD_THEME_ID;
+
+/** Card usado quando o servidor responde `theme_id` nulo (sem escolha). */
+export const DEFAULT_CARD_THEME_ID: CardThemeId = 'noite-quadra';
 
 export type Theme = {
   id: ThemeId;
