@@ -10,7 +10,6 @@ import os
 import uuid
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
 
 import pytest
 from alembic import command
@@ -105,7 +104,7 @@ def _seed_purchase_payment(connection: Connection) -> uuid.UUID:
     purchase_payment_id = uuid.uuid4()
     connection.execute(
         text("INSERT INTO users (id, tag, status) VALUES (:id, :tag, 'active')"),
-        {"id": user_id, "tag": f"#T{user_id.hex[:3].upper()}"},
+        {"id": user_id, "tag": f"#{user_id.hex[:4].upper()}"},
     )
     connection.execute(
         text(
@@ -206,7 +205,7 @@ def test_payment_fees_migration_is_additive_and_reversible(
     _insert_fee(connection, payment_id)
     connection.commit()
 
-    invalid_rows: list[dict[str, Any]] = [
+    invalid_rows = [
         {"method": "dinheiro"},
         {"installments": 0},
         {"installments": 7},

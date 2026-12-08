@@ -326,6 +326,10 @@ describe("Monitoramento", () => {
 
     expect(await screen.findByText("Tempo esgotado ao salvar reserva")).toBeInTheDocument();
 
+    const eventCell = screen.getByText("Tempo esgotado ao salvar reserva").closest("td");
+    expect(eventCell).toHaveAttribute("data-label", "Evento");
+    expect(screen.getByRole("navigation", { name: "Trilha de navegação" })).toBeInTheDocument();
+
     await user.selectOptions(screen.getByLabelText("Nível"), "error");
     await user.type(screen.getByLabelText("Busca"), "timeout");
     await user.click(screen.getByRole("button", { name: "Buscar" }));
@@ -402,6 +406,11 @@ describe("Monitoramento", () => {
     expect(await screen.findByText(/at saveBooking/)).toBeInTheDocument();
     expect(screen.getByText(/booking_id/)).toBeInTheDocument();
     expect(screen.getByText("failure")).toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "Trilha de navegação" })).toBeInTheDocument();
+    expect(screen.getByText(/Cabeçalhos de autenticação/)).toBeInTheDocument();
+
+    const stack = screen.getByLabelText("Rastreamento técnico do evento");
+    expect(stack).toHaveAttribute("tabindex", "0");
 
     const requestLink = screen.getByRole("link", { name: "Eventos da mesma requisição" });
     expect(requestLink).toHaveAttribute("href", "/admin/observability/events?request_id=req-1");

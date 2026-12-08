@@ -49,6 +49,8 @@ import type {
   MyClanRequest,
   MyRating,
   Network,
+  NetworkSummary,
+  NetworkWindowDays,
   Notification,
   PassReceipt,
   PassSubscription,
@@ -57,6 +59,7 @@ import type {
   PasskeyOptions,
   Passport,
   PlayerSearchResult,
+  PostalCode,
   Presence,
   Profile,
   Progress,
@@ -562,6 +565,19 @@ export const api = {
     },
   },
 
+  // Consulta de CEP usada no cadastro de quadras e na busca de região do
+  // Passe de Elite. O servidor autentica, aplica rate limit e devolve os
+  // endereços já normalizados; o app nunca consulta o provedor por conta própria.
+  geo: {
+    postalCode(token: string, postalCode: string, number?: string | null) {
+      const digits = postalCode.replace(/\D/g, '');
+      const suffix = number?.trim() ? qs({ number: number.trim() }) : '';
+      return call<PostalCode>(`/geo/postal-codes/${encodeURIComponent(digits)}${suffix}`, {
+        token,
+      });
+    },
+  },
+
   profile: {
     catalog() {
       return call<{ sports: Sport[] }>('/sports');
@@ -595,7 +611,7 @@ export const api = {
         token,
       });
     },
-    /** Tema do cartão público; `null` volta ao padrão do app. */
+    /** Card do perfil público; `null` volta ao card padrão. */
     updateTheme(token: string, themeId: string | null) {
       return call<{ theme_id: string | null }>('/me/theme', {
         method: 'PUT',
@@ -793,6 +809,13 @@ export const api = {
         body: { badge_id: badgeId, slot },
         token,
       });
+    },
+    /**
+     * Libera um espaço do perfil. O servidor responde 204 mesmo se o espaço já
+     * estiver vazio; 404 `slot_not_found` só para espaço fora de 1..3.
+     */
+    unequipBadge(token: string, slot: number) {
+      return call<void>(`/me/progress/badges/equip/${slot}`, { method: 'DELETE', token });
     },
     missions(token: string) {
       return call<{ week_start: string; missions: Mission[] }>('/me/progress/missions', { token });
@@ -1050,6 +1073,23 @@ export const api = {
   seasonPass: {
     state(token: string) {
       return call<SeasonPassState>('/me/season-pass', { token });
+    },
+  },
+
+  /**
+   * Resumo agregado da rede. `pass_only` é decidido no servidor: `available`
+   * vem antes de qualquer número e listas `null` significam "não liberado".
+   */
+  network: {
+    summary(
+      token: string,
+      input: { region?: string; windowDays: NetworkWindowDays } = { windowDays: 7 },
+    ) {
+      const region = input.region?.trim();
+      return call<NetworkSummary>(
+        `/network/summary${qs({ region: region || undefined, window_days: input.windowDays })}`,
+        { token },
+      );
     },
   },
 

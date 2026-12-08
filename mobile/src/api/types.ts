@@ -66,13 +66,32 @@ export type Region = {
   updated_at: string;
 };
 
+/**
+ * `GET /geo/postal-codes/{postal_code}`: endereço resolvido pelo servidor.
+ * `latitude`/`longitude` podem vir nulos; `precision = "unresolved"` avisa que
+ * o CEP existe mas não serve para posicionar a fila.
+ */
+export type PostalCode = {
+  postal_code: string;
+  street: string | null;
+  neighborhood: string | null;
+  city: string;
+  state: string;
+  country: string;
+  latitude: number | null;
+  longitude: number | null;
+  precision: string;
+  source: string;
+  resolved_at: string;
+};
+
 export type Profile = {
   user_id: string;
   display_name: string | null;
   /** Tag canônica do servidor, no formato `#A1B2C3D4` (ADR 0071). */
   tag: string;
   bio: string | null;
-  /** Tema cosmético do cartão; `null` deixa o app usar o claro/escuro do sistema. */
+  /** Card do perfil; `null` = sem escolha, o app usa o card padrão. */
   theme_id: string | null;
   sports: UserSport[];
   availability: Availability[];
@@ -380,6 +399,11 @@ export type Insignia = {
   season_code: string | null;
   equipped_slot: number | null;
   awarded_at: string | null;
+  /**
+   * Id equipável do badge, o mesmo aceito por `PUT /me/progress/badges/equip`.
+   * `null` quando o servidor não tem o id (bloqueada ou ainda não emitida).
+   */
+  badge_id: string | null;
 };
 
 export type Mission = {
@@ -750,6 +774,85 @@ export type Network = {
   own_hours: string[];
   venues: { space_id: string; name: string; matches: number; level: string }[];
   cells: { space_id: string; space_name: string; band: string; matches: number; level: string }[];
+};
+
+/** Janelas aceitas pelo contrato de `/network/summary`. */
+export type NetworkWindowDays = 7 | 30;
+
+export type NetworkBestSlot = {
+  band: string;
+  bookings: number;
+  free_seats: number;
+};
+
+export type NetworkCourt = {
+  court_id: string;
+  name: string;
+  city: string | null;
+  state: string | null;
+  matches: number;
+  lobbies: number;
+  best_slots: NetworkBestSlot[];
+};
+
+export type NetworkMovementPoint = {
+  date: string;
+  matches: number;
+  lobbies: number;
+};
+
+export type NetworkDensityCell = {
+  court_id: string;
+  court_name: string;
+  city: string | null;
+  state: string | null;
+  band: string;
+  matches: number;
+  level: string;
+};
+
+export type NetworkStrongestCourt = {
+  court_id: string;
+  name: string;
+  city: string | null;
+  state: string | null;
+  matches: number;
+  level: string;
+};
+
+export type NetworkOccupancy = {
+  court_id: string;
+  name: string;
+  bookings: number;
+  seats: number;
+  filled_seats: number;
+  occupancy_rate: number;
+};
+
+/**
+ * Bloco pago do resumo. `null` é ausência de liberação, nunca zero: só leia as
+ * listas quando `available` for `true`.
+ */
+export type NetworkPassOnly = {
+  available: boolean;
+  reason: string | null;
+  density: NetworkDensityCell[] | null;
+  strongest_courts: NetworkStrongestCourt[] | null;
+  occupancy: NetworkOccupancy[] | null;
+};
+
+export type NetworkSummary = {
+  generated_at: string;
+  updated_on: string;
+  window_days: number;
+  region: string | null;
+  sample_size: number;
+  minimum_sample: number;
+  available: boolean;
+  reason: string | null;
+  courts: NetworkCourt[];
+  movement: NetworkMovementPoint[];
+  pass_only: NetworkPassOnly;
 };
 
 export type BookingParticipant = {

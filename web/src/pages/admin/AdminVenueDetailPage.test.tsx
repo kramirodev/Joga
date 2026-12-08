@@ -156,6 +156,9 @@ describe("AdminVenueDetailPage", () => {
     renderPage();
 
     expect(await screen.findByRole("heading", { name: "Arena Pública" })).toBeInTheDocument();
+    expect(screen.getByText("Rua das Quadras, 10")).toBeInTheDocument();
+    expect(screen.getByText("20000-000")).toBeInTheDocument();
+    expect(screen.getByText("Pública")).toBeInTheDocument();
     await user.click(await screen.findByRole("button", { name: "Editar espaço Quadra 1" }));
 
     const name = screen.getByLabelText("Nome do espaço");
@@ -212,6 +215,45 @@ describe("AdminVenueDetailPage", () => {
         reason: "Abertura da agenda",
       });
     });
+  });
+
+  it("mostra janela e expediente com horários por extenso", async () => {
+    stubApi();
+    const base = vi.mocked(fetch).getMockImplementation();
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = new URL(String(input), "http://joga.local").pathname;
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (path === "/api/v1/admin/venues/venue-1/availability" && method === "GET") {
+        return jsonResponse([
+          {
+            id: "availability-1",
+            space_id: "space-1",
+            weekday: 1,
+            start_time: "08:00:00",
+            end_time: "22:00:00",
+            price_cents: 12000,
+            slot_minutes: 60,
+          },
+        ]);
+      }
+      if (path === "/api/v1/admin/venues/venue-1/business-hours" && method === "GET") {
+        return jsonResponse([
+          { id: "hours-1", weekday: 1, opens_at: "06:00:00", closes_at: "23:00:00" },
+        ]);
+      }
+      if (!base) throw new Error("fetch sem implementação base");
+      return base(input, init);
+    });
+
+    const user = userEvent.setup();
+    renderPage();
+
+    await screen.findByRole("heading", { name: "Arena Pública" });
+    await user.click(screen.getByRole("tab", { name: "Agenda" }));
+
+    expect(await screen.findByText("06:00 às 23:00")).toBeInTheDocument();
+    expect(screen.getByText(/08:00 às 22:00/)).toBeInTheDocument();
+    expect(screen.getByText(/vaga de 60 min/)).toBeInTheDocument();
   });
 
   it("abre as fotos da quadra da plataforma", async () => {

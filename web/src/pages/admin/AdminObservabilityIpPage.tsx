@@ -3,7 +3,7 @@ import { Link, useParams } from "react-router-dom";
 
 import { EmptyState, SkeletonList } from "../../components/Feedback";
 import { MapPinIcon } from "../../components/ui/Icons";
-import { PageHeader, SectionHeading } from "../../components/ui/PageHeader";
+import { PageHeader, SectionHeading, Breadcrumbs } from "../../components/ui/PageHeader";
 import { api } from "../../lib/api";
 import { formatDate, shortId } from "../../lib/format";
 import { formatCount, observabilityPollInterval } from "../../lib/observability";
@@ -34,12 +34,22 @@ export function AdminObservabilityIpPage() {
   return (
     <>
       <PageHeader
+        className="admin-observability__header"
         eyebrow="JOGA y ADMINISTRAÇÃO"
         title="Endereço IP"
         description={
           <>
             Eventos registrados para <CopyableValue value={ip} label="endereço IP" />.
           </>
+        }
+        meta={
+          <Breadcrumbs
+            items={[
+              { label: "Monitoramento", to: "/admin/observability" },
+              { label: "Eventos", to: "/admin/observability/events" },
+              { label: "Endereço IP" },
+            ]}
+          />
         }
         actions={
           <div className="admin-actions admin-actions--inline">
@@ -55,16 +65,16 @@ export function AdminObservabilityIpPage() {
       />
 
       {ipQuery.error ? (
-        <section className="card">
+        <section className="card admin-observability">
           <ObservabilityQueryError error={ipQuery.error} onRetry={() => void ipQuery.refetch()} />
         </section>
       ) : ipQuery.isPending ? (
-        <section className="card">
+        <section className="card admin-observability">
           <SkeletonList rows={5} label="Carregando endereço..." />
         </section>
       ) : report ? (
         <>
-          <section className="card">
+          <section className="card admin-observability">
             <SectionHeading
               title="Resumo do endereço"
               description="Primeiro e último registro, volume de eventos e contas associadas."
@@ -135,7 +145,7 @@ export function AdminObservabilityIpPage() {
             )}
           </section>
 
-          <section className="card">
+          <section className="card admin-observability">
             <SectionHeading
               title="Eventos registrados"
               description="Cronologia do mais recente para o mais antigo."
@@ -154,7 +164,7 @@ export function AdminObservabilityIpPage() {
             )}
           </section>
 
-          <section className="card">
+          <section className="card admin-observability">
             <ExportControls filters={{ ip: report.ip }} />
           </section>
         </>

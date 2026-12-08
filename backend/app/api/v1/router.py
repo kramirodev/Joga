@@ -24,6 +24,7 @@ from app.api.v1.lobby_keys import router as lobby_keys_router
 from app.api.v1.matches import router as matches_router
 from app.api.v1.matchmaking import router as matchmaking_router
 from app.api.v1.moderation import router as moderation_router
+from app.api.v1.network import router as network_router
 from app.api.v1.notifications import router as notifications_router
 from app.api.v1.observability_client import router as observability_client_router
 from app.api.v1.organizations import router as organizations_router
@@ -85,6 +86,7 @@ api_router.include_router(chat_router)
 api_router.include_router(social_router)
 api_router.include_router(clans_router)
 api_router.include_router(stats_router)
+api_router.include_router(network_router)
 api_router.include_router(notifications_router)
 api_router.include_router(observability_client_router)
 api_router.include_router(moderation_router)
