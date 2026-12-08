@@ -345,4 +345,45 @@ describe("OverviewPanel — visão geral da organização", () => {
     await user.click(await screen.findByRole("button", { name: "Ver contestações" }));
     expect(onOpenTab).toHaveBeenCalledWith("financial", { disputeStatus: "OPEN" });
   });
+
+  it("no celular mostra a fila de atenção antes do resumo", async () => {
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn((query: string) => ({
+        matches: true,
+        media: query,
+        onchange: null,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    );
+    stubApi();
+    renderOverview();
+
+    expect(await screen.findByText("2 solicitações aguardando resposta")).toBeInTheDocument();
+
+    const attention = document.querySelector(".overview-attention");
+    const kpis = document.querySelector(".overview-kpis");
+    expect(attention).not.toBeNull();
+    expect(kpis).not.toBeNull();
+    expect(
+      attention!.compareDocumentPosition(kpis!) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("no desktop mantém o resumo antes da fila de atenção", async () => {
+    stubApi();
+    renderOverview();
+
+    expect(await screen.findByText("2 solicitações aguardando resposta")).toBeInTheDocument();
+
+    const attention = document.querySelector(".overview-attention");
+    const kpis = document.querySelector(".overview-kpis");
+    expect(
+      kpis!.compareDocumentPosition(attention!) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
 });

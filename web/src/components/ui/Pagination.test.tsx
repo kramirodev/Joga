@@ -1,3 +1,4 @@
+import { createRef } from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
@@ -27,5 +28,26 @@ describe("Pagination", () => {
 
     rerender(<Pagination total={0} limit={50} offset={0} onChange={vi.fn()} />);
     expect(screen.queryByRole("navigation", { name: "Paginação" })).not.toBeInTheDocument();
+  });
+
+  it("devolve o foco à lista e rola ao topo sem animação", async () => {
+    const user = userEvent.setup();
+    const listRef = createRef<HTMLDivElement>();
+    render(
+      <>
+        <div ref={listRef} data-testid="lista" tabIndex={-1} />
+        <Pagination total={120} limit={50} offset={0} onChange={vi.fn()} focusTargetRef={listRef} />
+      </>,
+    );
+
+    const list = screen.getByTestId("lista");
+    const scrollIntoView = vi.fn();
+    list.scrollIntoView = scrollIntoView;
+
+    await user.click(screen.getByRole("button", { name: "Próxima" }));
+
+    expect(list).toHaveFocus();
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: "start", behavior: "instant" });
+    expect(screen.getByRole("status")).toHaveTextContent("Página 1 de 3");
   });
 });

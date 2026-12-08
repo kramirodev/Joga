@@ -191,6 +191,31 @@ describe("BookingsPanel — ações destrutivas mostram qual reserva", () => {
     expect(within(dialog).getByText(money(requestedBooking.price_cents))).toBeInTheDocument();
   });
 
+  it("agrupa as ações secundárias em Mais ações no celular", () => {
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn((query: string) => ({
+        matches: true,
+        media: query,
+        onchange: null,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    );
+    renderPanel(requestedBooking);
+
+    const maisAcoes = document.querySelector<HTMLDetailsElement>("details.more-actions");
+    expect(maisAcoes).not.toBeNull();
+    expect(maisAcoes!.querySelector("summary")).toHaveTextContent("Mais ações");
+    expect(
+      within(maisAcoes as HTMLElement).getByRole("button", { name: "Recusar" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Aceitar solicitação" })).toBeInTheDocument();
+  });
+
   it("mostra data, quadra e valor ao cancelar pela quadra", async () => {
     const user = userEvent.setup();
     renderPanel();

@@ -1,5 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState, type FormEvent } from "react";
+import { useMemo, useRef, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 
 import { EmptyState, ErrorNotice, InfoNotice, SkeletonList } from "../../components/Feedback";
@@ -25,6 +25,7 @@ import {
 } from "../../lib/format";
 import { DEFAULT_COUNTRY, toE164 } from "../../lib/phone";
 import { latestUpdateAt, queryKeys } from "../../lib/query";
+import { useCompactLayout } from "../../lib/useCompactLayout";
 import {
   cnpjError,
   formatCnpj,
@@ -32,7 +33,13 @@ import {
   pixKeyError,
   type PixKeyType,
 } from "../../lib/validation";
-import type { Organization, Receivable } from "../../types";
+import type {
+  FinancialDisputeListResponse,
+  FinancialStatementListResponse,
+  Organization,
+  Receivable,
+  ReceivableListResponse,
+} from "../../types";
 import { BookingFinancialDialog } from "./BookingFinancialDialog";
 
 const PIX_TYPE_LABELS: Record<PixKeyType, string> = {
@@ -103,6 +110,16 @@ export function FinancialPanel({ organization }: { organization: Organization })
   const queryClient = useQueryClient();
   const toast = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
+  const compact = useCompactLayout();
+  const receivablesListRef = useRef<HTMLUListElement>(null);
+  const statementListRef = useRef<HTMLUListElement>(null);
+  const disputesListRef = useRef<HTMLUListElement>(null);
+  const [retained, setRetained] = useState<{
+    organizationId: string;
+    receivables?: ReceivableListResponse;
+    statement?: FinancialStatementListResponse;
+    disputes?: FinancialDisputeListResponse;
+  }>(() => ({ organizationId: organization.id }));
   const receivableStatus = statusFromParam(searchParams.get("receivableStatus"), RECEIVABLE_STATUS);
   const receivablePage = parsePage(searchParams.get("receivablePage"));
   const receivableOffset = (receivablePage - 1) * PAGE_SIZE;
@@ -179,14 +196,51 @@ export function FinancialPanel({ organization }: { organization: Organization })
   });
 
   const summary = summaryQuery.data;
-  const receivables = receivablesQuery.data?.receivables ?? [];
-  const receivablesTotal = receivablesQuery.data?.total ?? 0;
-  const statement = statementQuery.data?.entries ?? [];
-  const statementTotal = statementQuery.data?.total ?? 0;
-  const disputes = disputesQuery.data?.disputes ?? [];
-  const disputesTotal = disputesQuery.data?.total ?? 0;
-  const error =
-    summaryQuery.error ?? receivablesQuery.error ?? statementQuery.error ?? disputesQuery.error;
+  // `keepPreviousData` some quando a consulta falha. Guardar a última resposta
+  // bem-sucedida mantém a lista antiga visível no erro (com um aviso local),
+  // em vez de trocar o que era verdade por uma tela vazia. A atualização é
+  // derivada no render (padrão do React para estado que depende de props).
+  if (
+    retained.organizationId !== organization.id ||
+    (receivablesQuery.data !== undefined && receivablesQuery.data !== retained.receivables) ||
+    (statementQuery.data !== undefined && statementQuery.data !== retained.statement) ||
+    (disputesQuery.data !== undefined && disputesQuery.data !== retained.disputes)
+  ) {
+    setRetained((previous) => {
+      if (previous.organizationId !== organization.id) {
+        return {
+          organizationId: organization.id,
+          receivables: receivablesQuery.data,
+          statement: statementQuery.data,
+          disputes: disputesQuery.data,
+        };
+      }
+      return {
+        organizationId: organization.id,
+        receivables: receivablesQuery.data ?? previous.receivables,
+        statement: statementQuery.data ?? previous.statement,
+        disputes: disputesQuery.data ?? previous.disputes,
+      };
+    });
+  }
+  const receivablesData =
+    receivablesQuery.data ??
+    (retained.organizationId === organization.id ? retained.receivables : undefined);
+  const statementData =
+    statementQuery.data ??
+    (retained.organizationId === organization.id ? retained.statement : undefined);
+  const disputesData =
+    disputesQuery.data ??
+    (retained.organizationId === organization.id ? retained.disputes : undefined);
+  const receivables = receivablesData?.receivables ?? [];
+  const receivablesTotal = receivablesData?.total ?? 0;
+  const statement = statementData?.entries ?? [];
+  const statementTotal = statementData?.total ?? 0;
+  const disputes = disputesData?.disputes ?? [];
+  const disputesTotal = disputesData?.total ?? 0;
+  const hasReceivables = receivablesData !== undefined;
+  const hasStatement = statementData !== undefined;
+  const hasDisputes = disputesData !== undefined;
   const loading =
     summaryQuery.isPending ||
     receivablesQuery.isPending ||
@@ -199,12 +253,13 @@ export function FinancialPanel({ organization }: { organization: Organization })
     statementQuery.dataUpdatedAt,
     disputesQuery.dataUpdatedAt,
   );
-  const fetching =
-    summaryQuery.isFetching ||
-    commissionMonthQuery.isFetching ||
-    receivablesQuery.isFetching ||
-    statementQuery.isFetching ||
-    disputesQuery.isFetching;
+  // O frescor global cobre o resumo; cada lista anuncia o próprio refetch no
+  // lugar em que a dúvida acontece (não repete "Atualizando…" para a tela toda).
+  const summaryFetching = summaryQuery.isFetching || commissionMonthQuery.isFetching;
+  const receivablesFetching = receivablesQuery.isFetching && hasReceivables;
+  const statementFetching = statementQuery.isFetching && hasStatement;
+  const disputesFetching = disputesQuery.isFetching && hasDisputes;
+  const summaryError = summaryQuery.error ?? commissionMonthQuery.error;
 
   const invalidateFinancial = async () => {
     await Promise.all([
@@ -333,18 +388,16 @@ export function FinancialPanel({ organization }: { organization: Organization })
         <SectionHeading
           title="Financeiro"
           description="Repasses ao fornecedor, destino do PIX e extrato das reservas."
-          actions={<DataFreshness updatedAt={updatedAt} fetching={fetching} />}
+          actions={<DataFreshness updatedAt={updatedAt} fetching={summaryFetching} />}
         />
 
-        {error ? (
+        {summaryError ? (
           <ErrorNotice
-            message={formatError(error)}
-            requestId={requestIdOf(error)}
+            message={formatError(summaryError)}
+            requestId={requestIdOf(summaryError)}
             onRetry={() => {
               void summaryQuery.refetch();
-              void receivablesQuery.refetch();
-              void statementQuery.refetch();
-              void disputesQuery.refetch();
+              void commissionMonthQuery.refetch();
             }}
           />
         ) : null}
@@ -603,6 +656,12 @@ export function FinancialPanel({ organization }: { organization: Organization })
         <SectionHeading
           title="Repasses ao fornecedor"
           description="O valor exibido é devido ao estabelecimento. A liquidação é simulada no ledger; não há transferência real."
+          actions={
+            <DataFreshness
+              updatedAt={receivablesQuery.dataUpdatedAt}
+              fetching={receivablesFetching}
+            />
+          }
         />
         <div className="segmented segmented--wrap" role="group" aria-label="Filtrar repasses">
           {RECEIVABLE_STATUS.map((option) => (
@@ -621,20 +680,43 @@ export function FinancialPanel({ organization }: { organization: Organization })
             </button>
           ))}
         </div>
-        {receivablesQuery.isPending ? (
+        {compact ? (
+          <Pagination
+            total={receivablesTotal}
+            limit={PAGE_SIZE}
+            offset={receivableOffset}
+            onChange={(offset) =>
+              updateFilters({
+                receivablePage: offset === 0 ? null : String(offset / PAGE_SIZE + 1),
+              })
+            }
+            disabled={receivablesQuery.isFetching}
+            focusTargetRef={receivablesListRef}
+          />
+        ) : null}
+        {receivablesQuery.isPending && !hasReceivables ? (
           <SkeletonList rows={2} label="Carregando repasses..." />
-        ) : receivablesQuery.error ? (
+        ) : null}
+        {receivablesQuery.error ? (
           <ErrorNotice
             message={formatError(receivablesQuery.error)}
             requestId={requestIdOf(receivablesQuery.error)}
             onRetry={() => void receivablesQuery.refetch()}
           />
-        ) : receivables.length === 0 ? (
+        ) : null}
+        {hasReceivables && receivables.length === 0 && !receivablesQuery.error ? (
           <EmptyState title="Nenhum repasse">
             Reservas concluídas aparecem aqui quando houver valor liberável.
           </EmptyState>
-        ) : (
-          <ul className="booking-list">
+        ) : null}
+        {receivables.length > 0 ? (
+          <ul
+            className="booking-list"
+            ref={receivablesListRef}
+            tabIndex={-1}
+            aria-label="Repasses ao fornecedor"
+            aria-busy={receivablesFetching || undefined}
+          >
             {receivables.map((item) => (
               <li key={item.release_id} className="booking-card">
                 <div className="booking-card__top">
@@ -706,24 +788,30 @@ export function FinancialPanel({ organization }: { organization: Organization })
               </li>
             ))}
           </ul>
+        ) : null}
+        {compact ? null : (
+          <Pagination
+            total={receivablesTotal}
+            limit={PAGE_SIZE}
+            offset={receivableOffset}
+            onChange={(offset) =>
+              updateFilters({
+                receivablePage: offset === 0 ? null : String(offset / PAGE_SIZE + 1),
+              })
+            }
+            disabled={receivablesQuery.isFetching}
+            focusTargetRef={receivablesListRef}
+          />
         )}
-        <Pagination
-          total={receivablesTotal}
-          limit={PAGE_SIZE}
-          offset={receivableOffset}
-          onChange={(offset) =>
-            updateFilters({
-              receivablePage: offset === 0 ? null : String(offset / PAGE_SIZE + 1),
-            })
-          }
-          disabled={receivablesQuery.isFetching}
-        />
       </div>
 
       <div className="card">
         <SectionHeading
           title="Contestações"
           description="Canal do estabelecimento. A decisão é da equipe JOGA e fica registrada com justificativa."
+          actions={
+            <DataFreshness updatedAt={disputesQuery.dataUpdatedAt} fetching={disputesFetching} />
+          }
         />
         <div className="segmented segmented--wrap" role="group" aria-label="Filtrar contestações">
           {DISPUTE_STATUS.map((option) => (
@@ -740,20 +828,43 @@ export function FinancialPanel({ organization }: { organization: Organization })
             </button>
           ))}
         </div>
-        {disputesQuery.isPending ? (
+        {compact ? (
+          <Pagination
+            total={disputesTotal}
+            limit={PAGE_SIZE}
+            offset={disputeOffset}
+            onChange={(offset) =>
+              updateFilters({
+                disputePage: offset === 0 ? null : String(offset / PAGE_SIZE + 1),
+              })
+            }
+            disabled={disputesQuery.isFetching}
+            focusTargetRef={disputesListRef}
+          />
+        ) : null}
+        {disputesQuery.isPending && !hasDisputes ? (
           <SkeletonList rows={2} label="Carregando contestações..." />
-        ) : disputesQuery.error ? (
+        ) : null}
+        {disputesQuery.error ? (
           <ErrorNotice
             message={formatError(disputesQuery.error)}
             requestId={requestIdOf(disputesQuery.error)}
             onRetry={() => void disputesQuery.refetch()}
           />
-        ) : disputes.length === 0 ? (
+        ) : null}
+        {hasDisputes && disputes.length === 0 && !disputesQuery.error ? (
           <EmptyState title="Nenhuma contestação">
             Contestações abertas pelo estabelecimento aparecem aqui com prazo e decisão.
           </EmptyState>
-        ) : (
-          <ul className="booking-list">
+        ) : null}
+        {disputes.length > 0 ? (
+          <ul
+            className="booking-list"
+            ref={disputesListRef}
+            tabIndex={-1}
+            aria-label="Contestações"
+            aria-busy={disputesFetching || undefined}
+          >
             {disputes.map((item) => (
               <li key={item.id} className="booking-card">
                 <div className="booking-card__top">
@@ -801,39 +912,68 @@ export function FinancialPanel({ organization }: { organization: Organization })
               </li>
             ))}
           </ul>
+        ) : null}
+        {compact ? null : (
+          <Pagination
+            total={disputesTotal}
+            limit={PAGE_SIZE}
+            offset={disputeOffset}
+            onChange={(offset) =>
+              updateFilters({
+                disputePage: offset === 0 ? null : String(offset / PAGE_SIZE + 1),
+              })
+            }
+            disabled={disputesQuery.isFetching}
+            focusTargetRef={disputesListRef}
+          />
         )}
-        <Pagination
-          total={disputesTotal}
-          limit={PAGE_SIZE}
-          offset={disputeOffset}
-          onChange={(offset) =>
-            updateFilters({
-              disputePage: offset === 0 ? null : String(offset / PAGE_SIZE + 1),
-            })
-          }
-          disabled={disputesQuery.isFetching}
-        />
       </div>
 
       <div className="card">
         <SectionHeading
           title="Extrato do fornecedor"
           description="Lançamentos que afetam a conta da quadra. A comissão do JOGA não é linha deste extrato."
+          actions={
+            <DataFreshness updatedAt={statementQuery.dataUpdatedAt} fetching={statementFetching} />
+          }
         />
-        {statementQuery.isPending ? (
+        {compact ? (
+          <Pagination
+            total={statementTotal}
+            limit={PAGE_SIZE}
+            offset={statementOffset}
+            onChange={(offset) =>
+              updateFilters({
+                statementPage: offset === 0 ? null : String(offset / PAGE_SIZE + 1),
+              })
+            }
+            disabled={statementQuery.isFetching}
+            focusTargetRef={statementListRef}
+          />
+        ) : null}
+        {statementQuery.isPending && !hasStatement ? (
           <SkeletonList rows={2} label="Carregando extrato..." />
-        ) : statementQuery.error ? (
+        ) : null}
+        {statementQuery.error ? (
           <ErrorNotice
             message={formatError(statementQuery.error)}
             requestId={requestIdOf(statementQuery.error)}
             onRetry={() => void statementQuery.refetch()}
           />
-        ) : statement.length === 0 ? (
+        ) : null}
+        {hasStatement && statement.length === 0 && !statementQuery.error ? (
           <EmptyState title="Extrato vazio">
             Pagamentos, reembolsos e repasses aparecem aqui.
           </EmptyState>
-        ) : (
-          <ul className="booking-list">
+        ) : null}
+        {statement.length > 0 ? (
+          <ul
+            className="booking-list"
+            ref={statementListRef}
+            tabIndex={-1}
+            aria-label="Extrato do fornecedor"
+            aria-busy={statementFetching || undefined}
+          >
             {statement.map((entry) => (
               <li key={entry.id} className="booking-card booking-card--compact">
                 <div className="booking-card__top">
@@ -875,18 +1015,21 @@ export function FinancialPanel({ organization }: { organization: Organization })
               </li>
             ))}
           </ul>
+        ) : null}
+        {compact ? null : (
+          <Pagination
+            total={statementTotal}
+            limit={PAGE_SIZE}
+            offset={statementOffset}
+            onChange={(offset) =>
+              updateFilters({
+                statementPage: offset === 0 ? null : String(offset / PAGE_SIZE + 1),
+              })
+            }
+            disabled={statementQuery.isFetching}
+            focusTargetRef={statementListRef}
+          />
         )}
-        <Pagination
-          total={statementTotal}
-          limit={PAGE_SIZE}
-          offset={statementOffset}
-          onChange={(offset) =>
-            updateFilters({
-              statementPage: offset === 0 ? null : String(offset / PAGE_SIZE + 1),
-            })
-          }
-          disabled={statementQuery.isFetching}
-        />
       </div>
 
       {detailBookingId ? (

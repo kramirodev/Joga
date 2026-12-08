@@ -15,6 +15,7 @@ import {
   verificationStatusLabel,
 } from "../../lib/format";
 import { latestUpdateAt, queryKeys } from "../../lib/query";
+import { useCompactLayout } from "../../lib/useCompactLayout";
 import { usePendingBookingRequests } from "../../lib/usePendingBookingRequests";
 import { formatCnpj } from "../../lib/validation";
 import type { Organization } from "../../types";
@@ -95,6 +96,7 @@ export function OverviewPanel({
   onVerify: () => void;
   onOpenTab: (tab: OverviewTab, params?: OverviewTabParams) => void;
 }) {
+  const compact = useCompactLayout();
   const { windowStart, windowEnd, monthStart, monthEnd, monthLabel } = useMemo(() => {
     const current = new Date();
     return {
@@ -178,191 +180,191 @@ export function OverviewPanel({
     }
   }
 
-  return (
-    <div className="overview">
-      <div className="overview-kpis">
-        <div className="kpi-grid">
-          <KpiCard
-            id="kpi-requests"
-            label="Solicitações para responder"
-            value={pendingRequests.isError ? "—" : pendingTotal}
-            context="Reservas aguardando a sua resposta"
-            action="Abrir reservas"
-            disabled={pendingRequests.isPending}
-            onOpen={() => onOpenTab("bookings", { status: "REQUESTED" })}
-          />
+  const kpiSection = (
+    <div className="overview-kpis">
+      <div className="kpi-grid">
+        <KpiCard
+          id="kpi-requests"
+          label="Solicitações para responder"
+          value={pendingRequests.isError ? "—" : pendingTotal}
+          context="Reservas aguardando a sua resposta"
+          action="Abrir reservas"
+          disabled={pendingRequests.isPending}
+          onOpen={() => onOpenTab("bookings", { status: "REQUESTED" })}
+        />
 
-          <KpiCard
-            id="kpi-confirmed"
-            label="Reservas confirmadas (7 dias)"
-            value={upcomingQuery.error ? "—" : (upcomingQuery.data?.total ?? 0)}
-            context="Compromissos já confirmados"
-            action="Ver agenda"
-            disabled={upcomingQuery.isPending}
-            onOpen={() =>
-              onOpenTab("bookings", {
-                status: "CONFIRMED",
-                from: windowStart,
-                to: windowEnd,
-              })
-            }
-          />
-
-          <KpiCard
-            id="kpi-revenue"
-            label={`Valor do espaço confirmado em ${monthLabel}`}
-            value={
-              commissionQuery.error
-                ? "—"
-                : commissionQuery.isPending
-                  ? "…"
-                  : formatMoney(commissionQuery.data?.totals.venue_price_cents ?? 0)
-            }
-            context="Valor do espaço confirmado no mês"
-            action="Abrir financeiro"
-            disabled={commissionQuery.isPending}
-            onOpen={() => onOpenTab("financial")}
-          />
-
-          <KpiCard
-            id="kpi-payouts"
-            label="Repasses a liberar"
-            value={moneyOrDash(
-              summary?.pending_release_cents,
-              summaryQuery.isPending,
-              !!summaryQuery.error,
-            )}
-            context="Saldo ainda não repassado; contestações suspendem a liberação"
-            action="Ver datas de liberação"
-            disabled={summaryQuery.isPending}
-            onOpen={() => onOpenTab("financial", { receivableStatus: "PENDING" })}
-          />
-        </div>
-        <DataFreshness updatedAt={updatedAt} fetching={fetching} />
-      </div>
-
-      <section className="card">
-        <SectionHeading
-          title="Precisa da sua atenção"
-          description={
-            attentionCount > 0
-              ? "Pendências que dependem de uma ação sua nesta organização."
-              : "Nada pendente agora."
+        <KpiCard
+          id="kpi-confirmed"
+          label="Reservas confirmadas (7 dias)"
+          value={upcomingQuery.error ? "—" : (upcomingQuery.data?.total ?? 0)}
+          context="Compromissos já confirmados"
+          action="Ver agenda"
+          disabled={upcomingQuery.isPending}
+          onOpen={() =>
+            onOpenTab("bookings", {
+              status: "CONFIRMED",
+              from: windowStart,
+              to: windowEnd,
+            })
           }
         />
-        {pendingRequests.isPending || summaryQuery.isPending ? (
-          <SkeletonList rows={2} label="Verificando pendências..." />
-        ) : attentionCount === 0 ? (
-          <p className="overview-empty">
-            <span className="material-symbols-outlined" aria-hidden="true">
-              check_circle
-            </span>
-            Tudo em dia. Nenhuma solicitação, verificação ou repasse esperando você.
-          </p>
-        ) : (
-          <ul className="attention-list">
-            {pendingTotal > 0 ? (
-              <li>
-                <span className="attention-list__mark" aria-hidden="true">
-                  {pendingTotal}
-                </span>
-                <span>
-                  <strong>
-                    {pendingTotal === 1
-                      ? "1 solicitação aguardando resposta"
-                      : `${pendingTotal} solicitações aguardando resposta`}
-                  </strong>
-                  <small>Responder a tempo mantém a agenda e os jogadores alinhados.</small>
-                </span>
+
+        <KpiCard
+          id="kpi-revenue"
+          label={`Valor do espaço confirmado em ${monthLabel}`}
+          value={
+            commissionQuery.error
+              ? "—"
+              : commissionQuery.isPending
+                ? "…"
+                : formatMoney(commissionQuery.data?.totals.venue_price_cents ?? 0)
+          }
+          context="Valor do espaço confirmado no mês"
+          action="Abrir financeiro"
+          disabled={commissionQuery.isPending}
+          onOpen={() => onOpenTab("financial")}
+        />
+
+        <KpiCard
+          id="kpi-payouts"
+          label="Repasses a liberar"
+          value={moneyOrDash(
+            summary?.pending_release_cents,
+            summaryQuery.isPending,
+            !!summaryQuery.error,
+          )}
+          context="Saldo ainda não repassado; contestações suspendem a liberação"
+          action="Ver datas de liberação"
+          disabled={summaryQuery.isPending}
+          onOpen={() => onOpenTab("financial", { receivableStatus: "PENDING" })}
+        />
+      </div>
+      <DataFreshness updatedAt={updatedAt} fetching={fetching} />
+    </div>
+  );
+
+  const attentionSection = (
+    <section className="card overview-attention">
+      <SectionHeading
+        title="Precisa da sua atenção"
+        description={
+          attentionCount > 0
+            ? "Pendências que dependem de uma ação sua nesta organização."
+            : "Nada pendente agora."
+        }
+      />
+      {pendingRequests.isPending || summaryQuery.isPending ? (
+        <SkeletonList rows={2} label="Verificando pendências..." />
+      ) : attentionCount === 0 ? (
+        <p className="overview-empty">
+          <span className="material-symbols-outlined" aria-hidden="true">
+            check_circle
+          </span>
+          Tudo em dia. Nenhuma solicitação, verificação ou repasse esperando você.
+        </p>
+      ) : (
+        <ul className="attention-list">
+          {pendingTotal > 0 ? (
+            <li>
+              <span className="attention-list__mark" aria-hidden="true">
+                {pendingTotal}
+              </span>
+              <span>
+                <strong>
+                  {pendingTotal === 1
+                    ? "1 solicitação aguardando resposta"
+                    : `${pendingTotal} solicitações aguardando resposta`}
+                </strong>
+                <small>Responder a tempo mantém a agenda e os jogadores alinhados.</small>
+              </span>
+              <button
+                type="button"
+                className="button button--small button--ghost"
+                onClick={() => onOpenTab("bookings", { status: "REQUESTED" })}
+              >
+                Responder
+              </button>
+            </li>
+          ) : null}
+          {failedReleasePending ? (
+            <li>
+              <span className="attention-list__mark attention-list__mark--warn" aria-hidden="true">
+                !
+              </span>
+              <span>
+                <strong>{formatMoney(failedReleaseCents)} em repasse com falha</strong>
+                <small>Exige conferência antes de uma nova tentativa de repasse.</small>
+              </span>
+              <button
+                type="button"
+                className="button button--small button--ghost"
+                onClick={() => onOpenTab("financial", { receivableStatus: "FAILED" })}
+              >
+                Conferir no financeiro
+              </button>
+            </li>
+          ) : null}
+          {payoutPending ? (
+            <li>
+              <span className="attention-list__mark attention-list__mark--warn" aria-hidden="true">
+                !
+              </span>
+              <span>
+                <strong>Destino de repasse não configurado</strong>
+                <small>Sem o destino, os repasses da quadra não podem ser liberados.</small>
+              </span>
+              <button
+                type="button"
+                className="button button--small button--ghost"
+                onClick={() => onOpenTab("financial")}
+              >
+                Configurar
+              </button>
+            </li>
+          ) : null}
+          {cnpjPending ? (
+            <li>
+              <span className="attention-list__mark attention-list__mark--warn" aria-hidden="true">
+                !
+              </span>
+              <span>
+                <strong>
+                  {organization.verification_status === "invalid"
+                    ? "Verificação do CNPJ inválida"
+                    : "CNPJ ainda não verificado"}
+                </strong>
+                <small>Estabelecimentos ficam fora da descoberta até a regularização.</small>
+              </span>
+              {canVerify ? (
                 <button
                   type="button"
                   className="button button--small button--ghost"
-                  onClick={() => onOpenTab("bookings", { status: "REQUESTED" })}
+                  onClick={onVerify}
                 >
-                  Responder
+                  Verificar CNPJ
                 </button>
-              </li>
-            ) : null}
-            {failedReleasePending ? (
-              <li>
-                <span
-                  className="attention-list__mark attention-list__mark--warn"
-                  aria-hidden="true"
-                >
-                  !
-                </span>
-                <span>
-                  <strong>{formatMoney(failedReleaseCents)} em repasse com falha</strong>
-                  <small>Exige conferência antes de uma nova tentativa de repasse.</small>
-                </span>
+              ) : (
                 <button
                   type="button"
                   className="button button--small button--ghost"
-                  onClick={() => onOpenTab("financial", { receivableStatus: "FAILED" })}
+                  onClick={openCompliance}
                 >
-                  Conferir no financeiro
+                  Ver cadastro
                 </button>
-              </li>
-            ) : null}
-            {payoutPending ? (
-              <li>
-                <span
-                  className="attention-list__mark attention-list__mark--warn"
-                  aria-hidden="true"
-                >
-                  !
-                </span>
-                <span>
-                  <strong>Destino de repasse não configurado</strong>
-                  <small>Sem o destino, os repasses da quadra não podem ser liberados.</small>
-                </span>
-                <button
-                  type="button"
-                  className="button button--small button--ghost"
-                  onClick={() => onOpenTab("financial")}
-                >
-                  Configurar
-                </button>
-              </li>
-            ) : null}
-            {cnpjPending ? (
-              <li>
-                <span
-                  className="attention-list__mark attention-list__mark--warn"
-                  aria-hidden="true"
-                >
-                  !
-                </span>
-                <span>
-                  <strong>
-                    {organization.verification_status === "invalid"
-                      ? "Verificação do CNPJ inválida"
-                      : "CNPJ ainda não verificado"}
-                  </strong>
-                  <small>Estabelecimentos ficam fora da descoberta até a regularização.</small>
-                </span>
-                {canVerify ? (
-                  <button
-                    type="button"
-                    className="button button--small button--ghost"
-                    onClick={onVerify}
-                  >
-                    Verificar CNPJ
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="button button--small button--ghost"
-                    onClick={openCompliance}
-                  >
-                    Ver cadastro
-                  </button>
-                )}
-              </li>
-            ) : null}
-          </ul>
-        )}
-      </section>
+              )}
+            </li>
+          ) : null}
+        </ul>
+      )}
+    </section>
+  );
+
+  return (
+    <div className="overview">
+      {/* No celular a fila de atenção vem antes dos cartões de resumo: a
+          pergunta do dia é "o que exige ação", não "quanto eu tenho". */}
+      {compact ? attentionSection : kpiSection}
+      {compact ? kpiSection : attentionSection}
 
       <section className="card">
         <SectionHeading

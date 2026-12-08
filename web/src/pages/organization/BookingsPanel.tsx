@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Fragment, useState, type FormEvent, type ReactNode } from "react";
+import { Fragment, useRef, useState, type FormEvent, type ReactNode } from "react";
 
 import { EmptyState, ErrorNotice, SkeletonList } from "../../components/Feedback";
 import { CheckboxField, SelectField, TextField } from "../../components/ui/Field";
@@ -11,6 +11,7 @@ import {
   WalletIcon,
 } from "../../components/ui/Icons";
 import { ConfirmDialog, ReasonDialog } from "../../components/ui/Modal";
+import { MoreActions } from "../../components/ui/MoreActions";
 import { Pagination } from "../../components/ui/Pagination";
 import { SectionHeading } from "../../components/ui/PageHeader";
 import { useToast } from "../../components/ui/toast-context";
@@ -33,6 +34,7 @@ import {
   timerTypeLabel,
 } from "../../lib/format";
 import { queryKeys } from "../../lib/query";
+import { useCompactLayout } from "../../lib/useCompactLayout";
 import type { Booking, BookingListParams, Organization } from "../../types";
 import { BookingWhen } from "./BookingWhen";
 
@@ -160,6 +162,8 @@ export function BookingsPanel({
 }) {
   const queryClient = useQueryClient();
   const toast = useToast();
+  const compact = useCompactLayout();
+  const listRef = useRef<HTMLDivElement>(null);
   const [dialog, setDialog] = useState<DialogState | null>(null);
   const [reason, setReason] = useState("");
   const [reasonError, setReasonError] = useState<string | null>(null);
@@ -402,6 +406,16 @@ export function BookingsPanel({
   const targetBooking = dialog?.booking;
   const paidPayments = targetBooking?.payments.filter((payment) => payment.status === "PAID") ?? [];
   const paidTotal = paidPayments.reduce((total, payment) => total + payment.amount_cents, 0);
+  const pagination = (
+    <Pagination
+      total={total}
+      limit={limit}
+      offset={offset}
+      onChange={(nextOffset) => onParamsChange({ ...filters, offset: nextOffset })}
+      disabled={fetching}
+      focusTargetRef={listRef}
+    />
+  );
 
   return (
     <section className="stack bookings-panel">
@@ -523,6 +537,8 @@ export function BookingsPanel({
           </p>
         ) : null}
 
+        {compact ? pagination : null}
+
         {loading ? (
           <SkeletonList rows={3} label="Carregando reservas..." />
         ) : filtered.length === 0 ? (
@@ -556,7 +572,12 @@ export function BookingsPanel({
                 : "Ajuste os filtros para ver outras reservas."}
           </EmptyState>
         ) : (
-          <div className="data-table-wrap bookings-table-wrap">
+          <div
+            className="data-table-wrap bookings-table-wrap"
+            ref={listRef}
+            tabIndex={-1}
+            aria-label="Lista de reservas"
+          >
             <table className="data-table bookings-table">
               <caption className="sr-only">Reservas da organização</caption>
               <thead>
@@ -579,6 +600,43 @@ export function BookingsPanel({
                   const deadline = bookingDeadline(booking);
                   const canManageFinances =
                     organization.role === "OWNER" || organization.role === "ADMIN";
+                  const secondaryActions: ReactNode[] = [];
+                  if (booking.status === "REQUESTED") {
+                    secondaryActions.push(
+                      <button
+                        key="decline"
+                        type="button"
+                        className="button button--small button--danger"
+                        onClick={() => openDialog("decline", booking)}
+                      >
+                        Recusar
+                      </button>,
+                    );
+                  }
+                  if (["HOLD_CONFIRMED", "PAYMENT_PENDING", "CONFIRMED"].includes(booking.status)) {
+                    secondaryActions.push(
+                      <button
+                        key="cancel"
+                        type="button"
+                        className="button button--small button--danger"
+                        onClick={() => openDialog("cancel", booking)}
+                      >
+                        Cancelar pela quadra
+                      </button>,
+                    );
+                  }
+                  if (canManageFinances && hasPaid) {
+                    secondaryActions.push(
+                      <button
+                        key="refund"
+                        type="button"
+                        className="button button--small button--danger"
+                        onClick={() => openDialog("refund", booking)}
+                      >
+                        Reembolsar
+                      </button>,
+                    );
+                  }
                   return (
                     <Fragment key={booking.id}>
                       <tr className="bookings-table__row">
@@ -618,22 +676,13 @@ export function BookingsPanel({
                         <td data-label="Ações" className="bookings-table__actions-cell">
                           <div className="bookings-table__actions">
                             {booking.status === "REQUESTED" ? (
-                              <>
-                                <button
-                                  type="button"
-                                  className="button button--small button--ghost"
-                                  onClick={() => openDialog("accept", booking)}
-                                >
-                                  Aceitar solicitação
-                                </button>
-                                <button
-                                  type="button"
-                                  className="button button--small button--danger"
-                                  onClick={() => openDialog("decline", booking)}
-                                >
-                                  Recusar
-                                </button>
-                              </>
+                              <button
+                                type="button"
+                                className="button button--small button--ghost"
+                                onClick={() => openDialog("accept", booking)}
+                              >
+                                Aceitar solicitação
+                              </button>
                             ) : null}
                             {booking.status === "CONFIRMED" ? (
                               <button
@@ -644,25 +693,8 @@ export function BookingsPanel({
                                 Concluir reserva
                               </button>
                             ) : null}
-                            {["HOLD_CONFIRMED", "PAYMENT_PENDING", "CONFIRMED"].includes(
-                              booking.status,
-                            ) ? (
-                              <button
-                                type="button"
-                                className="button button--small button--danger"
-                                onClick={() => openDialog("cancel", booking)}
-                              >
-                                Cancelar pela quadra
-                              </button>
-                            ) : null}
-                            {canManageFinances && hasPaid ? (
-                              <button
-                                type="button"
-                                className="button button--small button--danger"
-                                onClick={() => openDialog("refund", booking)}
-                              >
-                                Reembolsar
-                              </button>
+                            {secondaryActions.length > 0 ? (
+                              <MoreActions compact={compact}>{secondaryActions}</MoreActions>
                             ) : null}
                             {booking.status === "PAYMENT_PENDING" ? (
                               <span className="booking-card__hint">
@@ -827,13 +859,7 @@ export function BookingsPanel({
             </table>
           </div>
         )}
-        <Pagination
-          total={total}
-          limit={limit}
-          offset={offset}
-          onChange={(nextOffset) => onParamsChange({ ...filters, offset: nextOffset })}
-          disabled={fetching}
-        />
+        {compact ? null : pagination}
       </div>
 
       <ConfirmDialog

@@ -5,6 +5,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { ErrorNotice, SkeletonList } from "../components/Feedback";
 import { TextField } from "../components/ui/Field";
 import { Modal } from "../components/ui/Modal";
+import { MoreActions } from "../components/ui/MoreActions";
 import { Breadcrumbs, PageHeader } from "../components/ui/PageHeader";
 import { Tabs } from "../components/ui/Tabs";
 import { tabId, tabPanelId } from "../components/ui/tab-ids";
@@ -20,6 +21,7 @@ import {
   verificationStatusLabel,
 } from "../lib/format";
 import { queryKeys } from "../lib/query";
+import { useCompactLayout } from "../lib/useCompactLayout";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { usePendingBookingRequests } from "../lib/usePendingBookingRequests";
 import {
@@ -114,6 +116,7 @@ export function OrganizationPage() {
   const queryClient = useQueryClient();
   const toast = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
+  const compact = useCompactLayout();
   const tabPanelRef = useRef<HTMLDivElement>(null);
 
   const [editingName, setEditingName] = useState(false);
@@ -369,20 +372,22 @@ export function OrganizationPage() {
               </button>
             ) : null}
             {canUpdateOrganization ? (
-              <button
-                type="button"
-                className={editingName ? "button button--ghost" : "button"}
-                onClick={() => {
-                  if (editingName) {
-                    setEditingName(false);
-                    setNameError(null);
-                  } else {
-                    beginRename();
-                  }
-                }}
-              >
-                {editingName ? "Cancelar edição" : "Editar nome"}
-              </button>
+              <MoreActions compact={compact} label="Mais ações">
+                <button
+                  type="button"
+                  className={editingName ? "button button--ghost" : "button"}
+                  onClick={() => {
+                    if (editingName) {
+                      setEditingName(false);
+                      setNameError(null);
+                    } else {
+                      beginRename();
+                    }
+                  }}
+                >
+                  {editingName ? "Cancelar edição" : "Editar nome"}
+                </button>
+              </MoreActions>
             ) : null}
           </>
         }
