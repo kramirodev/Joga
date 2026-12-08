@@ -1475,10 +1475,20 @@ export const api = {
     },
     /** Multipart `file`; o servidor recorta, modera e grava. */
     upload(token: string, file: AvatarUploadFile) {
+      // O multipart do React Native só lê arquivo local `file://`. Um
+      // `content://` de provedor externo falha antes do POST; barramos aqui
+      // para a tela tratar como arquivo ilegível em vez de "sem conexão".
+      if (!file.uri.startsWith('file://')) {
+        return Promise.reject(new ApiError(0, 'invalid_avatar_image'));
+      }
       const form = new FormData();
       // O tipo global é o FormData do DOM; no React Native o valor aceito é
       // `{uri, name, type}` e o fetch nativo lê o arquivo.
-      form.append('file', { uri: file.uri, name: file.name, type: file.type } as unknown as Blob);
+      try {
+        form.append('file', { uri: file.uri, name: file.name, type: file.type } as unknown as Blob);
+      } catch {
+        return Promise.reject(new ApiError(0, 'invalid_avatar_image'));
+      }
       return call<AvatarUploadResult>('/me/avatar', {
         method: 'POST',
         token,

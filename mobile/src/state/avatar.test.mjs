@@ -4,9 +4,17 @@ import test from 'node:test';
 import {
   avatarCooldownDays,
   avatarErrorCopy,
+  avatarErrorIsRecoverable,
+  avatarFileExtension,
+  avatarNormalizedUploadFile,
+  avatarResizeTarget,
   avatarRetryAt,
+  avatarRetryWaitSeconds,
+  avatarUploadDiagnostic,
+  avatarUploadErrorCode,
   avatarUploadFile,
   avatarUri,
+  avatarUriScheme,
   friendIsOnline,
 } from './avatar.ts';
 
@@ -64,6 +72,149 @@ test('cooldown de avatar usa retry_at e Retry-After sem inventar data', () => {
     '2026-12-11T12:00:00Z',
   );
   assert.equal(avatarRetryAt({ detail: { code: 'avatar_change_cooldown' } }), null);
+});
+
+test('reencode do avatar sempre sai JPEG com nome estável', () => {
+  assert.deepEqual(avatarNormalizedUploadFile(' file:///cache/avatar-1.jpg '), {
+    uri: 'file:///cache/avatar-1.jpg',
+    name: 'avatar.jpg',
+    type: 'image/jpeg',
+  });
+});
+
+test('fallback da cópia preserva MIME/extensão e nunca fica sem extensão', () => {
+  assert.equal(avatarFileExtension({ uri: 'content://media/1', mimeType: 'image/png' }), 'png');
+  assert.equal(avatarFileExtension({ fileName: 'IMG.HEIC', uri: 'content://x' }), 'heic');
+  assert.equal(avatarFileExtension({ uri: 'content://x/y.webp' }), 'webp');
+  assert.equal(avatarFileExtension({ uri: 'content://x', mimeType: 'image/jpeg' }), 'jpg');
+  assert.equal(avatarFileExtension({}), 'jpg');
+  assert.deepEqual(avatarUploadFile({ uri: 'content://media/1', mimeType: 'image/png' }), {
+    uri: 'content://media/1',
+    name: 'avatar.png',
+    type: 'image/png',
+  });
+});
+
+test('resize limita o maior lado a 1024 sem upscale', () => {
+  assert.deepEqual(avatarResizeTarget(2048, 1536), { width: 1024, height: 768 });
+  assert.deepEqual(avatarResizeTarget(1536, 2048), { width: 768, height: 1024 });
+  assert.deepEqual(avatarResizeTarget(3000, 3000), { width: 1024, height: 1024 });
+  assert.equal(avatarResizeTarget(800, 600), null);
+  assert.equal(avatarResizeTarget(1024, 1024), null);
+  assert.equal(avatarResizeTarget(undefined, 600), null);
+  assert.equal(avatarResizeTarget(0, 600), null);
+});
+
+test('status HTTP vira código estável mesmo sem corpo', () => {
+  assert.equal(
+    avatarUploadErrorCode({ status: 404, code: 'request_failed' }),
+    'avatar_upload_disabled',
+  );
+  assert.equal(avatarUploadErrorCode({ status: 413 }), 'avatar_too_large');
+  assert.equal(avatarUploadErrorCode({ status: 415 }), 'invalid_avatar_image');
+  assert.equal(avatarUploadErrorCode({ status: 429 }), 'rate_limited');
+  assert.equal(avatarUploadErrorCode({ status: 500 }), 'avatar_storage_unavailable');
+  assert.equal(
+    avatarUploadErrorCode({ status: 503, code: 'request_failed' }),
+    'avatar_storage_unavailable',
+  );
+  assert.equal(avatarUploadErrorCode({ status: 400 }), 'request_failed');
+  assert.equal(avatarUploadErrorCode({ status: 0, code: 'request_timeout' }), 'request_timeout');
+  assert.equal(avatarUploadErrorCode({ status: 0 }), 'network_unavailable');
+  assert.equal(avatarUploadErrorCode({ status: null }), 'request_failed');
+});
+
+test('código do servidor tem prioridade sobre o status', () => {
+  assert.equal(
+    avatarUploadErrorCode({ status: 429, code: 'avatar_change_cooldown' }),
+    'avatar_change_cooldown',
+  );
+  assert.equal(
+    avatarUploadErrorCode({ status: 413, code: 'invalid_avatar_image' }),
+    'invalid_avatar_image',
+  );
+  assert.equal(
+    avatarUploadErrorCode({ status: 404, code: 'avatar_upload_disabled' }),
+    'avatar_upload_disabled',
+  );
+  assert.equal(avatarUploadErrorCode({ status: 400, code: 'avatar_rejected' }), 'avatar_rejected');
+});
+
+test('erro recuperável mantém a foto; recusa limpa a escolha', () => {
+  for (const code of [
+    'network_unavailable',
+    'request_timeout',
+    'avatar_storage_unavailable',
+    'avatar_moderation_unavailable',
+    'rate_limited',
+    'request_failed',
+  ]) {
+    assert.equal(avatarErrorIsRecoverable(code), true, code);
+  }
+  for (const code of [
+    'invalid_avatar_image',
+    'avatar_rejected',
+    'avatar_too_large',
+    'avatar_upload_disabled',
+    'avatar_change_cooldown',
+    'avatar_not_found',
+    null,
+  ]) {
+    assert.equal(avatarErrorIsRecoverable(code), false, String(code));
+  }
+});
+
+test('429 respeita Retry-After na copy', () => {
+  assert.equal(avatarRetryWaitSeconds({ retryAfterSeconds: 30.2 }), 31);
+  assert.equal(avatarRetryWaitSeconds({ retryAfterSeconds: 0 }), null);
+  assert.equal(avatarRetryWaitSeconds({}), null);
+  assert.match(avatarErrorCopy('rate_limited', { retryAfterSeconds: 30 }), /30 segundos/);
+  assert.match(avatarErrorCopy('rate_limited', { retryAfterSeconds: 90 }), /2 minutos/);
+  assert.match(avatarErrorCopy('rate_limited'), /Aguarde/);
+});
+
+test('copy de erro nunca cita servidor ou infraestrutura', () => {
+  for (const code of [
+    'network_unavailable',
+    'request_timeout',
+    'avatar_storage_unavailable',
+    'avatar_upload_disabled',
+    'avatar_too_large',
+    'invalid_avatar_image',
+    'avatar_rejected',
+    'avatar_moderation_unavailable',
+    'avatar_change_cooldown',
+    'rate_limited',
+    'request_failed',
+  ]) {
+    assert.doesNotMatch(
+      avatarErrorCopy(code),
+      /servidor|backend|infraestrutura|storage|proxy|api/i,
+      code,
+    );
+  }
+});
+
+test('diagnóstico de __DEV__ não expõe caminho, token nem URL', () => {
+  const diagnostic = avatarUploadDiagnostic({
+    originalUri: 'content://media/external/images/42?token=secret',
+    normalizedUri: 'file:///data/user/0/com.jogaapp.mobile/cache/avatar-1.jpg',
+    sizeBytes: 1234,
+    mimeType: 'image/jpeg',
+    status: 413,
+  });
+  assert.deepEqual(diagnostic, {
+    originalScheme: 'content',
+    normalizedScheme: 'file',
+    sizeBytes: 1234,
+    mimeType: 'image/jpeg',
+    status: 413,
+  });
+  const serialized = JSON.stringify(diagnostic);
+  assert.doesNotMatch(serialized, /secret|token|data\/user|com\.jogaapp|media\/external/i);
+  assert.equal(avatarUriScheme(null), '');
+  assert.equal(avatarUriScheme('file:///x'), 'file');
+  assert.equal(avatarUriScheme('HTTPS://example'), 'https');
 });
 
 test('normaliza o arquivo escolhido para o multipart', () => {
