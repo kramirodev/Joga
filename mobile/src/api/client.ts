@@ -60,6 +60,7 @@ import type {
   QueueStateResponse,
   Ranking,
   ResultView,
+  SeasonPassState,
   Sport,
   Stats,
   Substitute,
@@ -901,6 +902,7 @@ export const api = {
     buySeasonPass(
       token: string,
       input: {
+        product_code: string;
         payment_method: 'pix' | 'card';
         installments: number;
         terms_version_id?: string;
@@ -910,6 +912,7 @@ export const api = {
       return call<CatalogSeasonPassPurchase>('/me/catalog/season-passes', {
         method: 'POST',
         body: {
+          product_code: input.product_code,
           payment_method: input.payment_method,
           installments: input.installments,
           ...(input.terms_version_id ? { terms_version_id: input.terms_version_id } : {}),
@@ -948,6 +951,17 @@ export const api = {
         `/me/catalog/season-passes/${encodeURIComponent(seasonPassId)}/refund/quote`,
         { token },
       );
+    },
+  },
+
+  /**
+   * Passe de Elite: o servidor decide o benefício. O app apresenta `active`,
+   * `source`, `expires_at`, `benefits` e a oferta; nunca infere a partir da
+   * assinatura mensal nem calcula preço.
+   */
+  seasonPass: {
+    state(token: string) {
+      return call<SeasonPassState>('/me/season-pass', { token });
     },
   },
 

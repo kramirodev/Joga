@@ -78,7 +78,7 @@ test('rótulos de meio, produto, status e benefícios', () => {
   assert.equal(paymentMethodLabel('card', 1), 'Cartão 1x');
   assert.equal(paymentMethodLabel('card', 3), 'Cartão 3x');
   assert.equal(catalogProductTitle('subscription'), 'Assinatura');
-  assert.equal(catalogProductTitle('season_pass'), 'Passe de temporada');
+  assert.equal(catalogProductTitle('season_pass'), 'Passe de Elite');
   assert.equal(catalogStatusLabel('active'), 'ATIVO');
   assert.equal(catalogStatusLabel('pending'), 'AGUARDANDO PAGAMENTO');
   assert.equal(catalogStatusLabel('refunded'), 'REEMBOLSADO');

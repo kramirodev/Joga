@@ -63,7 +63,7 @@ function eventLedger(data: LobbyKeys | null): LobbyKeyLedgerEntry[] {
     const detail =
       event.kind === 'granted'
         ? reason === 'pass' && level != null
-          ? `Ganhou · Passe nível ${level}`
+          ? `Ganhou · Passe de Elite nível ${level}`
           : reason === 'referral'
             ? 'Ganhou · Indicação'
             : labels.granted
@@ -123,7 +123,7 @@ function entryLabel(entry: LobbyKeyLedgerEntry): string {
   }
   const reason = (entry.reason ?? entry.kind ?? '').toLowerCase();
   if (reason.includes('pass') || reason.includes('passe')) {
-    return 'Ganhou · Passe';
+    return 'Ganhou · Passe de Elite';
   }
   if (reason.includes('referral') || reason.includes('indic')) {
     return 'Ganhou · Indicação';
@@ -223,7 +223,7 @@ export function LobbyKeysScreen() {
         titleSize={54}
         titleLines={2}
         titleWidth="68%"
-        kicker={`${seasonLabel} · passe`}
+        kicker={`${seasonLabel} · Passe de Elite`}
         subtitle="Cada chave abre um lobby na fila casual. Quem entra só por convite não gasta."
       />
       <Row between wrap gap={8}>
@@ -277,11 +277,11 @@ export function LobbyKeysScreen() {
         <Card tone="flat" padding={14}>
           <Txt variant="label">Você está sem chaves no momento</Txt>
           <Txt variant="tiny" style={{ marginTop: 4 }}>
-            Ganhe no passe ou indique um amigo para abrir lobbies à fila.
+            Ganhe no Passe de Elite ou indique um amigo para abrir lobbies à fila.
           </Txt>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
             <Btn small block={false} tone="primary" onPress={() => nav.go('season-track')}>
-              Ganhar no passe
+              Ganhar no Passe de Elite
             </Btn>
             <Btn small block={false} tone="ghost" onPress={() => nav.go('add-friend')}>
               Indicar amigo
@@ -297,7 +297,7 @@ export function LobbyKeysScreen() {
         <Card tone="flat" padding={14}>
           <Row between gap={12} style={{ alignItems: 'flex-start' }}>
             <View style={{ flex: 1, minWidth: 0 }}>
-              <Txt variant="label">Passe: níveis 12, 20 e 28</Txt>
+              <Txt variant="label">Passe de Elite: níveis 12, 20 e 28</Txt>
               <Txt variant="tiny" style={{ marginTop: 3 }}>
                 Cada marco da trilha libera 1 chave de lobby para esta temporada.
               </Txt>

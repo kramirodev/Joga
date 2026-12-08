@@ -904,7 +904,7 @@ function LobbyT1() {
 function LobbyChat() {
   const nav = useNav();
   const { palette } = useTheme();
-  const { session, matches, visualCatalog, loadVisual } = useApp();
+  const { session, matches, visualCatalog, loadVisual, seasonPass } = useApp();
   const lobbyId =
     typeof nav.params.lobbyId === 'string' ? nav.params.lobbyId : matches[0]?.lobby_id;
   const [messages, setMessages] = useState<
@@ -966,7 +966,10 @@ function LobbyChat() {
   // Fallback de 15 s caso o WebSocket esteja indisponível na rede; pausa em background.
   useActiveInterval(() => void loadMessages(), 15_000, !!lobbyId && !!session);
   const visible = messages;
-  const emotes = useMemo(() => chatEmoteOptions(visualCatalog), [visualCatalog]);
+  const emotes = useMemo(
+    () => chatEmoteOptions(visualCatalog, seasonPass?.active === true),
+    [seasonPass?.active, visualCatalog],
+  );
   const emoteUnavailable = isLocalVisualCatalog(visualCatalog);
   const sendBody = async (body: string) => {
     if (!body) {
@@ -2953,7 +2956,7 @@ const IDENTITY_FIELD: Record<
 function IdentityEditor() {
   const nav = useNav();
   const { palette } = useTheme();
-  const { visual, visualCatalog, saveVisual, setOnboarding } = useApp();
+  const { visual, visualCatalog, saveVisual, setOnboarding, seasonPass } = useApp();
   const [kind, setKind] = useState<'icon' | 'frame' | 'accent' | 'badge'>('icon');
   const [draft, setDraft] = useState<VisualIdentity>(visual);
   const [busy, setBusy] = useState(false);
@@ -2991,12 +2994,19 @@ function IdentityEditor() {
   const renderItem = useCallback(
     ({ item }: { item: VisualItem }) => {
       const active = draft[IDENTITY_FIELD[kind]] === item.key;
-      const locked = item.unlock_state !== 'free';
+      // `active` vem do servidor; o selo `pass` do catálogo só deixa de
+      // bloquear a seleção quando o entitlement está ativo. O PUT continua
+      // sendo validado pelo servidor.
+      const passActive = seasonPass?.active === true;
+      const passLocked = item.unlock_state === 'pass' && !passActive;
+      const locked = item.unlock_state !== 'free' && !(passActive && item.unlock_state === 'pass');
       return (
         <Card
           tone={active ? 'lime' : 'surface'}
           padding={12}
-          onPress={locked ? undefined : () => select(item)}
+          onPress={
+            locked ? (passLocked ? () => nav.go('season-pass') : undefined) : () => select(item)
+          }
           accessibilityLabel={`${item.name}${locked ? ' bloqueado' : ''}`}
           style={{ flex: 1, minWidth: 0 }}
         >
@@ -3023,14 +3033,14 @@ function IdentityEditor() {
                 {item.name}
               </Txt>
               <Txt variant="tiny" numberOfLines={1} style={{ flexShrink: 1 }}>
-                {locked ? 'Bloqueado' : 'Liberado'}
+                {locked ? (passLocked ? 'Passe de Elite' : 'Ganhe por XP') : 'Liberado'}
               </Txt>
             </View>
           </View>
         </Card>
       );
     },
-    [draft, kind, palette, select, visualCatalog],
+    [draft, kind, nav, palette, seasonPass, select, visualCatalog],
   );
 
   const save = async () => {
@@ -3470,10 +3480,34 @@ function Availability() {
 function Region() {
   const nav = useNav();
   const { palette } = useTheme();
-  const { profile, session, setProfile, loadProfile } = useApp();
+  const { profile, session, setProfile, loadProfile, seasonPass } = useApp();
   const [radius, setRadius] = useState(profile?.region?.radius_km ?? 8);
+  const [cep, setCep] = useState('');
   const [busy, setBusy] = useState(false);
+  const [cepBusy, setCepBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const cepEnabled = seasonPass?.active === true;
+  const saveCep = async () => {
+    const digits = cep.replace(/\D/g, '');
+    if (digits.length !== 8) {
+      setError('Informe um CEP com 8 dígitos.');
+      return;
+    }
+    if (!session) {
+      return;
+    }
+    setCepBusy(true);
+    setError(null);
+    try {
+      const updated = await api.profile.setRegionCep(session.accessToken, digits, radius);
+      setProfile(updated);
+      nav.toast('Busca por CEP ativada.');
+    } catch {
+      setError('Não foi possível buscar esse CEP agora.');
+    } finally {
+      setCepBusy(false);
+    }
+  };
   const locate = async () => {
     setBusy(true);
     setError(null);
@@ -3533,17 +3567,43 @@ function Region() {
         </View>
       </Card>
       <Card>
-        <CardHeader title="Busca por CEP" badge={<Badge tone="blue">PASSE</Badge>} />
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 10 }}>
-          <IconBtn icon="search" label="Buscar CEP" go="region-cep-locked" />
-          <View style={{ flex: 1 }}>
-            <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
-              Declarar intenção em outro lugar
-            </Text>
-            <Text style={{ fontSize: 13, color: palette.muted }}>Disponível no passe</Text>
+        <CardHeader title="Busca por CEP" badge={<Badge tone="blue">ELITE</Badge>} />
+        {cepEnabled ? (
+          <>
+            <Txt variant="tiny" style={{ marginTop: 6 }}>
+              Busque quadras em outra região pelo CEP. O raio continua sendo o seu.
+            </Txt>
+            <View style={{ marginTop: 10 }}>
+              <Field label="CEP">
+                <Input
+                  value={cep}
+                  onChangeText={setCep}
+                  keyboardType="number-pad"
+                  maxLength={9}
+                  placeholder="00000-000"
+                />
+              </Field>
+            </View>
+            <View style={{ marginTop: 10 }}>
+              <Btn tone="primary" onPress={saveCep} disabled={cepBusy}>
+                {cepBusy ? 'Buscando…' : 'Buscar por CEP'}
+              </Btn>
+            </View>
+          </>
+        ) : (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 10 }}>
+            <IconBtn icon="search" label="Buscar CEP" go="region-cep-locked" />
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
+                Declarar intenção em outro lugar
+              </Text>
+              <Text style={{ fontSize: 13, color: palette.muted }}>
+                Disponível no Passe de Elite
+              </Text>
+            </View>
+            <Text style={{ color: palette.muted }}>▣</Text>
           </View>
-          <Text style={{ color: palette.muted }}>▣</Text>
-        </View>
+        )}
       </Card>
       <Card>
         <CardHeader title="Raio de busca" badge={<Badge>{radius} km</Badge>} />
@@ -3578,12 +3638,12 @@ function RegionCepLocked() {
     <Page brandHeader title="Busca por CEP">
       <StateScreen
         icon="lock"
-        title="CEP é do passe"
-        text="O plano gratuito usa a localização do aparelho. O CEP permite buscar em outra região."
+        title="CEP é do Passe de Elite"
+        text="O plano gratuito usa a localização do aparelho. O Passe de Elite libera a busca por outra região."
         actions={
           <>
             <Btn tone="primary" onPress={() => nav.go('season-pass')}>
-              Conhecer o passe
+              Conhecer o Passe de Elite
             </Btn>
             <Btn tone="ghost" go="region">
               Usar localização

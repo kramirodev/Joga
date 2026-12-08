@@ -588,6 +588,36 @@ export type CatalogSeasonPassPurchase = {
   payment: CatalogPayment | null;
 };
 
+/** Origem do benefício do Passe de Elite, decidida pelo servidor. */
+export type SeasonPassSource = 'subscription' | 'season_pass';
+
+/** Oferta do Passe de Elite; preço, parcelas e inclusos vêm do servidor. */
+export type SeasonPassOffer = {
+  product_code: string;
+  label: string;
+  months: number;
+  tickets_included: number;
+  pix_cents: number;
+  card_1x_cents: number;
+  card_3x_cents: number;
+  card_3x_installments_cents: number[];
+};
+
+/**
+ * `GET /me/season-pass`: o servidor é a única autoridade sobre o benefício.
+ * O app nunca infere `active` a partir de assinatura ou de outra rota.
+ */
+export type SeasonPassState = {
+  active: boolean;
+  source: SeasonPassSource | null;
+  status: string;
+  expires_at: string | null;
+  season_pass_id: string | null;
+  benefits: string[];
+  purchase_available: boolean;
+  offer: SeasonPassOffer | null;
+};
+
 /**
  * Resposta de `GET /{id}` e `POST /{id}/sync`: o contrato fixa o produto; o
  * pagamento pode vir junto ou ficar de fora. O app normaliza os dois formatos.

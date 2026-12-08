@@ -35,7 +35,7 @@ import type { ScreenDef } from './types';
 function Stats() {
   const { palette } = useTheme();
   const nav = useNav();
-  const { network, loadStats } = useApp();
+  const { network, seasonPass, loadStats } = useApp();
   useEffect(() => {
     loadStats().catch(() => undefined);
   }, [loadStats]);
@@ -44,7 +44,7 @@ function Stats() {
     sub: `${item.level.toLowerCase()} · ${item.matches} partidas`,
     level: item.level,
   }));
-  const hasPass = network?.has_pass ?? false;
+  const hasPass = seasonPass ? seasonPass.active : (network?.has_pass ?? false);
   return (
     <Page title="Rede">
       <Card tone="ink">
@@ -99,7 +99,7 @@ function Stats() {
       <Card>
         <Row between>
           <Txt variant="h3">Movimento da semana</Txt>
-          <Badge tone="blue">PASSE</Badge>
+          <Badge tone="blue">ELITE</Badge>
         </Row>
         {hasPass ? (
           <>
@@ -112,14 +112,14 @@ function Stats() {
           </>
         ) : (
           <Txt variant="tiny" style={{ marginTop: 8 }}>
-            Disponível no passe.
+            Disponível no Passe de Elite.
           </Txt>
         )}
       </Card>
       <Card>
         <Row between>
           <Txt variant="h3">Onde o jogo é mais forte</Txt>
-          <Badge tone="blue">PASSE</Badge>
+          <Badge tone="blue">ELITE</Badge>
         </Row>
         {hasPass && venues.length ? (
           venues.map((item, index) => (
@@ -130,13 +130,13 @@ function Stats() {
           ))
         ) : (
           <Txt variant="tiny" style={{ marginTop: 8 }}>
-            Disponível no passe.
+            Disponível no Passe de Elite.
           </Txt>
         )}
       </Card>
       <Notice tone="blue" icon="info">
-        Plano gratuito vê a lista de quadras e os horários com mais vaga; o passe vê mapa, densidade
-        e ocupação.
+        Plano gratuito vê a lista de quadras e os horários com mais vaga; o Passe de Elite vê mapa,
+        densidade e ocupação.
       </Notice>
       <BtnRow>
         <Btn tone="primary" onPress={() => nav.go(hasPass ? 'network' : 'stats-locked')}>
@@ -172,7 +172,7 @@ function StatsEvolution() {
   return (
     <Page title="Minha evolução">
       <Row between>
-        <Badge tone="blue">PASSE</Badge>
+        <Badge tone="blue">ELITE</Badge>
         <Badge>ATUALIZAÇÃO DIÁRIA</Badge>
       </Row>
       <Card>
@@ -194,7 +194,7 @@ function StatsEvolution() {
 }
 
 function StatsVenues() {
-  const { session, stats, loadStats } = useApp();
+  const { session, stats, seasonPass, loadStats } = useApp();
   const [courts, setCourts] = useState<CourtHistory[]>([]);
   useEffect(() => {
     loadStats().catch(() => undefined);
@@ -205,17 +205,17 @@ function StatsVenues() {
         .catch(() => undefined);
     }
   }, [session, loadStats]);
-  if (stats && !stats.has_pass) {
+  if (stats && !(seasonPass ? seasonPass.active : stats.has_pass)) {
     return (
       <Page title="Minhas quadras">
         <StateScreen
           icon="lock"
-          title="Histórico por quadra é do passe"
-          text="A evolução, o passaporte e o histórico por quadra fazem parte do passe."
+          title="Histórico por quadra é do Passe de Elite"
+          text="A evolução, o passaporte e o histórico por quadra fazem parte do Passe de Elite."
           actions={
             <>
               <Btn tone="primary" go="season-pass">
-                Conhecer o passe
+                Conhecer o Passe de Elite
               </Btn>
               <Btn tone="ghost" go="profile-me">
                 Voltar ao perfil
@@ -271,7 +271,7 @@ function StatsVenues() {
 
 function StatsPassport() {
   const { palette } = useTheme();
-  const { session, stats, loadStats } = useApp();
+  const { session, stats, seasonPass, loadStats } = useApp();
   const [passport, setPassport] = useState<Passport | null>(null);
   const [courts, setCourts] = useState<CourtHistory[]>([]);
   useEffect(() => {
@@ -287,17 +287,17 @@ function StatsPassport() {
         .catch(() => undefined);
     }
   }, [session, loadStats]);
-  if (stats && !stats.has_pass) {
+  if (stats && !(seasonPass ? seasonPass.active : stats.has_pass)) {
     return (
       <Page title="Meu passaporte">
         <StateScreen
           icon="lock"
-          title="Passaporte é do passe"
-          text="O passaporte de quadras e as estatísticas avançadas fazem parte do passe."
+          title="Passaporte é do Passe de Elite"
+          text="O passaporte de quadras e as estatísticas avançadas fazem parte do Passe de Elite."
           actions={
             <>
               <Btn tone="primary" go="season-pass">
-                Conhecer o passe
+                Conhecer o Passe de Elite
               </Btn>
               <Btn tone="ghost" go="profile-me">
                 Voltar ao perfil
@@ -427,21 +427,22 @@ function StatsTimes() {
 
 function Network() {
   const { palette } = useTheme();
-  const { network, loadStats } = useApp();
+  const { network, seasonPass, loadStats } = useApp();
   useEffect(() => {
     loadStats().catch(() => undefined);
   }, [loadStats]);
-  if (network && !network.has_pass) {
+  const hasPass = seasonPass ? seasonPass.active : Boolean(network?.has_pass);
+  if (network && !hasPass) {
     return (
       <Page title="Rede">
         <StateScreen
           icon="lock"
-          title="Painel completo do passe"
-          text="Mapa, densidade e ocupação são do passe. A lista de quadras e os horários com mais vaga continuam livres."
+          title="Painel completo do Passe de Elite"
+          text="Mapa, densidade e ocupação são do Passe de Elite. A lista de quadras e os horários com mais vaga continuam livres."
           actions={
             <>
               <Btn tone="primary" go="season-pass">
-                Conhecer o passe
+                Conhecer o Passe de Elite
               </Btn>
               <Btn tone="ghost" go="stats">
                 Voltar à rede
@@ -467,7 +468,7 @@ function Network() {
   return (
     <Page title="Inteligência de rede">
       <Row between>
-        <Badge tone="blue">PASSE</Badge>
+        <Badge tone="blue">ELITE</Badge>
         <Badge>ATUALIZAÇÃO DIÁRIA</Badge>
       </Row>
       <ChipRow>
@@ -602,12 +603,12 @@ function StatsLocked() {
     <Page title="Rede">
       <StateScreen
         icon="lock"
-        title="Painel completo do passe"
-        text="Mapa, densidade e ocupação são do passe. A lista de quadras e os horários com mais vaga continuam livres."
+        title="Painel completo do Passe de Elite"
+        text="Mapa, densidade e ocupação são do Passe de Elite. A lista de quadras e os horários com mais vaga continuam livres."
         actions={
           <>
             <Btn tone="primary" go="season-pass">
-              Conhecer o passe
+              Conhecer o Passe de Elite
             </Btn>
             <Btn tone="ghost" go="stats">
               Voltar à rede

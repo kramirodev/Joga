@@ -4040,8 +4040,16 @@ function ClanReportFooter({
 function ClanChat() {
   const nav = useNav();
   const { palette, dark } = useTheme();
-  const { clan, clanMessages, session, loadClanMessages, loadClan, visualCatalog, loadVisual } =
-    useApp();
+  const {
+    clan,
+    clanMessages,
+    session,
+    loadClanMessages,
+    loadClan,
+    visualCatalog,
+    loadVisual,
+    seasonPass,
+  } = useApp();
   const clanId = clan?.id ?? null;
   const [draft, setDraft] = useState('');
   const [localRows, setLocalRows] = useState<ChatRow[]>([]);
@@ -4109,7 +4117,10 @@ function ClanChat() {
   }, [session, clanId, loadKey, loadClan, loadClanMessages]);
 
   const rows = useMemo(() => mergeChatRows(clanMessages, localRows), [clanMessages, localRows]);
-  const emotes = useMemo(() => chatEmoteOptions(visualCatalog), [visualCatalog]);
+  const emotes = useMemo(
+    () => chatEmoteOptions(visualCatalog, seasonPass?.active === true),
+    [seasonPass?.active, visualCatalog],
+  );
   const emoteUnavailable = isLocalVisualCatalog(visualCatalog);
   const selectedMessages = useMemo(
     () =>
