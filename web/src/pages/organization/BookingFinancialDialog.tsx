@@ -103,19 +103,19 @@ export function BookingFinancialDialog({
                 </div>
                 <div>
                   <dt>Elegível em</dt>
-                  <dd>{formatDate(data.release.eligible_at)}</dd>
+                  <dd>{formatDate(data.release.eligible_at, data.release.timezone)}</dd>
                 </div>
                 <div>
                   <dt>Repassado em</dt>
                   <dd>
                     {data.release.released_at
-                      ? formatDate(data.release.released_at)
+                      ? formatDate(data.release.released_at, data.release.timezone)
                       : "Ainda não repassado"}
                   </dd>
                 </div>
                 <div>
                   <dt>Contestação até</dt>
-                  <dd>{formatDate(data.release.dispute_deadline)}</dd>
+                  <dd>{formatDate(data.release.dispute_deadline, data.release.timezone)}</dd>
                 </div>
                 <div>
                   <dt>Comprovante</dt>
@@ -148,13 +148,13 @@ export function BookingFinancialDialog({
                   </div>
                   <div>
                     <dt>Prazo</dt>
-                    <dd>{formatDate(data.dispute.deadline_at)}</dd>
+                    <dd>{formatDate(data.dispute.deadline_at, data.dispute.timezone)}</dd>
                   </div>
                   <div>
                     <dt>Decidida em</dt>
                     <dd>
                       {data.dispute.decided_at
-                        ? formatDate(data.dispute.decided_at)
+                        ? formatDate(data.dispute.decided_at, data.dispute.timezone)
                         : "Ainda não decidida"}
                     </dd>
                   </div>
@@ -266,7 +266,9 @@ export function BookingFinancialDialog({
 
           {data.release ? (
             <p className="hint">
-              Reserva de {formatDateRange(data.release.starts_at, data.release.ends_at)}.
+              Reserva de{" "}
+              {formatDateRange(data.release.starts_at, data.release.ends_at, data.release.timezone)}
+              .
             </p>
           ) : null}
         </div>

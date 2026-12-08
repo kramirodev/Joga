@@ -309,6 +309,11 @@ export interface Receivable {
   receipt_reference: string | null;
   dispute_deadline: string;
   reason: string | null;
+  /**
+   * Fuso do estabelecimento da reserva. O backend ainda não envia este campo em
+   * toda resposta; quando presente, todas as datas do repasse são exibidas nele.
+   */
+  timezone?: string | null;
 }
 
 export interface ReceivableListResponse {
@@ -398,6 +403,8 @@ export interface FinancialDispute {
   created_by: string | null;
   created_at: string;
   updated_at: string;
+  /** Fuso do estabelecimento; opcional enquanto o backend não o envia. */
+  timezone?: string | null;
 }
 
 export interface FinancialDisputeListResponse {

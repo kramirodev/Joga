@@ -24,7 +24,7 @@ import {
   shortId,
 } from "../../lib/format";
 import { DEFAULT_COUNTRY, toE164 } from "../../lib/phone";
-import { latestUpdateAt, queryKeys } from "../../lib/query";
+import { oldestUpdateAt, queryKeys } from "../../lib/query";
 import { useCompactLayout } from "../../lib/useCompactLayout";
 import {
   cnpjError,
@@ -246,12 +246,12 @@ export function FinancialPanel({ organization }: { organization: Organization })
     receivablesQuery.isPending ||
     statementQuery.isPending ||
     disputesQuery.isPending;
-  const updatedAt = latestUpdateAt(
+  // O cabeçalho cobre o resumo financeiro (summary + comissão do mês). Cada
+  // lista abaixo anuncia o próprio refetch; incluir as listas aqui faria o topo
+  // parecer mais novo do que repasses/extrato ainda não atualizados.
+  const summaryUpdatedAt = oldestUpdateAt(
     summaryQuery.dataUpdatedAt,
     commissionMonthQuery.dataUpdatedAt,
-    receivablesQuery.dataUpdatedAt,
-    statementQuery.dataUpdatedAt,
-    disputesQuery.dataUpdatedAt,
   );
   // O frescor global cobre o resumo; cada lista anuncia o próprio refetch no
   // lugar em que a dúvida acontece (não repete "Atualizando…" para a tela toda).
@@ -388,7 +388,7 @@ export function FinancialPanel({ organization }: { organization: Organization })
         <SectionHeading
           title="Financeiro"
           description="Repasses ao fornecedor, destino do PIX e extrato das reservas."
-          actions={<DataFreshness updatedAt={updatedAt} fetching={summaryFetching} />}
+          actions={<DataFreshness updatedAt={summaryUpdatedAt} fetching={summaryFetching} />}
         />
 
         {summaryError ? (
@@ -734,12 +734,14 @@ export function FinancialPanel({ organization }: { organization: Organization })
                     >
                       {releaseStatusLabel(item.status)}
                     </span>
-                    <h3>{formatDateRange(item.starts_at, item.ends_at)}</h3>
+                    <h3>{formatDateRange(item.starts_at, item.ends_at, item.timezone)}</h3>
                     <p className="muted">
                       Reserva <span className="mono">#{shortId(item.booking_id)}</span> · repasse
-                      elegível em {formatDate(item.eligible_at)}
+                      elegível em {formatDate(item.eligible_at, item.timezone)}
                     </p>
-                    <p className="hint">Contestação até {formatDate(item.dispute_deadline)}.</p>
+                    <p className="hint">
+                      Contestação até {formatDate(item.dispute_deadline, item.timezone)}.
+                    </p>
                   </div>
                   <div className="booking-card__price">
                     <span>Valor do espaço</span>
@@ -748,7 +750,7 @@ export function FinancialPanel({ organization }: { organization: Organization })
                 </div>
                 {item.released_at ? (
                   <p className="hint">
-                    Repasse registrado no ledger em {formatDate(item.released_at)}.
+                    Repasse registrado no ledger em {formatDate(item.released_at, item.timezone)}.
                   </p>
                 ) : null}
                 {item.receipt_reference ? (
@@ -884,7 +886,8 @@ export function FinancialPanel({ organization }: { organization: Organization })
                     <h3 className="tabular-nums">{formatMoney(item.amount_cents)}</h3>
                     <p className="muted">
                       Reserva <span className="mono">#{shortId(item.booking_id)}</span> · aberta em{" "}
-                      {formatDate(item.created_at)} · prazo {formatDate(item.deadline_at)}
+                      {formatDate(item.created_at, item.timezone)} · prazo{" "}
+                      {formatDate(item.deadline_at, item.timezone)}
                     </p>
                   </div>
                 </div>
@@ -899,7 +902,7 @@ export function FinancialPanel({ organization }: { organization: Organization })
                 {item.decided_at ? (
                   <p className="hint">
                     <strong>Decisão:</strong> {disputeStatusLabel(item.status)} em{" "}
-                    {formatDate(item.decided_at)}
+                    {formatDate(item.decided_at, item.timezone)}
                     {item.decided_by ? (
                       <>
                         {" "}
@@ -1047,7 +1050,7 @@ export function FinancialPanel({ organization }: { organization: Organization })
           disputeTarget
             ? `Reserva #${shortId(disputeTarget.booking_id)} · valor do fornecedor ${formatMoney(
                 disputeTarget.amount_cents,
-              )}. Prazo até ${formatDate(disputeTarget.dispute_deadline)}. A contestação suspende o repasse.`
+              )}. Prazo até ${formatDate(disputeTarget.dispute_deadline, disputeTarget.timezone)}. A contestação suspende o repasse.`
             : undefined
         }
         onClose={disputeMutation.isPending ? () => undefined : () => setDisputeTarget(null)}

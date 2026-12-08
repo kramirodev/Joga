@@ -612,4 +612,21 @@ describe("OrganizationPage — navegação entre abas e drill-down", () => {
     expect(search).toContain("from=");
     expect(search).toContain("to=");
   });
+
+  it("leva 'Ver todas' das próximas reservas para Reservas com o mesmo período", async () => {
+    stubApi("OWNER", [booking]);
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await screen.findByRole("button", { name: "Ver todas" }));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("location")).toHaveTextContent("status=CONFIRMED"),
+    );
+    const search = screen.getByTestId("location").textContent ?? "";
+    expect(search).toContain("tab=bookings");
+    expect(search).toContain("from=");
+    expect(search).toContain("to=");
+    expect(search).not.toContain("page=");
+  });
 });

@@ -29,6 +29,24 @@ export function latestUpdateAt(...values: number[]): number {
   return values.reduce((latest, value) => (value > latest ? value : latest), 0);
 }
 
+/**
+ * Menor `dataUpdatedAt` entre as consultas que alimentam um mesmo bloco.
+ *
+ * O bloco só pode anunciar um horário que todas as consultas visíveis já
+ * alcançaram: usar o maior carimbo faria o aviso parecer mais novo do que um
+ * número que ainda veio de uma resposta anterior. Se alguma consulta ainda não
+ * respondeu, não há horário honesto para exibir (`0`).
+ */
+export function oldestUpdateAt(...values: number[]): number {
+  if (values.length === 0) return 0;
+  let oldest = 0;
+  for (const value of values) {
+    if (value <= 0) return 0;
+    if (oldest === 0 || value < oldest) oldest = value;
+  }
+  return oldest;
+}
+
 export const queryKeys = {
   organizations: ["organizations"] as const,
   organization: (organizationId: string) => ["organizations", organizationId] as const,
