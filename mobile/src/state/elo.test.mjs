@@ -38,6 +38,17 @@ test('elo: provisional fica EM COLOCAÇÃO sem subdivisão', () => {
   assert.equal(display.barPercent, null);
 });
 
+test('elo: rótulo público em pt-BR e nome novo do elo caem na mesma faixa', () => {
+  const fromPublicLabel = eloFromProgress('PRATA', 0.265);
+  assert.equal(fromPublicLabel.elo, 'competidor');
+  assert.equal(fromPublicLabel.label, 'COMPETIDOR III');
+  assert.equal(fromPublicLabel.points, 106);
+
+  const fromEloName = eloFromProgress('CAMPEÃO', 0.5);
+  assert.equal(fromEloName.elo, 'campeao');
+  assert.equal(fromEloName.label, 'CAMPEÃO II');
+});
+
 test('elo: sem progress mostra só o elo, sem inventar pontos', () => {
   const display = eloFromProgress('DIAMOND', null);
   assert.equal(display.label, 'LENDA');

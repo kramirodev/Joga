@@ -49,33 +49,40 @@ export function IdentityBadge({
 }: IdentityBadgeProps) {
   const emblemKey = emblemKeyForTier(emblemTier);
   if (emblemKey) {
-    const frame = Math.round(size * 1.3);
-    const offset = Math.round((frame - size) / 2);
+    // O PNG do emblema é a moldura vazada: ela ocupa a caixa inteira e o
+    // ícone fica dentro do vão, com respiro uniforme em ambos os temas.
+    const inner = Math.round(size * 0.43);
     return (
       <View
         accessibilityRole="image"
         accessibilityLabel={`Identidade com emblema ${emblemKey.replace(/-/g, ' ')}`}
-        style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}
+        style={{
+          width: size,
+          height: size,
+          alignItems: 'center',
+          justifyContent: 'center',
+          flexShrink: 0,
+        }}
       >
+        <Image
+          source={EMBLEM_ART[emblemKey]}
+          style={{
+            position: 'absolute',
+            width: size,
+            height: size,
+            left: 0,
+            top: 0,
+          }}
+          resizeMode="contain"
+          accessibilityIgnoresInvertColors
+        />
         <IdentityBadge
-          size={size}
+          size={inner}
           identity={identity}
           catalog={catalog}
           palette={palette}
           badgeKey={badgeKey}
           showBadge={showBadge}
-        />
-        <Image
-          source={EMBLEM_ART[emblemKey]}
-          style={{
-            position: 'absolute',
-            width: frame,
-            height: frame,
-            left: -offset,
-            top: -offset,
-          }}
-          resizeMode="contain"
-          accessibilityIgnoresInvertColors
         />
       </View>
     );

@@ -147,8 +147,8 @@ export function LobbyKeysScreen() {
   const { palette } = useTheme();
   const { session, profile, loadProfile } = useApp();
   const [data, setData] = useState<LobbyKeys | null>(null);
-  const [status, setStatus] = useState<'loading' | 'ready' | 'unavailable' | 'error'>(
-    session ? 'loading' : 'unavailable',
+  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>(
+    session ? 'loading' : 'ready',
   );
   const [retry, setRetry] = useState(0);
   const [filter, setFilter] = useState<LedgerFilter>('all');
@@ -175,7 +175,14 @@ export function LobbyKeysScreen() {
           (error instanceof ApiError && error.status === 404) ||
           code === 'not_found' ||
           code === 'lobby_keys_unavailable';
-        setStatus(notFound ? 'unavailable' : 'error');
+        if (notFound) {
+          // Rota ainda ausente no backend: a tela segue no estado normal, com
+          // saldo "—" e extrato vazio, sem explicar o contrato ao jogador.
+          setData(null);
+          setStatus('ready');
+          return;
+        }
+        setStatus('error');
       });
     return () => {
       active = false;
@@ -220,18 +227,13 @@ export function LobbyKeysScreen() {
         subtitle="Cada chave abre um lobby na fila casual. Quem entra só por convite não gasta."
       />
       <Row between wrap gap={8}>
-        <Badge tone="lime">{balance == null ? 'SALDO INDISPONÍVEL' : `${balance} CHAVES`}</Badge>
+        <Badge tone="lime">{balance == null ? 'SEM SALDO REGISTRADO' : `${balance} CHAVES`}</Badge>
         <Txt variant="tiny" style={{ fontVariant: ['tabular-nums'] }}>
           {expiresAt ? `Expira em ${dateOnly(expiresAt)}` : 'Expira no fim da temporada'}
         </Txt>
       </Row>
 
-      {status === 'unavailable' ? (
-        <Notice tone="orange" icon="info">
-          O servidor ainda não expõe suas chaves nesta versão. Assim que a rota entrar no ar, saldo,
-          validade e extrato aparecem aqui — nada é inventado no app.
-        </Notice>
-      ) : status === 'error' ? (
+      {status === 'error' ? (
         <View style={{ gap: 8 }}>
           <Notice tone="orange" icon="alert">
             Não foi possível consultar suas chaves agora.
@@ -258,20 +260,20 @@ export function LobbyKeysScreen() {
             </Text>
             <Txt variant="tiny">
               {balance == null
-                ? 'Aguardando o servidor'
+                ? 'Sem saldo registrado'
                 : balance === 1
                   ? '1 chave disponível'
                   : `${balance} chaves disponíveis`}
             </Txt>
           </View>
-          <Icon name="lock" size={38} color={palette.limeDeep} />
+          <Icon name="key" size={38} color={palette.limeDeep} />
         </Row>
         <Txt variant="tiny" style={{ marginTop: 10 }}>
           1 chave = 1 lobby aberto na fila casual. Lobby só de convidados é grátis.
         </Txt>
       </Card>
 
-      {balance === 0 || (status === 'ready' && balance == null) ? (
+      {balance === 0 ? (
         <Card tone="flat" padding={14}>
           <Txt variant="label">Você está sem chaves no momento</Txt>
           <Txt variant="tiny" style={{ marginTop: 4 }}>
@@ -373,7 +375,7 @@ export function LobbyKeysScreen() {
                   }}
                 >
                   <Icon
-                    name={delta < 0 ? 'lock' : 'check'}
+                    name={delta < 0 ? 'key' : 'check'}
                     size={18}
                     color={delta < 0 ? palette.muted : palette.limeDeep}
                   />

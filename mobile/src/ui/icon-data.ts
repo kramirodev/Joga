@@ -190,6 +190,22 @@ export const ICONS: Record<string, IconChild[]> = {
       },
     },
   ],
+  key: [
+    {
+      tag: 'circle',
+      attrs: {
+        cx: '7.5',
+        cy: '12',
+        r: '3.3',
+      },
+    },
+    {
+      tag: 'path',
+      attrs: {
+        d: 'M10.8 12H20M17 12v3.2M20 12v2.4',
+      },
+    },
+  ],
   alert: [
     {
       tag: 'path',

@@ -10,7 +10,7 @@ import { InsigniaMark } from './InsigniaMark';
 import { Text } from './text';
 import { ThemeArt } from './themeArtView';
 import { themeById } from './themes';
-import { ELO_ART, eloKeyForTier } from './tierArt';
+import { ELO_ART, eloKeyForTier, INSIGNIA_ART } from './tierArt';
 import { TierEmblem } from './TierEmblem';
 
 export type ProfileCardData = {
@@ -70,6 +70,8 @@ export function ProfileCard({
   const cardHeight = height ?? Math.round(cardWidth * (5 / 4));
   const pad = Math.max(12, Math.round(cardWidth * 0.045));
   const frameSize = Math.round(cardWidth * 0.34);
+  /** A moldura PNG antes vazava 30% para fora da caixa; agora ela cabe inteira. */
+  const emblemFrame = Math.round(frameSize * 1.3);
   const nameSize = Math.round(cardWidth * 0.076);
   const metaSize = Math.max(7.5, cardWidth * 0.024);
   const badgeIcon = Math.round(cardWidth * 0.15);
@@ -98,13 +100,19 @@ export function ProfileCard({
     data.divisionProgress,
     (data.qualifier ?? '').toUpperCase() === 'PROVISÓRIO',
   );
-  const showElo = !!eloDisplay.eloLabel && eloDisplay.eloLabel !== '-';
+  // `—` é ausência de dado, não um elo. Com o rótulo presente (inclusive o
+  // provisório "EM COLOCAÇÃO"), o card mostra nome e subdivisão.
+  const showElo = !!eloSource && eloDisplay.eloLabel !== '—' && eloDisplay.eloLabel !== '-';
   // Provisório/desconhecido não tem `elo` canônico, mas tem arte própria
   // (`em-colocacao`); sem isso o card cai no escudo genérico.
   const eloArtKey = eloDisplay.elo ?? eloKeyForTier(data.qualifier) ?? eloKeyForTier(data.tier);
-  const eloDisplayLabel = eloDisplay.elo ? eloDisplay.eloLabel : 'SEM COLOCAÇÃO';
+  const eloDisplayLabel = eloDisplay.eloLabel;
   const divisionLine = eloDisplay.subdivision ? `DIVISÃO ${eloDisplay.subdivision}` : '';
   const badges = (data.badges ?? []).filter(Boolean).slice(0, 3);
+  const badgeSlots: (string | null)[] = Array.from(
+    { length: 3 },
+    (_, index) => badges[index] ?? null,
+  );
   const streak = data.winstreak != null ? String(data.winstreak) : null;
   const levelLine = data.level != null ? `NÍVEL ${data.level}` : '';
   const clanPositionLine = data.clanPosition != null ? `#${data.clanPosition} NO CLÃ` : '';
@@ -121,14 +129,23 @@ export function ProfileCard({
           catalog={data.catalog}
         />
       ) : (
-        <IdentityBadge
-          size={frameSize}
-          identity={data.visual}
-          palette={palette}
-          catalog={data.catalog}
-          emblemTier={data.qualifier ?? data.tier}
-          showBadge={false}
-        />
+        <View
+          style={{
+            width: emblemFrame,
+            height: frameSize,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <IdentityBadge
+            size={emblemFrame}
+            identity={data.visual}
+            palette={palette}
+            catalog={data.catalog}
+            emblemTier={data.qualifier ?? data.tier}
+            showBadge={false}
+          />
+        </View>
       )
     ) : (
       <IdentityBadge
@@ -302,48 +319,67 @@ export function ProfileCard({
           ) : null}
         </View>
 
-        {badges.length ? (
-          <View
-            style={{
-              flexDirection: 'row',
-              justifyContent: 'space-around',
-              alignItems: 'center',
-              paddingVertical: pad * 0.45,
-              borderTopWidth: 1,
-              borderBottomWidth: 1,
-              borderColor: artDivider,
-            }}
-          >
-            {badges.map((badge) => (
-              <View key={badge} style={{ flex: 1, alignItems: 'center', minWidth: 0 }}>
+        <View
+          style={{
+            flexDirection: 'row',
+            justifyContent: 'space-around',
+            alignItems: 'center',
+            paddingVertical: pad * 0.45,
+            borderTopWidth: 1,
+            borderBottomWidth: 1,
+            borderColor: artDivider,
+          }}
+        >
+          {badgeSlots.map((badge, index) => (
+            <View
+              key={`${badge ?? 'empty'}-${index}`}
+              style={{ flex: 1, alignItems: 'center', minWidth: 0 }}
+              accessible={badge ? undefined : true}
+              accessibilityLabel={badge ? undefined : 'Espaço de insígnia vago'}
+            >
+              {badge ? (
                 <InsigniaMark
                   name={badge}
                   size={badgeIcon}
                   fallback={<Icon name="medal" size={badgeIcon * 0.7} color={artMuted} />}
                 />
-                <Text
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  minimumFontScale={0.65}
-                  style={[
-                    artShadow,
-                    {
-                      marginTop: -badgeIcon * 0.12,
-                      fontSize: badgeLabel,
-                      lineHeight: badgeLabel + 2,
-                      fontWeight: '900',
-                      letterSpacing: 0.4,
-                      textTransform: 'uppercase',
-                      color: artText,
-                    },
-                  ]}
-                >
-                  {badge}
-                </Text>
-              </View>
-            ))}
-          </View>
-        ) : null}
+              ) : (
+                // Silhueta da própria família de insígnias, sem nome nem
+                // conquista: só marca o espaço vago.
+                <Image
+                  source={INSIGNIA_ART.fundador}
+                  style={{
+                    width: badgeIcon,
+                    height: badgeIcon,
+                    opacity: 0.16,
+                    tintColor: artMuted,
+                  }}
+                  resizeMode="contain"
+                  accessibilityIgnoresInvertColors
+                />
+              )}
+              <Text
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.65}
+                style={[
+                  artShadow,
+                  {
+                    marginTop: -badgeIcon * 0.12,
+                    fontSize: badgeLabel,
+                    lineHeight: badgeLabel + 2,
+                    fontWeight: '900',
+                    letterSpacing: 0.4,
+                    textTransform: 'uppercase',
+                    color: badge ? artText : artMuted,
+                  },
+                ]}
+              >
+                {badge ?? 'VAGA'}
+              </Text>
+            </View>
+          ))}
+        </View>
 
         <View
           style={{
@@ -373,46 +409,44 @@ export function ProfileCard({
               ) : (
                 <Icon name="shield" size={eloIcon * 0.8} color={artMuted} />
               )}
-              {eloDisplay.elo ? (
-                <View style={{ flex: 1, minWidth: 0 }}>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.4}
+                  style={[
+                    artShadow,
+                    {
+                      fontSize: eloTitle,
+                      lineHeight: eloTitle + 2,
+                      fontWeight: '900',
+                      letterSpacing: -0.2,
+                      textTransform: 'uppercase',
+                      color: artText,
+                    },
+                  ]}
+                >
+                  {eloDisplayLabel}
+                </Text>
+                {divisionLine ? (
                   <Text
                     numberOfLines={1}
-                    adjustsFontSizeToFit
-                    minimumFontScale={0.4}
                     style={[
                       artShadow,
                       {
-                        fontSize: eloTitle,
-                        lineHeight: eloTitle + 2,
-                        fontWeight: '900',
-                        letterSpacing: -0.2,
+                        fontSize: eloSub,
+                        lineHeight: eloSub + 3,
+                        fontWeight: '800',
+                        letterSpacing: 0.8,
                         textTransform: 'uppercase',
-                        color: artText,
+                        color: artMuted,
                       },
                     ]}
                   >
-                    {eloDisplayLabel}
+                    {divisionLine}
                   </Text>
-                  {divisionLine ? (
-                    <Text
-                      numberOfLines={1}
-                      style={[
-                        artShadow,
-                        {
-                          fontSize: eloSub,
-                          lineHeight: eloSub + 3,
-                          fontWeight: '800',
-                          letterSpacing: 0.8,
-                          textTransform: 'uppercase',
-                          color: artMuted,
-                        },
-                      ]}
-                    >
-                      {divisionLine}
-                    </Text>
-                  ) : null}
-                </View>
-              ) : null}
+                ) : null}
+              </View>
             </View>
           ) : (
             <View style={{ flex: 1 }} />
