@@ -16,15 +16,24 @@ export function normalizeProfileTag(tag: string | null | undefined): string {
   return (tag ?? '').replace(/#/g, '').replace(/\s+/g, '').trim().toUpperCase();
 }
 
+/**
+ * Tag canônica de exibição: tag hexadecimal longa (demo atrás da migração)
+ * vira os 4 primeiros caracteres. Tags de clã não hexadecimais passam inteiras.
+ */
+export function canonicalTagValue(tag: string | null | undefined): string {
+  const bare = normalizeProfileTag(tag);
+  return /^[0-9A-F]{5,}$/.test(bare) ? bare.slice(0, 4) : bare;
+}
+
 /** Tag pronta para exibição, sem duplicar `#`; ausência vira travessão. */
 export function profileTagLabel(tag: string | null | undefined): string {
-  const bare = normalizeProfileTag(tag);
+  const bare = canonicalTagValue(tag);
   return bare ? `#${bare}` : '—';
 }
 
 /** O cartão já imprime `#`; recebe apenas os caracteres da tag. */
 export function profileTagForCard(tag: string | null | undefined): string {
-  return normalizeProfileTag(tag) || '—';
+  return canonicalTagValue(tag) || '—';
 }
 
 /**

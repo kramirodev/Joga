@@ -49,7 +49,8 @@ export function IdentityBadge({
 }: IdentityBadgeProps) {
   const emblemKey = emblemKeyForTier(emblemTier);
   if (emblemKey) {
-    const inner = Math.max(20, Math.round(size * 0.62));
+    const frame = Math.round(size * 1.3);
+    const offset = Math.round((frame - size) / 2);
     return (
       <View
         accessibilityRole="image"
@@ -57,7 +58,7 @@ export function IdentityBadge({
         style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}
       >
         <IdentityBadge
-          size={inner}
+          size={size}
           identity={identity}
           catalog={catalog}
           palette={palette}
@@ -66,7 +67,13 @@ export function IdentityBadge({
         />
         <Image
           source={EMBLEM_ART[emblemKey]}
-          style={{ position: 'absolute', width: size, height: size }}
+          style={{
+            position: 'absolute',
+            width: frame,
+            height: frame,
+            left: -offset,
+            top: -offset,
+          }}
           resizeMode="contain"
           accessibilityIgnoresInvertColors
         />

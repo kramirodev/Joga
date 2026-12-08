@@ -4,7 +4,7 @@ import { View } from 'react-native';
 import { ApiError, api } from '../api/client';
 import type { AvatarMetadata, InstagramAvatarResult } from '../api/types';
 import { useApp } from '../state/app';
-import { avatarErrorCopy, instagramHandleInput } from '../state/avatar';
+import { avatarErrorCopy, avatarRetryAt, instagramHandleInput } from '../state/avatar';
 import { useNav, useTheme } from '../state/context';
 import { BottomSheetFrame } from './BottomSheetFrame';
 import { Btn, Field, Input, Notice, TextBtn, Txt } from './kit';
@@ -61,7 +61,12 @@ export function AvatarSheet({
       nav.toast('Foto do Instagram importada.');
     } catch (cause) {
       const code = cause instanceof ApiError ? cause.code : '';
-      setError(avatarErrorCopy(code));
+      setError(
+        avatarErrorCopy(code, {
+          retryAfterSeconds: cause instanceof ApiError ? cause.retryAfterSeconds : undefined,
+          retryAt: cause instanceof ApiError ? avatarRetryAt(cause.body) : null,
+        }),
+      );
     } finally {
       setBusy(null);
     }
@@ -81,7 +86,12 @@ export function AvatarSheet({
       nav.toast('Foto removida. Seu ícone do catálogo voltou.');
     } catch (cause) {
       const code = cause instanceof ApiError ? cause.code : '';
-      setError(avatarErrorCopy(code));
+      setError(
+        avatarErrorCopy(code, {
+          retryAfterSeconds: cause instanceof ApiError ? cause.retryAfterSeconds : undefined,
+          retryAt: cause instanceof ApiError ? avatarRetryAt(cause.body) : null,
+        }),
+      );
     } finally {
       setBusy(null);
     }

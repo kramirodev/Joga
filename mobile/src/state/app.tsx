@@ -97,6 +97,7 @@ import {
   type QueueSnapshot,
 } from './queueState';
 import { useQueueWatcher } from './queueWatcher';
+import { createPresenceHeartbeat } from './presenceHeartbeat';
 import {
   loadCardThemeId,
   loadThemeId,
@@ -1408,6 +1409,28 @@ export function AppProvider({ children }: PropsWithChildren) {
     loadCatalog().catch(() => undefined);
     loadVisual().catch(() => undefined);
   }, [token, refreshCore, loadCatalog, loadVisual]);
+
+  // Presença: o servidor usa `last_seen_at` (janela de 3 min). Envia logo após
+  // a sessão hidratar e a cada 60 s; pausa em background e reenvia no foreground.
+  // 404 do demo e falhas de rede são silenciosos.
+  useEffect(() => {
+    if (!token) {
+      return;
+    }
+    const heartbeat = createPresenceHeartbeat({
+      send: () => api.presence.heartbeat(token),
+    });
+    if (AppState.currentState === 'active') {
+      heartbeat.start();
+    }
+    const subscription = AppState.addEventListener('change', (state) => {
+      heartbeat.handleAppState(state);
+    });
+    return () => {
+      heartbeat.stop();
+      subscription.remove();
+    };
+  }, [token]);
 
   const pollQueue = useCallback(async () => {
     try {

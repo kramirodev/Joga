@@ -4,6 +4,7 @@ import {
   AppState,
   BackHandler,
   FlatList,
+  Image,
   Pressable,
   ScrollView,
   useWindowDimensions,
@@ -99,6 +100,7 @@ import {
 } from '../ui/datetime';
 import { Text } from '../ui/text';
 import { tierLabel } from '../ui/TierEmblem';
+import { ELO_ART, eloKeyForTier } from '../ui/tierArt';
 import { CardShareSheet, StoryShareCard } from '../ui/CardShareSheet';
 import { ProfileCard, type ProfileCardData } from '../ui/ProfileCard';
 import { PlayerAvatar } from '../ui/PlayerAvatar';
@@ -1817,7 +1819,7 @@ function seasonLabelFor(date: Date = new Date()): string {
 
 function ProfileMe() {
   const nav = useNav();
-  const { palette, dark } = useTheme();
+  const { palette } = useTheme();
   const {
     profile,
     progress,
@@ -1841,8 +1843,6 @@ function ProfileMe() {
   const [shareOpen, setShareOpen] = useState(false);
   const [avatarOpen, setAvatarOpen] = useState(false);
   const [avatarMeta, setAvatarMeta] = useState<AvatarMetadata | null>(null);
-  const hasPhoto = !!avatarMeta?.avatar_url;
-  const ringPad = hasPhoto ? 0 : 10;
   const captureTarget = useRef<ComponentRef<typeof View>>(null);
   const storyTarget = useRef<ComponentRef<typeof View>>(null);
   const formatId = primaryFormatId;
@@ -1907,6 +1907,8 @@ function ProfileMe() {
   const tag = profileTagForCard(profile?.tag);
   const seasonLabel = seasonLabelFor();
   const qualifier = rating && !rating.provisional ? division.toUpperCase() : 'PROVISÓRIO';
+  const eloArtKey = eloDisplay.elo ?? eloKeyForTier(qualifier) ?? eloKeyForTier(progress?.tier);
+  const eloLabelText = eloDisplay.elo ? eloDisplay.label : 'SEM COLOCAÇÃO';
   const record = stats?.totals.matches ?? 0;
   const highlightBadges = equippedBadges(badges);
   const cardData: ProfileCardData = {
@@ -1922,6 +1924,7 @@ function ProfileMe() {
     winstreak: progress?.streak.current ?? null,
     badges: equippedBadgeNames(badges),
     visual,
+    catalog: visualCatalog,
     avatarUrl: avatarMeta?.avatar_url,
   };
   const openPublicProfile = () => {
@@ -2033,54 +2036,29 @@ function ProfileMe() {
         }
       >
         <View style={{ backgroundColor: palette.surface2, borderRadius: 24, padding: 20, gap: 18 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 24 }}>
             <Pressable
               onPress={() => setAvatarOpen(true)}
               accessibilityRole="button"
               accessibilityLabel="Editar foto do perfil"
               style={{
-                width: identitySize + ringPad * 2,
-                height: identitySize + ringPad * 2,
-                borderRadius: (identitySize + ringPad * 2) / 2,
-                borderWidth: hasPhoto ? 0 : 2,
-                borderStyle: 'dashed',
-                borderColor: palette.ink,
+                width: Math.round(identitySize * 1.4),
+                height: Math.round(identitySize * 1.4),
                 alignItems: 'center',
                 justifyContent: 'center',
               }}
             >
-              <PlayerAvatar
+              <IdentityBadge
                 size={identitySize}
                 identity={visual}
                 catalog={visualCatalog}
-                avatarUrl={avatarMeta?.avatar_url}
+                palette={palette}
+                emblemTier={qualifier}
+                showBadge={false}
               />
-              <View
-                style={{
-                  position: 'absolute',
-                  bottom: -4,
-                  paddingHorizontal: 8,
-                  paddingVertical: 2,
-                  borderRadius: 999,
-                  backgroundColor: palette.ink,
-                }}
-              >
-                <Text
-                  style={{
-                    fontSize: 9,
-                    lineHeight: 13,
-                    fontWeight: '800',
-                    letterSpacing: 0.8,
-                    textTransform: 'uppercase',
-                    color: dark ? palette.bg : palette.onInk,
-                  }}
-                >
-                  {eloDisplay.label}
-                </Text>
-              </View>
             </Pressable>
             <View style={{ flex: 1, minWidth: 0 }}>
-              <Kicker>{eloDisplay.label}</Kicker>
+              <Kicker>{eloLabelText}</Kicker>
               <Text
                 numberOfLines={2}
                 adjustsFontSizeToFit
@@ -2234,6 +2212,36 @@ function ProfileMe() {
             {seasonLine}
           </Text>
         </View>
+
+        {eloArtKey ? (
+          <Card>
+            <Row style={{ alignItems: 'center', gap: 14 }}>
+              <Image
+                source={ELO_ART[eloArtKey]}
+                style={{ width: 64, height: 64 }}
+                resizeMode="contain"
+                accessibilityIgnoresInvertColors
+              />
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Txt variant="label">Seu elo</Txt>
+                <Text
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  style={{
+                    fontFamily: displayFamily,
+                    fontSize: 26,
+                    lineHeight: 28,
+                    color: palette.ink,
+                    textTransform: 'uppercase',
+                    marginTop: 2,
+                  }}
+                >
+                  {eloLabelText}
+                </Text>
+              </View>
+            </Row>
+          </Card>
+        ) : null}
 
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12 }}>
           <Pressable
@@ -2449,6 +2457,7 @@ function ProfileOther() {
     stats,
     badges,
     primaryFormatId,
+    visualCatalog,
   } = useApp();
   const token = session?.accessToken ?? null;
   const userId = typeof nav.params.userId === 'string' ? nav.params.userId : '';
@@ -2585,6 +2594,7 @@ function ProfileOther() {
     winstreak: isSelf ? (progress?.streak.current ?? null) : publicCard.winstreak,
     badges: isSelf ? equippedBadgeNames(badges) : publicCard.badges,
     visual: isSelf ? visual : publicCard.visual,
+    catalog: visualCatalog,
     avatarUrl: isSelf ? selfAvatarUrl : (player?.avatar_url ?? null),
   };
   // O cartão do perfil usa a arte escolhida em "Card do perfil" (cardThemeId),

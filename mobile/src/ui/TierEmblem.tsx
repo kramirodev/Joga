@@ -1,6 +1,6 @@
 import { Image, View } from 'react-native';
 
-import type { VisualIdentity } from '../api/types';
+import type { VisualCatalog, VisualIdentity } from '../api/types';
 import { PlayerAvatar } from './PlayerAvatar';
 import { IdentityBadge } from './IdentityBadge';
 import type { Palette } from './theme';
@@ -77,18 +77,24 @@ export function TierEmblem({
   identity,
   palette,
   avatarUrl,
+  catalog,
 }: {
   tier: string | null | undefined;
   size: number;
   identity: Partial<VisualIdentity> | null | undefined;
   palette: Palette;
   avatarUrl?: string | null;
+  catalog?: VisualCatalog;
 }) {
   const metal = TIER_EMBLEMS[tierKeyOf(tier)];
-  const badgeSize = Math.max(48, size - 24);
+  const badgeSize = size;
   const eloKey = eloKeyForTier(tier);
   if (eloKey) {
-    const inner = Math.max(40, Math.round(size * 0.54));
+    const inner = size;
+    // O PNG do elo é uma placa opaca: a arte fica atrás e maior para o aro
+    // aparecer ao redor do avatar, sem cobrir o ícone.
+    const frame = Math.round(size * 2);
+    const offset = Math.round((frame - size) / 2);
     return (
       <View
         accessible
@@ -98,7 +104,13 @@ export function TierEmblem({
       >
         <Image
           source={ELO_ART[eloKey]}
-          style={{ position: 'absolute', width: size, height: size }}
+          style={{
+            position: 'absolute',
+            width: frame,
+            height: frame,
+            left: -offset,
+            top: -offset,
+          }}
           resizeMode="contain"
           accessibilityIgnoresInvertColors
         />
@@ -115,7 +127,7 @@ export function TierEmblem({
           {avatarUrl ? (
             <PlayerAvatar size={inner} avatarUrl={avatarUrl} identity={identity} />
           ) : (
-            <IdentityBadge size={inner} identity={identity} palette={palette} />
+            <IdentityBadge size={inner} identity={identity} palette={palette} catalog={catalog} />
           )}
         </View>
       </View>
@@ -160,7 +172,12 @@ export function TierEmblem({
           {avatarUrl ? (
             <PlayerAvatar size={badgeSize} avatarUrl={avatarUrl} identity={identity} />
           ) : (
-            <IdentityBadge size={badgeSize} identity={identity} palette={palette} />
+            <IdentityBadge
+              size={badgeSize}
+              identity={identity}
+              palette={palette}
+              catalog={catalog}
+            />
           )}
         </View>
         {/* Brilho sólido no canto superior esquerdo do metal. */}

@@ -115,12 +115,7 @@ function lotTone(source: string): 'lime' | 'blue' | 'green' | 'default' {
 function LotList({ lots }: { lots: TicketLot[] }) {
   const { palette } = useTheme();
   if (!lots.length) {
-    return (
-      <Notice tone="blue" icon="info">
-        Nenhum lote ativo. A assinatura entrega a franquia de cada ciclo; o crédito legado permanece
-        válido.
-      </Notice>
-    );
+    return null;
   }
   return (
     <CardList>

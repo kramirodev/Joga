@@ -1,6 +1,6 @@
 import { Image, Pressable, View, useWindowDimensions } from 'react-native';
 
-import type { VisualIdentity } from '../api/types';
+import type { VisualCatalog, VisualIdentity } from '../api/types';
 import { useTheme } from '../state/context';
 import { eloFromProgress } from '../state/elo';
 import { Card } from './kit';
@@ -10,7 +10,7 @@ import { InsigniaMark } from './InsigniaMark';
 import { Text } from './text';
 import { ThemeArt } from './themeArtView';
 import { themeById } from './themes';
-import { ELO_ART } from './tierArt';
+import { ELO_ART, eloKeyForTier } from './tierArt';
 import { TierEmblem } from './TierEmblem';
 
 export type ProfileCardData = {
@@ -33,23 +33,9 @@ export type ProfileCardData = {
   /** Insígnias equipadas nos quadros do cartão, na ordem dos slots. */
   badges?: string[];
   visual: Partial<VisualIdentity> | null | undefined;
+  catalog?: VisualCatalog;
   avatarUrl?: string | null;
 };
-
-/** Saudação editorial pelo horário local; não é dado inventado do backend. */
-function greetingFor(date: Date): string {
-  const hour = date.getHours();
-  if (hour < 12) {
-    return 'BOM DIA';
-  }
-  if (hour < 17) {
-    return 'BOA TARDE';
-  }
-  if (hour < 19) {
-    return 'FIM DE TARDE';
-  }
-  return 'BOA NOITE';
-}
 
 /**
  * Card compartilhável 4:5 (1080×1350) e story 9:16, montado uma única vez para
@@ -93,7 +79,6 @@ export function ProfileCard({
   const eloSub = Math.max(6.5, cardWidth * 0.019);
   const streakSize = Math.round(cardWidth * 0.092);
   const streakLabel = Math.max(6.5, cardWidth * 0.019);
-  const footerSize = Math.max(6.5, cardWidth * 0.019);
   const artText = theme.dark ? palette.onInk : palette.ink;
   const artMuted = theme.dark ? palette.softOnInk : palette.muted;
   const artDivider = theme.dark ? palette.lineOnInk : palette.line;
@@ -113,7 +98,11 @@ export function ProfileCard({
     data.divisionProgress,
     (data.qualifier ?? '').toUpperCase() === 'PROVISÓRIO',
   );
-  const showElo = !!eloDisplay.eloLabel && eloDisplay.eloLabel !== '—';
+  const showElo = !!eloDisplay.eloLabel && eloDisplay.eloLabel !== '-';
+  // Provisório/desconhecido não tem `elo` canônico, mas tem arte própria
+  // (`em-colocacao`); sem isso o card cai no escudo genérico.
+  const eloArtKey = eloDisplay.elo ?? eloKeyForTier(data.qualifier) ?? eloKeyForTier(data.tier);
+  const eloDisplayLabel = eloDisplay.elo ? eloDisplay.eloLabel : 'SEM COLOCAÇÃO';
   const divisionLine = eloDisplay.subdivision ? `DIVISÃO ${eloDisplay.subdivision}` : '';
   const badges = (data.badges ?? []).filter(Boolean).slice(0, 3);
   const streak = data.winstreak != null ? String(data.winstreak) : null;
@@ -121,14 +110,26 @@ export function ProfileCard({
   const clanPositionLine = data.clanPosition != null ? `#${data.clanPosition} NO CLÃ` : '';
   const detailLine = [levelLine, clanPositionLine].filter(Boolean).join(' · ');
   const emblem =
-    data.tier || data.qualifier ? (
-      <TierEmblem
-        tier={data.qualifier ?? data.tier}
-        size={frameSize}
-        identity={data.visual}
-        palette={palette}
-        avatarUrl={data.avatarUrl}
-      />
+    data.qualifier || data.tier ? (
+      data.avatarUrl ? (
+        <TierEmblem
+          tier={data.qualifier ?? data.tier}
+          size={frameSize}
+          identity={data.visual}
+          palette={palette}
+          avatarUrl={data.avatarUrl}
+          catalog={data.catalog}
+        />
+      ) : (
+        <IdentityBadge
+          size={frameSize}
+          identity={data.visual}
+          palette={palette}
+          catalog={data.catalog}
+          emblemTier={data.qualifier ?? data.tier}
+          showBadge={false}
+        />
+      )
     ) : (
       <IdentityBadge
         size={frameSize}
@@ -264,7 +265,7 @@ export function ProfileCard({
             style={[
               artShadow,
               {
-                marginTop: -Math.round(frameSize * 0.08),
+                marginTop: Math.round(frameSize * 0.12),
                 fontSize: nameSize,
                 lineHeight: Math.round(nameSize * 0.92),
                 fontWeight: '900',
@@ -362,9 +363,9 @@ export function ProfileCard({
                 minWidth: 0,
               }}
             >
-              {eloDisplay.elo ? (
+              {eloArtKey ? (
                 <Image
-                  source={ELO_ART[eloDisplay.elo]}
+                  source={ELO_ART[eloArtKey]}
                   style={{ width: eloIcon, height: eloIcon }}
                   resizeMode="contain"
                   accessibilityIgnoresInvertColors
@@ -372,44 +373,46 @@ export function ProfileCard({
               ) : (
                 <Icon name="shield" size={eloIcon * 0.8} color={artMuted} />
               )}
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <Text
-                  numberOfLines={2}
-                  adjustsFontSizeToFit
-                  minimumFontScale={0.55}
-                  style={[
-                    artShadow,
-                    {
-                      fontSize: eloTitle,
-                      lineHeight: eloTitle + 2,
-                      fontWeight: '900',
-                      letterSpacing: -0.2,
-                      textTransform: 'uppercase',
-                      color: artText,
-                    },
-                  ]}
-                >
-                  {eloDisplay.eloLabel}
-                </Text>
-                {divisionLine ? (
+              {eloDisplay.elo ? (
+                <View style={{ flex: 1, minWidth: 0 }}>
                   <Text
                     numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.4}
                     style={[
                       artShadow,
                       {
-                        fontSize: eloSub,
-                        lineHeight: eloSub + 3,
-                        fontWeight: '800',
-                        letterSpacing: 0.8,
+                        fontSize: eloTitle,
+                        lineHeight: eloTitle + 2,
+                        fontWeight: '900',
+                        letterSpacing: -0.2,
                         textTransform: 'uppercase',
-                        color: artMuted,
+                        color: artText,
                       },
                     ]}
                   >
-                    {divisionLine}
+                    {eloDisplayLabel}
                   </Text>
-                ) : null}
-              </View>
+                  {divisionLine ? (
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        artShadow,
+                        {
+                          fontSize: eloSub,
+                          lineHeight: eloSub + 3,
+                          fontWeight: '800',
+                          letterSpacing: 0.8,
+                          textTransform: 'uppercase',
+                          color: artMuted,
+                        },
+                      ]}
+                    >
+                      {divisionLine}
+                    </Text>
+                  ) : null}
+                </View>
+              ) : null}
             </View>
           ) : (
             <View style={{ flex: 1 }} />
@@ -488,49 +491,6 @@ export function ProfileCard({
               </View>
             </View>
           ) : null}
-        </View>
-
-        <View
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            borderTopWidth: 1,
-            borderTopColor: artDivider,
-            paddingTop: pad * 0.45,
-          }}
-        >
-          <Text
-            style={[
-              artShadow,
-              {
-                fontSize: footerSize,
-                lineHeight: footerSize + 2,
-                fontWeight: '800',
-                letterSpacing: 1,
-                textTransform: 'uppercase',
-                color: artMuted,
-              },
-            ]}
-          >
-            {greetingFor(new Date())}
-          </Text>
-          <Text
-            numberOfLines={1}
-            style={[
-              artShadow,
-              {
-                fontSize: footerSize,
-                lineHeight: footerSize + 2,
-                fontWeight: '800',
-                letterSpacing: 0.8,
-                textTransform: 'uppercase',
-                color: artMuted,
-              },
-            ]}
-          >
-            {tagText ? `joga.app/${tagText}` : 'joga.app'}
-          </Text>
         </View>
       </View>
     </Card>

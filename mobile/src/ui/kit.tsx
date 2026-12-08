@@ -36,12 +36,6 @@ import Svg, {
 
 import type { VisualIdentity } from '../api/types';
 import { useNav, useTheme } from '../state/context';
-import {
-  BETA_MONEY_BANNER,
-  BETA_TICKETS_NOTICE,
-  betaMoneyScreen,
-  betaTicketsScreen,
-} from '../state/betaMoney';
 import { Appear } from './Appear';
 import { BottomSheetFrame as SheetFrame, useSheetClose } from './BottomSheetFrame';
 import { PlayerAvatar } from './PlayerAvatar';
@@ -2476,17 +2470,6 @@ export function Page({
     </View>
   );
 
-  const betaBanner = betaMoneyScreen(nav.id) ? (
-    <Notice tone="orange" icon="lock">
-      {BETA_MONEY_BANNER}
-    </Notice>
-  ) : null;
-  const ticketsBanner = betaTicketsScreen(nav.id) ? (
-    <Notice tone="blue" icon="wallet">
-      {BETA_TICKETS_NOTICE}
-    </Notice>
-  ) : null;
-
   const footerNode = footer ? (
     <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom: 0 }}>
       <BottomScrim height={footerHeight + 28} color={palette.bg} />
@@ -2524,8 +2507,6 @@ export function Page({
           }}
         >
           {header}
-          {betaBanner}
-          {ticketsBanner}
           <View style={{ flex: 1, gap: space.gap }}>{children}</View>
         </View>
         {footerNode}
@@ -2560,8 +2541,6 @@ export function Page({
         showsVerticalScrollIndicator={false}
       >
         {header}
-        {betaBanner}
-        {ticketsBanner}
         {children}
       </ScrollView>
       {footerNode}

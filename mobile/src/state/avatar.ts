@@ -11,8 +11,54 @@ export function avatarUri(avatarUrl: string | null | undefined, origin = ''): st
 }
 
 /** Copy curta para os códigos do backend de importação. */
-export function avatarErrorCopy(code: string | null | undefined): string {
+export type AvatarRetryHint = {
+  retryAfterSeconds?: number;
+  /** `detail.retry_at` do servidor; ISO-8601. */
+  retryAt?: string | null;
+};
+
+/** Dias restantes até liberar a troca; `null` quando o servidor não informou. */
+export function avatarCooldownDays(hint: AvatarRetryHint, now: Date = new Date()): number | null {
+  const at = hint.retryAt ? new Date(hint.retryAt) : null;
+  if (at && !Number.isNaN(at.getTime())) {
+    const diff = at.getTime() - now.getTime();
+    if (diff <= 0) {
+      return null;
+    }
+    return Math.max(1, Math.ceil(diff / 86_400_000));
+  }
+  if (
+    hint.retryAfterSeconds != null &&
+    Number.isFinite(hint.retryAfterSeconds) &&
+    hint.retryAfterSeconds >= 0
+  ) {
+    return Math.max(1, Math.ceil(hint.retryAfterSeconds / 86_400));
+  }
+  return null;
+}
+
+/** Lê `detail.retry_at` sem assumir formato além de string ISO. */
+export function avatarRetryAt(body: unknown): string | null {
+  const detail = (body as { detail?: unknown } | null)?.detail;
+  if (!detail || typeof detail !== 'object') {
+    return null;
+  }
+  const value = (detail as { retry_at?: unknown }).retry_at;
+  return typeof value === 'string' ? value : null;
+}
+
+export function avatarErrorCopy(
+  code: string | null | undefined,
+  hint: AvatarRetryHint = {},
+): string {
   switch (code) {
+    case 'avatar_change_cooldown': {
+      const days = avatarCooldownDays(hint);
+      if (days != null) {
+        return `Você poderá trocar a foto novamente em ${days} ${days === 1 ? 'dia' : 'dias'}.`;
+      }
+      return 'Você poderá trocar a foto novamente em alguns dias.';
+    }
     case 'instagram_import_disabled':
       return 'Importação do Instagram indisponível agora.';
     case 'invalid_instagram_url':
@@ -29,8 +75,18 @@ export function avatarErrorCopy(code: string | null | undefined): string {
       return 'Muitas tentativas. Aguarde um pouco antes de tentar de novo.';
     case 'avatar_not_found':
       return 'Este avatar não está mais disponível.';
+    case 'upload_disabled':
+      return 'Envio de foto indisponível nesta versão.';
+    case 'image_too_large':
+      return 'A foto é grande demais. Escolha uma imagem menor.';
+    case 'invalid_image':
+      return 'Essa imagem não pôde ser usada.';
+    case 'moderation_rejected':
+      return 'Essa foto não pode ser usada como avatar.';
+    case 'moderation_unavailable':
+      return 'Não foi possível verificar a foto agora; tente de novo.';
     default:
-      return 'Não foi possível importar a foto agora.';
+      return 'Não foi possível atualizar a foto agora.';
   }
 }
 

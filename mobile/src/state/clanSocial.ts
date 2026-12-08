@@ -1,4 +1,5 @@
 import type { ClanJoinPolicy, ClanMessage } from '../api/types';
+import { canonicalTagValue } from './profileState.ts';
 
 /**
  * Regras puras de clã compartilhadas pelas telas sociais.
@@ -50,11 +51,11 @@ export function tagIsValid(core: string): boolean {
 
 /** Exibe sempre `#TAG`, inclusive para tags legadas gravadas sem `#`. */
 export function displayClanTag(tag: string | null | undefined): string {
-  const clean = (tag ?? '').trim();
+  const clean = canonicalTagValue(tag);
   if (!clean) {
     return '#—';
   }
-  return clean.startsWith('#') ? clean : `#${clean}`;
+  return `#${clean}`;
 }
 
 /** `approval` não é `closed`: a UI nunca deve achatar as duas políticas. */

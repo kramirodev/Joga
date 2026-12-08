@@ -58,6 +58,18 @@ import {
   type ChatRow,
 } from '../state/clanSocial';
 import { lobbyIdFromQueue } from '../state/queueState';
+import { createFocusPoll } from '../state/focusPoll';
+import {
+  EMPTY_SOCIAL_OVERLAY,
+  acceptRequestOverlay,
+  handleIncomingOverlay,
+  handleOutgoingOverlay,
+  reconcileOverlay,
+  removeFriendOverlay,
+  visibleFriends,
+  visibleIncoming,
+  visibleOutgoing,
+} from '../state/socialOverlay';
 import { eloFromProgress } from '../state/elo';
 import { notificationRouteFor } from '../state/notificationRoutes';
 import { friendSearchPrefill } from '../state/profileState';
@@ -255,7 +267,31 @@ function Friends() {
   const [busy, setBusy] = useState<{ id: string; action: string } | null>(null);
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
   const mutationLock = useRef(false);
+  const pendingIds = useRef<Set<string>>(new Set());
+  const [overlay, setOverlay] = useState(EMPTY_SOCIAL_OVERLAY);
   const mounted = useRef(true);
+
+  const friendsList = useMemo(() => visibleFriends(friends, overlay), [friends, overlay]);
+  const incoming = useMemo(
+    () => visibleIncoming(friendRequestsIncoming, overlay),
+    [friendRequestsIncoming, overlay],
+  );
+  const outgoing = useMemo(
+    () => visibleOutgoing(friendRequestsOutgoing, overlay),
+    [friendRequestsOutgoing, overlay],
+  );
+
+  // Remove do overlay o que o GET já refletiu; mantém o que ainda está stale.
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setOverlay((current) =>
+      reconcileOverlay(current, {
+        friends,
+        incoming: friendRequestsIncoming,
+        outgoing: friendRequestsOutgoing,
+      }),
+    );
+  }, [friends, friendRequestsIncoming, friendRequestsOutgoing]);
 
   useEffect(() => {
     mounted.current = true;
@@ -290,8 +326,18 @@ function Friends() {
     void refresh();
   });
 
+  // Enquanto a aba de amigos estiver no topo, um refresh leve mantém a presença
+  // (online/offline) próxima do servidor. O foco imediato é do useScreenFocus.
+  useEffect(() => {
+    const poll = createFocusPoll({ refresh: () => refresh(), immediate: false });
+    if (nav.id === 'friends') {
+      poll.focus();
+    }
+    return () => poll.blur();
+  }, [nav.id, refresh]);
+
   const friendsFailed = socialFailures.includes('friends');
-  const friendsFatal = !loading && friendsFailed && friends.length === 0;
+  const friendsFatal = !loading && friendsFailed && friendsList.length === 0;
   const partialFailure = !loading && !friendsFatal && socialFailures.length > 0;
 
   const retry = () => {
@@ -324,15 +370,19 @@ function Friends() {
     action: string,
     run: (value: string) => Promise<unknown>,
     successMessage: string,
+    optimistic?: () => void,
   ) => {
-    if (!token || mutationLock.current) {
+    if (!token || mutationLock.current || pendingIds.current.has(id)) {
       return;
     }
     mutationLock.current = true;
+    pendingIds.current.add(id);
     setBusy({ id, action });
     clearRowError(id);
     try {
       await run(token);
+      // Antes do GET: a lista/contador refletem a ação imediatamente.
+      optimistic?.();
       if (mounted.current) {
         nav.toast(successMessage);
       }
@@ -342,12 +392,20 @@ function Friends() {
         return;
       }
       const code = apiErrorCode(error);
-      setRowErrors((current) => ({ ...current, [id]: friendErrorCopy(code) }));
-      if (code === 'friendship_not_found' || code === 'user_not_found') {
+      // Corrida: o servidor já concluiu a ação; reconciliar sem erro enganoso.
+      if (
+        code === 'friendship_not_found' ||
+        code === 'user_not_found' ||
+        code === 'already_friends'
+      ) {
+        optimistic?.();
         void refresh();
+      } else {
+        setRowErrors((current) => ({ ...current, [id]: friendErrorCopy(code) }));
       }
     } finally {
       mutationLock.current = false;
+      pendingIds.current.delete(id);
       if (mounted.current) {
         setBusy(null);
       }
@@ -360,6 +418,7 @@ function Friends() {
       'accept',
       (value) => api.social.acceptFriend(value, request.id),
       'Pedido aceito. Agora vocês são amigos.',
+      () => setOverlay((current) => acceptRequestOverlay(current, request)),
     );
 
   const declineRequest = (request: FriendRequest) =>
@@ -368,6 +427,7 @@ function Friends() {
       'decline',
       (value) => api.social.declineFriendRequest(value, request.id),
       'Pedido recusado.',
+      () => setOverlay((current) => handleIncomingOverlay(current, request.id)),
     );
 
   const cancelRequest = (request: FriendRequest) =>
@@ -376,6 +436,7 @@ function Friends() {
       'cancel',
       (value) => api.social.cancelFriendRequest(value, request.id),
       'Pedido cancelado.',
+      () => setOverlay((current) => handleOutgoingOverlay(current, request.id)),
     );
 
   const removeFriend = (friendId: string) =>
@@ -384,6 +445,7 @@ function Friends() {
       'remove',
       (value) => api.social.removeFriend(value, friendId),
       'Amizade removida.',
+      () => setOverlay((current) => removeFriendOverlay(current, friendId)),
     );
 
   const unblock = (userId: string) =>
@@ -397,16 +459,16 @@ function Friends() {
   const tabs = ['Amigos', 'Solicitações', 'Bloqueados'];
   const countFor = (item: string) => {
     if (item === 'Amigos') {
-      return friends.length;
+      return friendsList.length;
     }
     if (item === 'Solicitações') {
-      return friendRequestsIncoming.length;
+      return incoming.length;
     }
     return blocks.length;
   };
 
   const isBusy = (id: string, action: string) => busy?.id === id && busy.action === action;
-  const orderedFriends = [...friends].sort((left, right) => {
+  const orderedFriends = [...friendsList].sort((left, right) => {
     const presence = Number(friendIsOnline(right.online)) - Number(friendIsOnline(left.online));
     if (presence !== 0) {
       return presence;
@@ -563,7 +625,7 @@ function Friends() {
         </View>
         <View style={{ marginTop: 8, gap: 6 }}>
           <Kicker>
-            {`${friends.length} ${friends.length === 1 ? 'amigo' : 'amigos'} · comunidade`}
+            {`${friendsList.length} ${friendsList.length === 1 ? 'amigo' : 'amigos'} · comunidade`}
           </Kicker>
           <Text
             maxFontSizeMultiplier={1.1}
@@ -664,7 +726,7 @@ function Friends() {
           </Seg>
           <SegContent value={tab}>
             {tab === 'Amigos' ? (
-              friends.length ? (
+              friendsList.length ? (
                 <View style={{ gap: 12 }}>
                   {onlineFriends.length ? (
                     <View style={{ gap: 6 }}>
@@ -703,20 +765,15 @@ function Friends() {
                 <EmptyState
                   title="Nenhum amigo ainda"
                   text="Adicione amigos para convidar para lobbies."
-                  actions={
-                    <Btn tone="primary" icon="plus" go="add-friend">
-                      Adicionar amigo
-                    </Btn>
-                  }
                 />
               )
             ) : tab === 'Solicitações' ? (
               <>
                 <Txt variant="h3">Recebidos</Txt>
-                {friendRequestsIncoming.length ? (
+                {incoming.length ? (
                   <CardList>
-                    {friendRequestsIncoming.map((request, index) => (
-                      <ListRow key={request.id} last={index === friendRequestsIncoming.length - 1}>
+                    {incoming.map((request, index) => (
+                      <ListRow key={request.id} last={index === incoming.length - 1}>
                         <IdentityBadge
                           size={34}
                           identity={identityFromSeed(request.counterpart_id)}
@@ -770,10 +827,10 @@ function Friends() {
                   </Card>
                 )}
                 <Txt variant="h3">Enviados</Txt>
-                {friendRequestsOutgoing.length ? (
+                {outgoing.length ? (
                   <CardList>
-                    {friendRequestsOutgoing.map((request, index) => (
-                      <ListRow key={request.id} last={index === friendRequestsOutgoing.length - 1}>
+                    {outgoing.map((request, index) => (
+                      <ListRow key={request.id} last={index === outgoing.length - 1}>
                         <IdentityBadge
                           size={34}
                           identity={identityFromSeed(request.counterpart_id)}
@@ -862,9 +919,6 @@ function Friends() {
       <Notice tone="blue" icon="shield">
         Convidar para lobby só é possível com amizade aceita e sem bloqueio.
       </Notice>
-      <Btn tone="primary" icon="plus" go="add-friend">
-        Adicionar amigo
-      </Btn>
     </Page>
   );
 }
@@ -1290,7 +1344,7 @@ function AddFriend() {
 
 function ClanProfile() {
   const nav = useNav();
-  const { palette } = useTheme();
+  const { palette, dark } = useTheme();
   const { clan, clanMembers, clanMessages, loadClan, session } = useApp();
   const token = session?.accessToken ?? null;
   const clanId = clan?.id ?? null;
@@ -1524,7 +1578,7 @@ function ClanProfile() {
               justifyContent: 'center',
             }}
           >
-            <Icon name="clan" size={32} color={palette.onInk} />
+            <Icon name="clan" size={32} color={dark ? palette.bg : palette.onInk} />
           </View>
         </View>
 
@@ -4539,19 +4593,6 @@ function ClanChat() {
 
   return (
     <Page brandHeader title={clan.name} scroll={false}>
-      <Card tone="flat" padding={9}>
-        <Row between wrap gap={6}>
-          <Txt variant="tiny" style={{ flexShrink: 1, minWidth: 0 }}>
-            {clan.members} membros · chat permanente
-          </Txt>
-          <Badge tone="green">SÓ MEMBROS</Badge>
-        </Row>
-        {selecting ? null : (
-          <Txt variant="tiny" style={{ marginTop: 6 }}>
-            Pressione e segure uma mensagem para denunciar.
-          </Txt>
-        )}
-      </Card>
       {refreshError ? (
         <View style={{ gap: 4 }}>
           <Notice tone="orange" icon="alert">
@@ -4631,6 +4672,21 @@ function ClanChat() {
             tintColor={palette.ink}
             colors={[palette.ink]}
           />
+        }
+        ListHeaderComponent={
+          <Card tone="flat" padding={9}>
+            <Row between wrap gap={6}>
+              <Txt variant="tiny" style={{ flexShrink: 1, minWidth: 0 }}>
+                {clan.members} membros · chat permanente
+              </Txt>
+              <Badge tone="green">SÓ MEMBROS</Badge>
+            </Row>
+            {selecting ? null : (
+              <Txt variant="tiny" style={{ marginTop: 6 }}>
+                Pressione e segure uma mensagem para denunciar.
+              </Txt>
+            )}
+          </Card>
         }
         ListEmptyComponent={
           <Notice tone="blue" icon="chat">

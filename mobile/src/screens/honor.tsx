@@ -5,6 +5,7 @@ import { api, ApiError } from '../api/client';
 import type { MatchSummary } from '../api/types';
 import { useApp } from '../state/app';
 import { useNav, useTheme } from '../state/context';
+import { profileTagLabel } from '../state/profileState';
 import {
   HONOR_MAX,
   honorRecordFor,
@@ -280,11 +281,7 @@ export function HonorScreen() {
             readOnly || isSelf || (!isSelected && atLimit) || submitState === 'sending';
           const teamLabel =
             myTeam == null ? 'Participante' : player.team === myTeam ? 'Seu time' : 'Adversário';
-          const tag = player.tag
-            ? player.tag.startsWith('#')
-              ? player.tag
-              : `#${player.tag}`
-            : '—';
+          const tag = profileTagLabel(player.tag);
           return (
             <Pressable
               key={player.user_id}
