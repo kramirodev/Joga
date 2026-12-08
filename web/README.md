@@ -173,9 +173,10 @@ cabeçalhos da hospedagem.
 - As rotas de telefone continuam no backend, mas o painel não as oferece enquanto
   `JOGA_AUTH_PHONE_ENABLED=false`. `PUT /me/email` não é credencial de login; é o
   e-mail do pagador.
-- A direção visual é um design system dark alinhado à marca JOGA (lime/coral), com
-  tipografia de sistema. Assets próprios, fontes licenciadas e testes com usuários
-  continuam pendentes.
+- A direção visual é o sistema editorial JOGA, com tema claro e escuro (preferência
+  `system` por padrão) e um único vermelho de marca, `#C62828` (`#EF4444` em texto no
+  escuro). A tipografia usa Anton nos títulos, Plus Jakarta Sans na interface e
+  Material Symbols na navegação, com os arquivos e as licenças em `public/fonts/`.
 - Datas e horários são formatados no fuso do navegador. A agenda do estabelecimento
   tem `timezone`, mas a exibição por fuso do local ainda não foi propagada em todas
   as telas; isso precisa ser resolvido junto da expansão para múltiplos fusos.

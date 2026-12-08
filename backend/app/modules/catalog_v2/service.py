@@ -34,6 +34,24 @@ def ensure_catalog_v2_enabled(settings: Settings) -> None:
         raise CatalogV2Disabled("catalog_v2_enabled está desligado")
 
 
+def season_pass_purchase_enabled(settings: Settings) -> bool:
+    """Compra do Passe de Elite liberada sem abrir o restante do catálogo v2.
+
+    ``catalog_v2_enabled`` continua sendo a chave mestra; a flag separada existe
+    para o beta vender apenas o passe de temporada enquanto tickets, quadras e
+    o catálogo completo seguem desligados.
+    """
+
+    return settings.catalog_v2_enabled or settings.season_pass_purchase_enabled
+
+
+def ensure_season_pass_purchase_enabled(settings: Settings) -> None:
+    """Guard do fluxo do passe de temporada (comprar, ler, recibo, estorno)."""
+
+    if not season_pass_purchase_enabled(settings):
+        raise CatalogV2Disabled("compra do passe de temporada está desligada")
+
+
 def quote_for_product(
     session: Session,
     *,
@@ -159,6 +177,8 @@ __all__ = [
     "calculate_subscription_no_use_refund",
     "calculate_subscription_refund",
     "ensure_catalog_v2_enabled",
+    "ensure_season_pass_purchase_enabled",
     "price_snapshot",
     "quote_for_product",
+    "season_pass_purchase_enabled",
 ]

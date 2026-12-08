@@ -59,6 +59,8 @@ from app.modules.catalog.sports import (
     update_format,
     update_sport,
 )
+from app.modules.catalog_v2.errors import CatalogV2ProductNotFound
+from app.modules.catalog_v2.season_pass_grant import grant_active_season_pass
 from app.modules.email.addresses import InvalidEmail
 from app.modules.email.deliveries import EmailBudgetExhausted, EmailDeliveryService
 from app.modules.identity.audit import record_audit
@@ -355,6 +357,21 @@ class AdminReasonRequest(BaseModel):
 class AdminSuspendRequest(BaseModel):
     reason: FreeText = Field(min_length=1, max_length=500)
     until: datetime | None = None
+
+
+class AdminSeasonPassGrantRequest(BaseModel):
+    reason: FreeText = Field(min_length=1, max_length=500)
+
+
+class AdminSeasonPassGrantResponse(BaseModel):
+    season_pass_id: UUID
+    user_id: UUID
+    season_id: UUID | None
+    status: str
+    starts_at: datetime | None
+    ends_at: datetime | None
+    tickets_granted: int
+    created: bool
 
 
 class AdminSessionRevokeResponse(BaseModel):
@@ -972,6 +989,62 @@ def revoke_admin_user_sessions(
         session.rollback()
         raise _user_error(exc) from None
     return AdminSessionRevokeResponse(revoked=revoked)
+
+
+@router.post("/users/{user_id}/season-pass/grant", response_model=AdminSeasonPassGrantResponse)
+def grant_admin_season_pass(
+    user_id: UUID,
+    payload: AdminSeasonPassGrantRequest,
+    admin: Annotated[AuthenticatedSession, Depends(require_platform_admin)],
+    session: Annotated[Session, Depends(get_session)],
+) -> AdminSeasonPassGrantResponse:
+    """Concede o Passe de Elite sem cobrança para teste ponta a ponta.
+
+    Idempotente por jogador: se já existe passe vigente, devolve o mesmo
+    registro. A concessão não cria cobrança nem lançamento no ledger; cada
+    chamada registra auditoria com ator, alvo e motivo.
+    """
+
+    reason = clean_reason(payload.reason)
+    try:
+        get_user(session, user_id)
+        grant = grant_active_season_pass(session, user_id)
+        item = grant.season_pass
+        response = AdminSeasonPassGrantResponse(
+            season_pass_id=item.id,
+            user_id=item.user_id,
+            season_id=item.season_id,
+            status=item.status,
+            starts_at=item.starts_at,
+            ends_at=item.ends_at,
+            tickets_granted=item.tickets_granted,
+            created=grant.created,
+        )
+        record_audit(
+            session,
+            actor_user_id=admin.user_id,
+            action="admin.season_pass.grant",
+            resource_type="user",
+            resource_id=user_id,
+            reason=reason,
+            details={
+                "season_pass_id": str(item.id),
+                "target_user_id": str(user_id),
+                "season_id": str(item.season_id) if item.season_id is not None else None,
+                "created": grant.created,
+                "tickets_granted": item.tickets_granted,
+                "starts_at": item.starts_at.isoformat() if item.starts_at else None,
+                "ends_at": item.ends_at.isoformat() if item.ends_at else None,
+            },
+        )
+        session.commit()
+    except CatalogV2ProductNotFound:
+        session.rollback()
+        raise _error(status.HTTP_409_CONFLICT, "season_pass_unavailable") from None
+    except Exception as exc:  # noqa: BLE001
+        session.rollback()
+        raise _user_error(exc) from None
+    return response
 
 
 @router.get("/users/{user_id}/audit", response_model=AuditLogListResponse)
