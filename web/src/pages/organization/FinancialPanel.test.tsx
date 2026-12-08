@@ -54,7 +54,6 @@ const summary: OrganizationFinancialSummary = {
   failed_cents: 500,
   disputed_cents: 0,
   venue_price_cents: 40000,
-  joga_fee_cents: 8000,
   payments: 1,
   refunds: 0,
 };
@@ -130,7 +129,6 @@ const commission: CommissionResponse = {
   totals: {
     bookings: 1,
     venue_price_cents: 40000,
-    joga_fee_cents: 8000,
     total_cents: 48000,
   },
   limit: 50,
@@ -243,10 +241,18 @@ function stubApi(
   return fetchMock;
 }
 
-function renderPanel(org: Organization = organization, initialEntry = "/organizations/org-1") {
+function renderPanel(
+  org: Organization = organization,
+  initialEntry = "/organizations/org-1",
+  seed?: (client: QueryClient) => void,
+) {
   const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    defaultOptions: {
+      queries: { retry: false, staleTime: Infinity },
+      mutations: { retry: false },
+    },
   });
+  seed?.(queryClient);
   const view = render(
     <QueryClientProvider client={queryClient}>
       <ToastProvider>
@@ -260,21 +266,22 @@ function renderPanel(org: Organization = organization, initialEntry = "/organiza
 }
 
 describe("FinancialPanel — ledger em reais", () => {
-  it("separa o valor do espaço da comissão do JOGA sem expor a taxa", async () => {
+  it("mostra o valor do espaço sem expor comissão ou margem do JOGA", async () => {
     stubApi();
     renderPanel();
 
     expect(
       await screen.findByRole("heading", { name: "Valor do espaço no mês" }),
     ).toBeInTheDocument();
-    expect(
-      screen.getByRole("heading", { name: "Comissão de intermediação do JOGA" }),
-    ).toBeInTheDocument();
     expect(screen.getAllByText("Valor do espaço").length).toBeGreaterThan(0);
     expect(screen.getAllByText(money(40000)).length).toBeGreaterThan(0);
     expect(screen.queryByText("Cobrança total")).not.toBeInTheDocument();
     expect(screen.queryByText(money(8000))).not.toBeInTheDocument();
-    expect(screen.getByText(/não é receita do JOGA/i)).toBeInTheDocument();
+    // O fornecedor não vê a receita/margem interna da plataforma; o payload da
+    // organização nem carrega mais `joga_fee_cents`.
+    expect(screen.queryByText(/comissão/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/margem/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/joga_fee_cents/i)).not.toBeInTheDocument();
   });
 
   it("mostra o resumo, com o mês explícito, antes de configurar o repasse", async () => {
@@ -495,5 +502,88 @@ describe("FinancialPanel — ledger em reais", () => {
       release?.();
       await pending;
     });
+  });
+
+  it("mostra o frescor da consulta de cada bloco, não o maior carimbo global", async () => {
+    const at = (hour: number, minute: number) => new Date(2020, 0, 1, hour, minute).getTime();
+    const now = new Date();
+    const monthFrom = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0).toISOString();
+    const monthTo = new Date(
+      now.getFullYear(),
+      now.getMonth() + 1,
+      0,
+      23,
+      59,
+      59,
+      999,
+    ).toISOString();
+
+    renderPanel(organization, "/organizations/org-1", (client) => {
+      client.setQueryData(queryKeys.financialSummary("org-1"), summary, {
+        updatedAt: at(9, 2),
+      });
+      client.setQueryData([...queryKeys.commission("org-1", monthFrom, monthTo), 1], commission, {
+        updatedAt: at(9, 0),
+      });
+      client.setQueryData(
+        [...queryKeys.receivables("org-1"), null, 50, 0],
+        { receivables: [pendingReceivable, releasedReceivable], total: 2, limit: 50, offset: 0 },
+        { updatedAt: at(9, 1) },
+      );
+      client.setQueryData(
+        [...queryKeys.statement("org-1"), 50, 0],
+        { entries: [statementEntry, releaseEntry], total: 2, limit: 50, offset: 0 },
+        { updatedAt: at(9, 3) },
+      );
+      client.setQueryData(
+        [...queryKeys.disputes("org-1"), null, 50, 0],
+        { disputes: [dispute], total: 1, limit: 50, offset: 0 },
+        { updatedAt: at(9, 4) },
+      );
+    });
+
+    const sectionActions = (name: string) => {
+      const heading = screen.getByRole("heading", { name });
+      return heading
+        .closest(".section-heading")
+        ?.querySelector(".section-heading__actions") as HTMLElement;
+    };
+
+    // O cabeçalho cobre summary + comissão: vale o mais antigo (09:00), e não a
+    // lista de contestações, que é a resposta mais recente da tela (09:04).
+    const headerActions = sectionActions("Financeiro");
+    expect(within(headerActions).getByText("Atualizado às 09:00")).toBeInTheDocument();
+    expect(within(headerActions).queryByText("Atualizado às 09:04")).not.toBeInTheDocument();
+
+    expect(
+      within(sectionActions("Repasses ao fornecedor")).getByText("Atualizado às 09:01"),
+    ).toBeInTheDocument();
+    expect(
+      within(sectionActions("Extrato do fornecedor")).getByText("Atualizado às 09:03"),
+    ).toBeInTheDocument();
+    expect(
+      within(sectionActions("Contestações")).getByText("Atualizado às 09:04"),
+    ).toBeInTheDocument();
+  });
+
+  it("exibe as datas do repasse no fuso informado pelo payload", async () => {
+    const tokyo = "Asia/Tokyo";
+    stubApi({
+      receivables: [
+        {
+          ...pendingReceivable,
+          timezone: tokyo,
+          starts_at: "2026-12-17T01:30:00Z",
+          ends_at: "2026-12-17T02:30:00Z",
+          eligible_at: "2026-12-17T03:30:00Z",
+        },
+      ],
+    });
+    renderPanel();
+
+    // 01:30Z é 10:30 do dia 17 em Tóquio; em UTC ou no fuso do navegador o
+    // horário/data exibidos seriam outros.
+    expect(await screen.findByText(/17 de dez\. de 2026.*10:30/)).toBeInTheDocument();
+    expect(screen.getByText(/17\/12\/2026.*12:30/)).toBeInTheDocument();
   });
 });

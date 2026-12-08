@@ -194,22 +194,16 @@ export function AdminFinancePage() {
         title="Financeiro da plataforma"
         description="Extrato de eventos financeiros da plataforma. GMV, repasses e receita da plataforma são leituras distintas: cada uma fica identificada no lançamento ou na legenda abaixo."
         actions={
-          <>
-            <DataFreshness
-              updatedAt={eventsQuery.dataUpdatedAt}
-              fetching={eventsQuery.isFetching}
-            />
-            <button
-              type="button"
-              className="button button--small"
-              onClick={() => void eventsQuery.refetch()}
-              disabled={eventsQuery.isFetching}
-              aria-busy={eventsQuery.isFetching || undefined}
-            >
-              <RefreshIcon size={16} />
-              Atualizar
-            </button>
-          </>
+          <button
+            type="button"
+            className="button button--small"
+            onClick={() => void eventsQuery.refetch()}
+            disabled={eventsQuery.isFetching}
+            aria-busy={eventsQuery.isFetching || undefined}
+          >
+            <RefreshIcon size={16} />
+            Atualizar
+          </button>
         }
       />
 
@@ -217,6 +211,12 @@ export function AdminFinancePage() {
         <SectionHeading
           title="Extrato de eventos"
           description="Combine período e tipo de evento para encontrar lançamentos específicos."
+          actions={
+            <DataFreshness
+              updatedAt={eventsQuery.dataUpdatedAt}
+              fetching={eventsQuery.isFetching}
+            />
+          }
         />
 
         <dl className="finance-legend" aria-label="Como ler os valores">
