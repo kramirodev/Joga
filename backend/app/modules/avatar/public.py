@@ -1,8 +1,8 @@
 """Contrato público do avatar para os payloads que listam pessoas.
 
 A rota de conteúdo é autenticada: o app envia o token no header da imagem. Por
-isso o payload expõe sempre o caminho relativo do backend, nunca a URL assinada
-da CDN do Instagram (ADR 0073).
+isso o payload expõe sempre o caminho relativo do backend, nunca a URL do
+storage de objetos.
 """
 
 from __future__ import annotations

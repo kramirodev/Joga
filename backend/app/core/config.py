@@ -334,11 +334,43 @@ class Settings(BaseSettings):
     # Limite de POSTs de resultado por usuário em uma janela de 60 segundos.
     results_rate_limit_per_minute: int = Field(default=30, ge=1, le=600)
 
-    # Importação temporária da foto do próprio perfil do Instagram (Onda 1.7).
-    # ``off`` é o padrão e não faz nenhuma chamada de rede. ``scrape`` só é aceito
-    # em local/teste/demo e será removido quando a API oficial da Meta entrar.
-    # ``api`` fica reservado para a integração oficial (sem cliente nesta rodada).
-    instagram_import_mode: str = Field(default="off", pattern="^(off|scrape|api)$")
+    # Upload da foto de avatar (única origem de foto real). Desligado por
+    # padrão: sem flag, a rota responde desligada e não há chamada de rede.
+    # Moderação automática é obrigatória e falha fechada: imagem não moderada
+    # nunca é publicada. Ligar a flag sem endpoint/chave do Azure AI Content
+    # Safety faz o boot falhar (ver ``validate_avatar_upload``).
+    avatar_upload_enabled: bool = False
+    avatar_upload_max_bytes: int = Field(default=5_000_000, ge=1024, le=10_000_000)
+    avatar_upload_max_pixels: int = Field(default=40_000_000, ge=10_000, le=100_000_000)
+    # ``local`` no desenvolvimento; ``supabase`` exige URL e service role.
+    avatar_storage: str = Field(default="local", pattern="^(local|supabase)$")
+    avatar_nsfw_threshold: int = Field(default=2, ge=1, le=6)
+    avatar_violence_threshold: int = Field(default=4, ge=1, le=6)
+    avatar_moderation_timeout_seconds: int = Field(default=8, ge=1, le=30)
+    # Intervalo mínimo entre trocas de foto, em dias. 0 desliga. Protege a
+    # quota de moderação; o primeiro upload (sem foto) é sempre permitido.
+    avatar_change_cooldown_days: int = Field(default=5, ge=0, le=365)
+
+    # Azure AI Content Safety (Image API). Sem valor padrão de segredo.
+    azure_content_safety_endpoint: str | None = Field(default=None, max_length=500)
+    azure_content_safety_key: SecretStr | None = None
+    azure_content_safety_api_version: str = Field(
+        default="2024-09-01",
+        pattern=r"^\d{4}-\d{2}-\d{2}(-preview)?$",
+    )
+
+    # Supabase Storage (bucket privado de objetos). A service role fica só no
+    # servidor; o app lê a imagem pela rota autenticada do backend, nunca do
+    # bucket. O bucket precisa existir e ser privado.
+    supabase_url: str | None = Field(default=None, max_length=500)
+    supabase_service_role_key: SecretStr | None = None
+    supabase_avatar_bucket: str = Field(
+        default="avatars",
+        min_length=1,
+        max_length=63,
+        pattern=r"^[a-z0-9][a-z0-9._-]*$",
+    )
+    supabase_timeout_seconds: int = Field(default=10, ge=1, le=60)
 
     @property
     def review_operator_ids(self) -> frozenset[str]:
@@ -555,17 +587,42 @@ class Settings(BaseSettings):
                 raise ValueError(f"{name} deve ser definido fora do ambiente local")
 
     @model_validator(mode="after")
-    def validate_instagram_import_mode(self) -> Self:
-        """Recusa scraping fora do beta local/demo (Onda 1.7).
+    def validate_avatar_upload(self) -> Self:
+        """Falha no boot quando o upload está ligado sem provedor utilizável.
 
-        O caminho de scraping é temporário e não pode subir em ambiente
-        compartilhado por acidente: a flag precisa ser explícita e o ambiente
-        precisa ser local/teste ou demo.
+        Publicar avatar exige moderação automática. Em vez de aceitar a flag e
+        descobrir a falta da chave no primeiro upload (quando o endpoint já
+        estaria exposto), o boot recusa a combinação. O endpoint também falha
+        fechado se a configuração desaparecer em runtime.
         """
-        if self.instagram_import_mode == "scrape" and not (
-            is_local(self.environment) or is_demo(self.environment)
-        ):
-            raise ValueError("JOGA_INSTAGRAM_IMPORT_MODE=scrape exige ambiente local ou demo")
+
+        endpoint = (self.azure_content_safety_endpoint or "").strip()
+        if endpoint and not endpoint.startswith("https://"):
+            raise ValueError("JOGA_AZURE_CONTENT_SAFETY_ENDPOINT deve usar https")
+        azure_key = (
+            self.azure_content_safety_key.get_secret_value().strip()
+            if self.azure_content_safety_key is not None
+            else ""
+        )
+        if self.avatar_upload_enabled and (not endpoint or not azure_key):
+            raise ValueError(
+                "JOGA_AVATAR_UPLOAD_ENABLED=true exige JOGA_AZURE_CONTENT_SAFETY_ENDPOINT "
+                "e JOGA_AZURE_CONTENT_SAFETY_KEY"
+            )
+
+        supabase_url = (self.supabase_url or "").strip()
+        if supabase_url and not supabase_url.startswith("https://"):
+            raise ValueError("JOGA_SUPABASE_URL deve usar https")
+        supabase_key = (
+            self.supabase_service_role_key.get_secret_value().strip()
+            if self.supabase_service_role_key is not None
+            else ""
+        )
+        if self.avatar_storage == "supabase" and (not supabase_url or not supabase_key):
+            raise ValueError(
+                "JOGA_AVATAR_STORAGE=supabase exige JOGA_SUPABASE_URL e "
+                "JOGA_SUPABASE_SERVICE_ROLE_KEY"
+            )
         return self
 
     @model_validator(mode="after")

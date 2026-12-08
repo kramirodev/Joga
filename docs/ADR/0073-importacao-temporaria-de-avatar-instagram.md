@@ -1,6 +1,12 @@
 # ADR 0073 — Importação temporária da foto do Instagram no beta fechado
 
-- **Status:** Aprovado em 2026-11-23 (decisão do dono), temporário.
+> **Esta ADR foi superada pela ADR 0088 em 2026-12-08.** O dono decidiu aposentar
+> o Instagram por completo: o upload próprio (`POST /api/v1/me/avatar`) é a
+> única origem de foto real. As rotas `/me/avatar/instagram`, a flag
+> `JOGA_INSTAGRAM_IMPORT_MODE`, o módulo de scraping e as colunas
+> `source_url`/`imported_at` foram removidos. Mantida para histórico.
+
+- **Status:** **Superada pela ADR 0088 em 2026-12-08.** Código removido.
 - **Data:** 2026-11-23
 - **Decisores:** responsável pelo produto e equipe técnica.
 - **Relaciona:** `backend/app/modules/avatar/`; `backend/app/api/v1/avatar.py`;

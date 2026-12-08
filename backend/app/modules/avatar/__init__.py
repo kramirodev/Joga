@@ -1,1 +1,1 @@
-"""Avatar do jogador (importação temporária do Instagram, Onda 1.7)."""
+"""Avatar do jogador (foto enviada pelo próprio usuário)."""
