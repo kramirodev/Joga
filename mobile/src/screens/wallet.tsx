@@ -65,6 +65,8 @@ const SUBSCRIPTION_DISABLED_TEXT =
   'A compra e a assinatura estão indisponíveis nesta versão do JOGA. Seus ingressos e o crédito legado continuam válidos.';
 
 function SubscriptionUnavailableState({ text }: { text: string }) {
+  const nav = useNav();
+  const gate = useBetaMoneyGate();
   return (
     <Page brandHeader title="Ingressos">
       <StateScreen
@@ -73,7 +75,14 @@ function SubscriptionUnavailableState({ text }: { text: string }) {
         text={text}
         actions={
           <>
-            <Btn tone="primary" go="pass">
+            <Btn
+              tone="primary"
+              onPress={() => {
+                if (!gate('pass-subscribe')) {
+                  nav.go('pass');
+                }
+              }}
+            >
               Ver planos
             </Btn>
             <Btn tone="ghost" back>
@@ -158,6 +167,7 @@ function LegacySubscriptionCard({
   onRetry: () => void;
 }) {
   const nav = useNav();
+  const gate = useBetaMoneyGate();
   const subscriptionActive = pass?.status === 'active';
   const subscriptionExpiry = cycle?.expires_at ?? cycle?.ends_at ?? null;
   return (
@@ -191,11 +201,14 @@ function LegacySubscriptionCard({
           )}
           <Btn
             tone="ghost"
-            onPress={() =>
+            onPress={() => {
+              if (gate('pass-manage')) {
+                return;
+              }
               nav.go(pass.status === 'pending' ? 'checkout-pass' : 'pass-manage', {
                 planCode: pass.plan_code,
-              })
-            }
+              });
+            }}
           >
             {pass.status === 'pending' ? 'Continuar pagamento' : 'Gerenciar assinatura'}
           </Btn>
@@ -215,7 +228,14 @@ function LegacySubscriptionCard({
           <Txt variant="tiny" style={{ marginTop: 4 }}>
             Você ainda não tem assinatura. A franquia é entregue no ciclo e não acumula.
           </Txt>
-          <Btn tone="primary" go="pass">
+          <Btn
+            tone="primary"
+            onPress={() => {
+              if (!gate('pass-subscribe')) {
+                nav.go('pass');
+              }
+            }}
+          >
             Ver planos
           </Btn>
         </>
@@ -290,15 +310,18 @@ function CatalogSubscriptionCard({ catalog }: { catalog: BillingCatalog }) {
               key={plan.code}
               last={index === plans.length - 1}
               onPress={() => {
-                if (gate('catalog-checkout')) {
-                  return;
-                }
                 if (current && !active) {
+                  if (gate('catalog-manage')) {
+                    return;
+                  }
                   nav.go('catalog-manage', { kind: 'subscription', id: current.id });
                   return;
                 }
                 if (active) {
                   nav.toast('Sua assinatura atual segue até o fim do mês.');
+                  return;
+                }
+                if (gate('catalog-checkout')) {
                   return;
                 }
                 nav.go('catalog-checkout', { kind: 'subscription', code: plan.code });
@@ -959,6 +982,7 @@ function PaymentEmail() {
 
 function InsufficientTickets() {
   const nav = useNav();
+  const gate = useBetaMoneyGate();
   const { wallet, loadWallet } = useApp();
   const parseCount = (value: unknown): number | null => {
     const parsed =
@@ -985,7 +1009,14 @@ function InsufficientTickets() {
         text={`Você precisa de ${needed} ingressos e tem ${availableLabel}. Os pacotes foram substituídos pela assinatura: escolha um plano para receber a franquia de cada ciclo. Seu crédito legado continua válido.`}
         actions={
           <>
-            <Btn tone="primary" go="pass">
+            <Btn
+              tone="primary"
+              onPress={() => {
+                if (!gate('pass-subscribe')) {
+                  nav.go('pass');
+                }
+              }}
+            >
               Ver planos
             </Btn>
             <Btn tone="ghost" back>

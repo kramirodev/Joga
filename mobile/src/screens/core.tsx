@@ -3573,6 +3573,7 @@ function Region() {
 }
 
 function RegionCepLocked() {
+  const nav = useNav();
   return (
     <Page brandHeader title="Busca por CEP">
       <StateScreen
@@ -3581,7 +3582,7 @@ function RegionCepLocked() {
         text="O plano gratuito usa a localização do aparelho. O CEP permite buscar em outra região."
         actions={
           <>
-            <Btn tone="primary" go="pass">
+            <Btn tone="primary" onPress={() => nav.go('season-pass')}>
               Conhecer o passe
             </Btn>
             <Btn tone="ghost" go="region">

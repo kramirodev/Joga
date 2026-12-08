@@ -214,7 +214,7 @@ function StatsVenues() {
           text="A evolução, o passaporte e o histórico por quadra fazem parte do passe."
           actions={
             <>
-              <Btn tone="primary" go="pass">
+              <Btn tone="primary" go="season-pass">
                 Conhecer o passe
               </Btn>
               <Btn tone="ghost" go="profile-me">
@@ -296,7 +296,7 @@ function StatsPassport() {
           text="O passaporte de quadras e as estatísticas avançadas fazem parte do passe."
           actions={
             <>
-              <Btn tone="primary" go="pass">
+              <Btn tone="primary" go="season-pass">
                 Conhecer o passe
               </Btn>
               <Btn tone="ghost" go="profile-me">
@@ -440,7 +440,7 @@ function Network() {
           text="Mapa, densidade e ocupação são do passe. A lista de quadras e os horários com mais vaga continuam livres."
           actions={
             <>
-              <Btn tone="primary" go="pass">
+              <Btn tone="primary" go="season-pass">
                 Conhecer o passe
               </Btn>
               <Btn tone="ghost" go="stats">
@@ -606,7 +606,7 @@ function StatsLocked() {
         text="Mapa, densidade e ocupação são do passe. A lista de quadras e os horários com mais vaga continuam livres."
         actions={
           <>
-            <Btn tone="primary" go="pass">
+            <Btn tone="primary" go="season-pass">
               Conhecer o passe
             </Btn>
             <Btn tone="ghost" go="stats">

@@ -533,7 +533,7 @@ function SeasonTrack() {
         </View>
       }
       footer={
-        <Btn onPress={() => nav.go(hasPass ? 'pass-manage' : 'pass')}>
+        <Btn onPress={() => nav.go('season-pass')}>
           {hasPass ? 'Gerenciar passe' : 'Ativar Passe de Elite'}
         </Btn>
       }
@@ -968,7 +968,7 @@ function ItemLockedPass() {
         text={`${item} é um item de empréstimo do passe. Sem ciclo pago ativo, ele fica bloqueado. Itens conquistados por XP continuam seus.`}
         actions={
           <>
-            <Btn tone="primary" go="pass">
+            <Btn tone="primary" go="season-pass">
               Conhecer o passe
             </Btn>
             <Btn tone="ghost" back>

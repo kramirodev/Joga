@@ -46,7 +46,13 @@ import { socialScreens } from './src/screens/social';
 import { systemScreens } from './src/screens/system';
 import type { ScreenDef } from './src/screens/types';
 import { api, ApiError } from './src/api/client';
-import { BETA_MONEY_NOTICE, betaMoneyBlockedRoute } from './src/state/betaMoney';
+import {
+  BETA_MONEY_DETAIL,
+  BETA_MONEY_MODAL_ID,
+  BETA_MONEY_NOTICE,
+  BETA_MONEY_TITLE,
+  betaMoneyBlockedRoute,
+} from './src/state/betaMoney';
 import { BottomScrim } from './src/ui/editorial';
 import {
   Badge,
@@ -323,6 +329,10 @@ function Sheet({
   };
   const item = content[id] ?? content.confirm;
 
+  if (id === BETA_MONEY_MODAL_ID) {
+    return <BetaMoneySheet onClose={onClose} />;
+  }
+
   return (
     <BottomSheetFrame
       visible
@@ -341,6 +351,31 @@ function Sheet({
         </Card>
       ) : null}
     </BottomSheetFrame>
+  );
+}
+
+/** Modal único da beta sem dinheiro, aberto por qualquer CTA financeiro. */
+function BetaMoneySheet({ onClose }: { onClose: () => void }) {
+  return (
+    <BottomSheetFrame
+      visible
+      onClose={onClose}
+      title={BETA_MONEY_TITLE}
+      subtitle={BETA_MONEY_NOTICE}
+      accessibilityLabel={`${BETA_MONEY_TITLE}. ${BETA_MONEY_NOTICE}`}
+      footer={<BetaMoneyActions />}
+    >
+      <Txt variant="tiny">{BETA_MONEY_DETAIL}</Txt>
+    </BottomSheetFrame>
+  );
+}
+
+function BetaMoneyActions() {
+  const close = useSheetClose();
+  return (
+    <Btn tone="primary" onPress={() => close()}>
+      Entendi
+    </Btn>
   );
 }
 
@@ -859,7 +894,7 @@ function Shell() {
       canGoBack,
       go: (id, params) => {
         if (betaMoneyBlockedRoute(id)) {
-          showToast(BETA_MONEY_NOTICE);
+          setModal({ id: BETA_MONEY_MODAL_ID });
           return;
         }
         const nextParams = params ?? {};
@@ -899,7 +934,7 @@ function Shell() {
       },
       replace: (id, params) => {
         if (betaMoneyBlockedRoute(id)) {
-          showToast(BETA_MONEY_NOTICE);
+          setModal({ id: BETA_MONEY_MODAL_ID });
           return;
         }
         const nextParams = params ?? {};

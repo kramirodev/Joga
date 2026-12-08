@@ -22,6 +22,7 @@ import { useActiveInterval } from '../state/useActiveInterval';
 import { IdentityBadge } from '../ui/IdentityBadge';
 import { identityFromSeed } from '../ui/identity';
 import { PaymentPix, paymentState } from '../ui/PaymentPix';
+import { useBetaMoneyGate } from '../ui/betaMoney';
 import {
   Badge,
   Btn,
@@ -629,6 +630,7 @@ function SpaceBookingCard({
   isPublic: boolean;
 }) {
   const nav = useNav();
+  const gate = useBetaMoneyGate();
   const { palette } = useTheme();
   const formats = space.sports.flatMap((sport) => sport.formats);
   const [formatId, setFormatId] = useState(formats[0]?.id ?? '');
@@ -732,7 +734,10 @@ function SpaceBookingCard({
                   block={false}
                   tone="primary"
                   disabled={!format}
-                  onPress={() =>
+                  onPress={() => {
+                    if (!isPublic && gate('private-booking')) {
+                      return;
+                    }
                     nav.go('booking-request', {
                       venueId,
                       venueName,
@@ -748,8 +753,9 @@ function SpaceBookingCard({
                       ticketsPerSeat: tickets,
                       covered: space.is_covered,
                       timezone,
-                    })
-                  }
+                      privateBooking: !isPublic,
+                    });
+                  }}
                 >
                   Reservar
                 </Btn>
@@ -954,6 +960,7 @@ function VenueDetail() {
 
 function BookingRequest() {
   const nav = useNav();
+  const gate = useBetaMoneyGate();
   const { session, matches, queue, matchedEntry, loadBookings, email, emailReady, wallet } =
     useApp();
   const [accepted, setAccepted] = useState(false);
@@ -970,6 +977,7 @@ function BookingRequest() {
   const ticketsPerSeat =
     typeof nav.params.ticketsPerSeat === 'number' ? nav.params.ticketsPerSeat : null;
   const covered = nav.params.covered === true;
+  const privateBooking = nav.params.privateBooking === true;
   const timezone = typeof nav.params.timezone === 'string' ? nav.params.timezone : null;
   const lobbyId =
     (typeof nav.params.lobbyId === 'string' && nav.params.lobbyId) ||
@@ -1057,6 +1065,9 @@ function BookingRequest() {
 
   const submit = async () => {
     if (!session || busy || !accepted) {
+      return;
+    }
+    if (privateBooking && gate('private-booking')) {
       return;
     }
     setBusy(true);
@@ -1170,6 +1181,7 @@ function bookingStatusLabel(status: string): string {
 
 function BookingActions({ booking }: { booking: Booking }) {
   const nav = useNav();
+  const gate = useBetaMoneyGate();
   const { session, loadBookings, wallet } = useApp();
   const [busy, setBusy] = useState(false);
   const ownParticipant =
@@ -1305,7 +1317,14 @@ function BookingActions({ booking }: { booking: Booking }) {
         </Row>
       ) : null}
       {ownPayment && ['PENDING', 'FAILED'].includes(ownPayment.status) ? (
-        <Btn tone="primary" onPress={() => nav.go('booking-payment', { bookingId: booking.id })}>
+        <Btn
+          tone="primary"
+          onPress={() => {
+            if (!gate('booking-payment')) {
+              nav.go('booking-payment', { bookingId: booking.id });
+            }
+          }}
+        >
           Pagar minha vaga
         </Btn>
       ) : null}

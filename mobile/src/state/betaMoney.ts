@@ -1,33 +1,20 @@
 /**
- * Beta sem dinheiro: a compra/assinatura continua visível, mas nenhum ponto de
- * entrada de pagamento chama a API. A decisão é pura para poder ser testada.
+ * Beta sem dinheiro: a compra/assinatura comum continua visível, mas abre um
+ * modal explicativo em vez de chamar a API. A decisão é pura para poder ser
+ * testada. A única exceção é o Passe de Elite (`season-pass`, compra real da
+ * demo). As assinaturas mensais continuam bloqueadas.
  */
-export const BETA_MONEY_NOTICE =
-  'A versão beta do JOGA não envolve dinheiro por enquanto. Seus ingressos e créditos continuam válidos.';
+export const BETA_MONEY_MODAL_ID = 'beta-money';
 
-/** Faixa persistente das telas de dinheiro. */
-export const BETA_MONEY_BANNER = 'Versão beta: funções com dinheiro estão desabilitadas.';
+export const BETA_MONEY_TITLE = 'Dinheiro desativado';
+
+export const BETA_MONEY_NOTICE = 'Funções com dinheiro estão desabilitadas por enquanto.';
+
+export const BETA_MONEY_DETAIL = 'Seus ingressos e créditos continuam válidos.';
 
 /** Explicação única de ingressos como crédito (Carteira/custo). */
 export const BETA_TICKETS_NOTICE =
   'Ingressos são créditos: quadra pública não consome; quadra privada consome ingressos.';
-
-/** Telas que exibem a faixa persistente, mesmo sem ação de checkout. */
-export const BETA_MONEY_SCREEN_IDS = [
-  'wallet',
-  'wallet-breakdown',
-  'match-cost',
-  'payment-email',
-  'insufficient-tickets',
-] as const;
-
-export function betaMoneyScreen(id: string): boolean {
-  return (BETA_MONEY_SCREEN_IDS as readonly string[]).includes(id) || betaMoneyBlockedRoute(id);
-}
-
-export function betaTicketsScreen(id: string): boolean {
-  return ['wallet', 'wallet-breakdown', 'match-cost', 'insufficient-tickets'].includes(id);
-}
 
 export const BETA_MONEY_ACTIONS = [
   'tickets-purchase',
@@ -40,6 +27,8 @@ export const BETA_MONEY_ACTIONS = [
   'catalog-checkout',
   'catalog-refund',
   'catalog-manage',
+  'private-booking',
+  'booking-payment',
 ] as const;
 
 export type BetaMoneyAction = (typeof BETA_MONEY_ACTIONS)[number];
@@ -48,20 +37,24 @@ export function betaMoneyBlocked(action: string): boolean {
   return (BETA_MONEY_ACTIONS as readonly string[]).includes(action);
 }
 
-/** Rotas que abrem catálogo/checkout/gestão de dinheiro. */
+/**
+ * Rotas de dinheiro que não abrem na beta: assinatura, gestão/recibo do
+ * catálogo, reserva paga e reembolso. O Elite (`season-pass`) e o checkout
+ * compartilhado (`catalog-checkout`) ficam de fora porque o Passe de Elite é a
+ * compra real da demo.
+ */
 export const BETA_MONEY_ROUTES = [
   'pass',
   'checkout-pass',
   'pass-manage',
   'pass-receipt',
   'pass-past-due',
-  'refund-tickets',
-  'season-pass',
-  'catalog-checkout',
   'catalog-manage',
   'catalog-receipt',
+  'booking-payment',
   'monetization',
   'refunds',
+  'refund-tickets',
 ] as const;
 
 export function betaMoneyBlockedRoute(id: string): boolean {

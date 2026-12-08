@@ -1,11 +1,12 @@
 import { useCallback } from 'react';
 
 import { useNav } from '../state/context';
-import { BETA_MONEY_NOTICE, betaMoneyBlocked } from '../state/betaMoney';
+import { BETA_MONEY_MODAL_ID, betaMoneyBlocked } from '../state/betaMoney';
 
 /**
  * Guard de UX da beta: bloqueia o ponto de entrada de dinheiro sem esconder o
- * botão. Retorna `true` quando bloqueou (o chamador deve parar).
+ * botão. O CTA continua tocável e abre o mesmo modal explicativo. Retorna
+ * `true` quando bloqueou (o chamador deve parar).
  */
 export function useBetaMoneyGate(): (action: string) => boolean {
   const nav = useNav();
@@ -14,7 +15,7 @@ export function useBetaMoneyGate(): (action: string) => boolean {
       if (!betaMoneyBlocked(action)) {
         return false;
       }
-      nav.toast(BETA_MONEY_NOTICE);
+      nav.openModal(BETA_MONEY_MODAL_ID);
       return true;
     },
     [nav],

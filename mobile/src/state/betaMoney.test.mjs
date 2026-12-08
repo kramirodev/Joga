@@ -3,6 +3,8 @@ import test from 'node:test';
 
 import {
   BETA_MONEY_ACTIONS,
+  BETA_MONEY_DETAIL,
+  BETA_MONEY_MODAL_ID,
   BETA_MONEY_NOTICE,
   BETA_MONEY_ROUTES,
   betaMoneyBlocked,
@@ -15,11 +17,19 @@ test('beta bloqueia todos os pontos de entrada de dinheiro', () => {
   }
 });
 
-test('beta bloqueia todas as rotas de catálogo/checkout/gestão', () => {
+test('beta bloqueia rotas de catálogo, reserva e reembolso', () => {
   for (const route of BETA_MONEY_ROUTES) {
     assert.equal(betaMoneyBlockedRoute(route), true, `${route} deveria estar bloqueada`);
   }
-  for (const route of ['home', 'wallet', 'wallet-breakdown', 'season', 'profile-me']) {
+  for (const route of [
+    'home',
+    'wallet',
+    'wallet-breakdown',
+    'season',
+    'profile-me',
+    'season-pass',
+    'catalog-checkout',
+  ]) {
     assert.equal(betaMoneyBlockedRoute(route), false, `${route} não é dinheiro`);
   }
 });
@@ -30,7 +40,9 @@ test('beta não bloqueia navegação nem leitura de saldo', () => {
   }
 });
 
-test('aviso da beta é explícito e curto', () => {
-  assert.match(BETA_MONEY_NOTICE, /beta/i);
-  assert.match(BETA_MONEY_NOTICE, /não envolve dinheiro/i);
+test('modal da beta tem id, texto principal e linha de créditos', () => {
+  assert.equal(BETA_MONEY_MODAL_ID, 'beta-money');
+  assert.match(BETA_MONEY_NOTICE, /funções com dinheiro estão desabilitadas/i);
+  assert.match(BETA_MONEY_NOTICE, /por enquanto/i);
+  assert.match(BETA_MONEY_DETAIL, /ingressos e créditos continuam válidos/i);
 });
