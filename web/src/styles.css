@@ -6751,3 +6751,231 @@ dl.dialog-summary dd.dialog-summary__amount {
     white-space: normal;
   }
 }
+
+/* ---------- Moderação: fila, detalhe, recursos e moderadores ---------- */
+
+/* Toda ação da tela tem alvo de 44 px também com mouse: os botões pequenos
+   nascem com 34 px e o segmentado com 34 px. */
+.moderation-refresh,
+.moderation-queue .button,
+.moderation-queue .segmented__item,
+.moderation-queue .moderation-item,
+.moderation-detail .button,
+.moderation-appeals .button,
+.moderation-operators .button {
+  min-height: 2.75rem;
+}
+
+/* Em uma coluna, o cartão da fila precisa poder encolher: o segmentado rola
+   dentro dele em vez de alargar a página. */
+.moderation-queue,
+.moderation-detail {
+  min-width: 0;
+}
+
+/* --- Fila: cartão com título, metadados e severidade --- */
+
+.moderation-item {
+  align-items: flex-start;
+  gap: 0.9rem;
+  padding: 0.72rem 0.85rem;
+}
+
+.moderation-item > span:first-child {
+  flex: 1 1 auto;
+  gap: 0.24rem;
+}
+
+.moderation-item strong {
+  font-size: 0.92rem;
+  line-height: 1.3;
+}
+
+.moderation-item small {
+  font-size: 0.74rem;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+
+.moderation-item .badge {
+  flex: 0 0 auto;
+  margin-top: 0.1rem;
+}
+
+/* --- Detalhe: status, severidade e datas antes do contexto --- */
+
+.moderation-detail__badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.moderation-description {
+  margin: 0.85rem 0;
+  padding: 0.8rem 0.95rem;
+  font-size: 0.92rem;
+  line-height: 1.6;
+}
+
+.moderation-meta {
+  gap: 0.85rem 1rem;
+  margin: 1rem 0 1.1rem;
+}
+
+.moderation-meta dd {
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+
+.moderation-meta dd.mono {
+  font-size: 0.76rem;
+}
+
+.moderation-meta__date {
+  font-variant-numeric: tabular-nums;
+}
+
+.moderation-context {
+  max-height: 20rem;
+  margin-bottom: 1.1rem;
+}
+
+.moderation-context li {
+  padding: 0.6rem 0.75rem;
+}
+
+.moderation-context p {
+  font-size: 0.86rem;
+  line-height: 1.55;
+}
+
+/* Decisão já registrada: fica visível no detalhe, com o motivo auditado. */
+.moderation-decision-note {
+  margin: 0 0 1.1rem;
+  padding: 0.8rem 0.95rem;
+  border: 1px solid var(--divider);
+  border-radius: var(--radius-sm);
+  background: var(--surface-soft);
+}
+
+.moderation-decision-note h3 {
+  color: var(--ink-muted);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.moderation-decision-note p {
+  margin-top: 0.3rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+/* --- Recursos e moderadores: texto à esquerda, ações à direita --- */
+
+.moderation-appeal {
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 0.65rem 1rem;
+  padding: 0.85rem 1rem;
+}
+
+.moderation-appeal > span {
+  gap: 0.28rem;
+  min-width: 0;
+}
+
+.moderation-appeal strong {
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+
+.moderation-appeal small {
+  font-size: 0.73rem;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+
+.moderation-appeal__actions {
+  flex: 0 0 auto;
+}
+
+@media (min-width: 761px) {
+  .moderation-appeal > span {
+    flex: 1 1 16rem;
+  }
+}
+
+@media (max-width: 760px) {
+  .moderation-appeal__actions {
+    width: 100%;
+  }
+}
+
+/* Em 390 px os três números da fila continuam lado a lado, sem empurrar
+   a lista de denúncias para baixo. */
+@media (max-width: 520px) {
+  .moderation-stats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.5rem;
+  }
+
+  .moderation-stats .stat-card {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.3rem;
+    padding: 0.6rem 0.65rem;
+  }
+
+  .moderation-stats .stat-card__icon {
+    width: 1.9rem;
+    height: 1.9rem;
+  }
+
+  .moderation-stats .stat-card strong {
+    font-size: 1.2rem;
+  }
+
+  .moderation-stats .stat-card div span {
+    font-size: 0.7rem;
+  }
+}
+
+/* ---------- Configurações: aparência e conta ---------- */
+
+/* A opção inteira é o alvo; o foco já é desenhado no cartão pelo focus-within. */
+.theme-option {
+  min-height: 5rem;
+  justify-content: flex-start;
+  padding: 1rem 1.05rem;
+}
+
+.theme-option.is-selected .material-symbols-outlined {
+  color: var(--accent-text);
+}
+
+.theme-option__hint {
+  font-size: 0.76rem;
+  line-height: 1.45;
+}
+
+/* A explicação do tema respira depois dos cartões de opção. */
+.theme-fieldset + .hint {
+  margin-top: 0.85rem;
+}
+
+/* "Alterar senha" é uma ação de verdade: alvo de 44 px e quebra limpa. */
+.settings-account {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.15rem 0.5rem;
+  line-height: 1.5;
+}
+
+.settings-account .button {
+  min-height: 2.75rem;
+  padding: 0 0.15rem;
+  font-size: 0.85rem;
+}

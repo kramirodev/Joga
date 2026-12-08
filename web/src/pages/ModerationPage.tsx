@@ -53,6 +53,15 @@ function severityTone(severity: string): string {
   return "muted";
 }
 
+// O tom do selo acompanha o status: recurso em destaque, resolvida neutra.
+function statusTone(status: string): string {
+  if (status === "APPEALED") return "danger";
+  if (status === "OPEN") return "warning";
+  if (status === "IN_REVIEW") return "info";
+  if (status === "RESOLVED") return "success";
+  return "muted";
+}
+
 function DecisionForm({
   onDecision,
   busy,
@@ -389,7 +398,7 @@ export function ModerationPage() {
         actions={
           <button
             type="button"
-            className="button button--ghost"
+            className="button button--ghost moderation-refresh"
             onClick={() => void queueQuery.refetch()}
             disabled={queueQuery.isFetching}
           >
@@ -502,12 +511,12 @@ export function ModerationPage() {
                     <span>
                       <strong>{CATEGORY_LABELS[report.category] ?? report.category}</strong>
                       <small>
-                        {SEVERITY_LABELS[report.severity] ?? report.severity} · prioridade{" "}
+                        {STATUS_LABELS[report.status] ?? report.status} · prioridade{" "}
                         {report.priority} · {formatDate(report.created_at)}
                       </small>
                     </span>
                     <span className={`badge badge--${severityTone(report.severity)}`}>
-                      {STATUS_LABELS[report.status] ?? report.status}
+                      {SEVERITY_LABELS[report.severity] ?? report.severity}
                     </span>
                   </button>
                 </li>
@@ -553,12 +562,15 @@ export function ModerationPage() {
             <>
               <SectionHeading
                 title={CATEGORY_LABELS[selected.category] ?? selected.category}
-                description={`${SEVERITY_LABELS[selected.severity] ?? selected.severity} · prioridade ${
-                  selected.priority
-                } · ${selected.classifier_version}`}
+                description={`Prioridade ${selected.priority}`}
                 actions={
-                  <span className="badge badge--muted">
-                    {STATUS_LABELS[selected.status] ?? selected.status}
+                  <span className="moderation-detail__badges">
+                    <span className={`badge badge--${severityTone(selected.severity)}`}>
+                      {SEVERITY_LABELS[selected.severity] ?? selected.severity}
+                    </span>
+                    <span className={`badge badge--${statusTone(selected.status)}`}>
+                      {STATUS_LABELS[selected.status] ?? selected.status}
+                    </span>
                   </span>
                 }
               />
@@ -576,7 +588,28 @@ export function ModerationPage() {
                   <dt>Lobby</dt>
                   <dd className="mono">{selected.lobby_id}</dd>
                 </div>
+                <div>
+                  <dt>Recebida em</dt>
+                  <dd className="moderation-meta__date">{formatDate(selected.created_at)}</dd>
+                </div>
+                <div>
+                  <dt>Revisada em</dt>
+                  <dd className="moderation-meta__date">
+                    {selected.reviewed_at ? formatDate(selected.reviewed_at) : "Ainda não revisada"}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Classificador</dt>
+                  <dd className="mono">{selected.classifier_version}</dd>
+                </div>
               </dl>
+
+              {selected.decision_reason ? (
+                <div className="moderation-decision-note">
+                  <h3>Decisão registrada</h3>
+                  <p>{selected.decision_reason}</p>
+                </div>
+              ) : null}
 
               <h3>Contexto anexado</h3>
               {selected.context.length === 0 ? (
@@ -612,7 +645,7 @@ export function ModerationPage() {
         </section>
       </div>
 
-      <section className="card anchor-target" id="appeals">
+      <section className="card anchor-target moderation-appeals" id="appeals">
         <SectionHeading
           title="Recursos pendentes"
           description="Decisões de recurso exigem justificativa."
@@ -635,9 +668,9 @@ export function ModerationPage() {
               >
                 <span>
                   <strong>{appeal.reason}</strong>
-                  <small>{formatDate(appeal.created_at)}</small>
+                  <small>Recurso recebido em {formatDate(appeal.created_at)}</small>
                 </span>
-                <div className="booking-card__actions">
+                <div className="moderation-appeal__actions booking-card__actions">
                   <button
                     type="button"
                     className="button button--small button--ghost"
@@ -660,7 +693,7 @@ export function ModerationPage() {
       </section>
 
       {isAdmin ? (
-        <section className="card">
+        <section className="card moderation-operators">
           <SectionHeading
             title="Moderadores"
             description="Administradores gerenciam quem pode acessar a fila interna."
@@ -751,6 +784,7 @@ export function ModerationPage() {
         maxLength={1000}
         confirmLabel={appealTarget?.result === "ACCEPTED" ? "Aceitar recurso" : "Rejeitar recurso"}
         tone={appealTarget?.result === "REJECTED" ? "danger" : "default"}
+        initialFocus={appealTarget?.result === "REJECTED" ? "cancel" : "reason"}
         busy={appealMutation.isPending}
         onConfirm={confirmAppeal}
         onClose={() => {

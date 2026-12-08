@@ -236,4 +236,24 @@ describe("ModerationPage — fila interna", () => {
     const reason = await screen.findByText("Medida desproporcional");
     expect(reason.closest("li")).toHaveClass("is-highlighted");
   });
+
+  it("foca Cancelar na rejeição de recurso, que é destrutiva", async () => {
+    const appeal: ModerationAppeal = {
+      id: "appeal-1",
+      action_id: "action-1",
+      status: "OPEN",
+      reason: "Medida desproporcional",
+      created_at: "2026-11-14T12:00:00Z",
+      decided_at: null,
+      decision_reason: null,
+    };
+    stubApi("ADMIN", { appeals: [appeal] });
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await screen.findByRole("button", { name: "Rejeitar recurso" }));
+
+    expect(screen.getByRole("dialog", { name: "Rejeitar recurso" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cancelar" })).toHaveFocus();
+  });
 });

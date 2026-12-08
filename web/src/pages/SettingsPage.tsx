@@ -50,7 +50,7 @@ export function SettingsPage() {
           title="Aparência"
           description="Escolha como o painel deve aparecer. A preferência fica salva neste navegador."
         />
-        <fieldset className="theme-fieldset">
+        <fieldset className="theme-fieldset" aria-describedby="theme-hint">
           <legend className="field__label">Tema</legend>
           <div className="theme-options">
             {THEME_OPTIONS.map((option) => (
@@ -77,7 +77,7 @@ export function SettingsPage() {
             ))}
           </div>
         </fieldset>
-        <p className="hint">
+        <p className="hint" id="theme-hint">
           Em Sistema, o painel acompanha o tema claro ou escuro do seu dispositivo e volta a mudar
           quando ele mudar.
         </p>
