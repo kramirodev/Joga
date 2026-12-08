@@ -11,11 +11,17 @@ import {
   formatError,
   formatMoney,
   ledgerEntryLabel,
+  paymentStatusLabel,
   releaseStatusLabel,
   requestIdOf,
   shortId,
 } from "../../lib/format";
 import { queryKeys } from "../../lib/query";
+
+const LEDGER_STATUS_LABEL: Record<string, string> = {
+  POSTED: "Registrado",
+  PENDING: "Pendente",
+};
 
 function receiptLabel(reference: string | null): string {
   if (!reference) return "Sem comprovante enquanto pendente";
@@ -61,20 +67,26 @@ export function BookingFinancialDialog({
         <div className="stack">
           <section aria-labelledby="booking-financial-pricing">
             <h3 id="booking-financial-pricing">Valores da reserva</h3>
-            <dl className="dialog-summary">
+            <dl className="dialog-summary dialog-summary--lead">
               <div>
-                <dt>Valor do espaço</dt>
-                <dd>{formatMoney(data.pricing.venue_price_cents)}</dd>
+                <dt>Valor do espaço (repasse ao estabelecimento)</dt>
+                <dd className="dialog-summary__amount tabular-nums">
+                  {formatMoney(data.pricing.venue_price_cents)}
+                </dd>
               </div>
               <div>
                 <dt>Total pago pelo jogador</dt>
-                <dd>{formatMoney(data.pricing.total_cents)}</dd>
+                <dd className="tabular-nums">{formatMoney(data.pricing.total_cents)}</dd>
               </div>
               <div>
                 <dt>Versão de preço</dt>
                 <dd className="mono">{data.pricing.pricing_version}</dd>
               </div>
             </dl>
+            <p className="hint">
+              O total pago inclui a comissão de intermediação do JOGA, que não é repasse do
+              estabelecimento.
+            </p>
           </section>
 
           <section aria-labelledby="booking-financial-release">
@@ -86,8 +98,8 @@ export function BookingFinancialDialog({
                   <dd>{releaseStatusLabel(data.release.status)}</dd>
                 </div>
                 <div>
-                  <dt>Valor do espaço</dt>
-                  <dd>{formatMoney(data.release.amount_cents)}</dd>
+                  <dt>Repasse desta reserva</dt>
+                  <dd className="tabular-nums">{formatMoney(data.release.amount_cents)}</dd>
                 </div>
                 <div>
                   <dt>Elegível em</dt>
@@ -95,7 +107,11 @@ export function BookingFinancialDialog({
                 </div>
                 <div>
                   <dt>Repassado em</dt>
-                  <dd>{data.release.released_at ? formatDate(data.release.released_at) : "—"}</dd>
+                  <dd>
+                    {data.release.released_at
+                      ? formatDate(data.release.released_at)
+                      : "Ainda não repassado"}
+                  </dd>
                 </div>
                 <div>
                   <dt>Contestação até</dt>
@@ -128,7 +144,7 @@ export function BookingFinancialDialog({
                   </div>
                   <div>
                     <dt>Valor contestado</dt>
-                    <dd>{formatMoney(data.dispute.amount_cents)}</dd>
+                    <dd className="tabular-nums">{formatMoney(data.dispute.amount_cents)}</dd>
                   </div>
                   <div>
                     <dt>Prazo</dt>
@@ -136,7 +152,11 @@ export function BookingFinancialDialog({
                   </div>
                   <div>
                     <dt>Decidida em</dt>
-                    <dd>{data.dispute.decided_at ? formatDate(data.dispute.decided_at) : "—"}</dd>
+                    <dd>
+                      {data.dispute.decided_at
+                        ? formatDate(data.dispute.decided_at)
+                        : "Ainda não decidida"}
+                    </dd>
                   </div>
                 </dl>
                 <p>
@@ -168,11 +188,11 @@ export function BookingFinancialDialog({
                 </div>
                 <div>
                   <dt>Valor</dt>
-                  <dd>{formatMoney(data.fiscal_document.amount_cents)}</dd>
+                  <dd className="tabular-nums">{formatMoney(data.fiscal_document.amount_cents)}</dd>
                 </div>
                 <div>
                   <dt>Número</dt>
-                  <dd>{data.fiscal_document.number ?? "—"}</dd>
+                  <dd>{data.fiscal_document.number ?? "Sem número"}</dd>
                 </div>
                 <div>
                   <dt>Emitida em</dt>
@@ -203,10 +223,12 @@ export function BookingFinancialDialog({
                       <div>
                         <strong>{ledgerEntryLabel(entry.entry_type)}</strong>
                         <p className="muted">
-                          {formatDate(entry.created_at)} · {entry.status}
+                          {formatDate(entry.created_at)} ·{" "}
+                          {LEDGER_STATUS_LABEL[entry.status] ?? entry.status}
                         </p>
                       </div>
                       <div className="booking-card__price">
+                        <span>Valor do lançamento</span>
                         <strong>{formatMoney(entry.amount_cents)}</strong>
                       </div>
                     </div>
@@ -226,12 +248,12 @@ export function BookingFinancialDialog({
                   <li key={refund.id} className="booking-card booking-card--compact">
                     <div className="booking-card__top">
                       <div>
-                        <strong>{formatMoney(refund.amount_cents)}</strong>
+                        <strong className="tabular-nums">{formatMoney(refund.amount_cents)}</strong>
                         <p className="muted">
-                          {refund.status} ·{" "}
+                          {paymentStatusLabel(refund.status)} ·{" "}
                           {refund.processed_at
-                            ? formatDate(refund.processed_at)
-                            : formatDate(refund.created_at)}
+                            ? `processado em ${formatDate(refund.processed_at)}`
+                            : `criado em ${formatDate(refund.created_at)}`}
                         </p>
                         {refund.reason ? <p className="hint">{refund.reason}</p> : null}
                       </div>
