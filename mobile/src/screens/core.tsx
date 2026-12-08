@@ -2075,22 +2075,6 @@ function ProfileMe() {
   const eloLabelText = eloDisplay.elo ? eloDisplay.label : 'SEM COLOCAÇÃO';
   const record = stats?.totals.matches ?? 0;
   const highlightBadges = equippedBadges(badges);
-  const cardData: ProfileCardData = {
-    name,
-    tag,
-    clanName: personalClan,
-    tier: progress ? tierLabel(progress.tier) : null,
-    level: progress?.level ?? null,
-    qualifier,
-    seasonLabel,
-    divisionProgress: rating && !rating.provisional ? rating.progress : null,
-    record,
-    winstreak: progress?.streak.current ?? null,
-    badges: equippedBadgeNames(badges),
-    visual,
-    catalog: visualCatalog,
-    avatarUrl: avatarMeta?.avatar_url,
-  };
   const openPublicProfile = () => {
     if (!profile) {
       nav.toast('Seu perfil ainda está carregando.');
@@ -2156,6 +2140,28 @@ function ProfileMe() {
   const seasonCountdown = formatSeasonCountdown(seasonEndsAt, new Date(seasonNow));
   const seasonLine = seasonCountdown?.short ?? `${seasonLabel} · reseta na virada`;
   const seasonA11y = seasonCountdown?.long ?? `${seasonLabel}, reseta na virada`;
+  const cardData: ProfileCardData = {
+    name,
+    tag,
+    clanName: personalClan,
+    tier: progress ? tierLabel(progress.tier) : null,
+    level: progress?.level ?? null,
+    qualifier,
+    seasonLabel,
+    divisionProgress: rating && !rating.provisional ? rating.progress : null,
+    record,
+    winstreak: progress?.streak.current ?? null,
+    badges: equippedBadgeNames(badges),
+    // Métricas do perfil próprio: o card compartilhado mostra os mesmos blocos
+    // da tela, sem inventar dado. No perfil público elas chegam ausentes.
+    presence,
+    walletTickets: wallet?.balance ?? null,
+    badgeCount: badges.length,
+    seasonCountdown: seasonCountdown?.short ?? null,
+    visual,
+    catalog: visualCatalog,
+    avatarUrl: avatarMeta?.avatar_url,
+  };
   return (
     <>
       {shareOpen ? (
@@ -2767,6 +2773,7 @@ function ProfileOther() {
     record: isSelf ? (stats?.totals.matches ?? 0) : publicCard.record,
     winstreak: isSelf ? (progress?.streak.current ?? null) : publicCard.winstreak,
     badges: isSelf ? equippedBadgeNames(badges) : publicCard.badges,
+    isSelf,
     visual: isSelf ? visual : publicCard.visual,
     catalog: visualCatalog,
     avatarUrl: isSelf ? selfAvatarUrl : (player?.avatar_url ?? null),
