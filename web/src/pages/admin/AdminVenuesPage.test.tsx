@@ -201,6 +201,8 @@ describe("AdminVenuesPage", () => {
     expect(screen.getByText("Quadra do Parceiro")).toBeInTheDocument();
     expect(screen.getByText("JOGA Público")).toBeInTheDocument();
     expect(screen.getByText("Arena Tijuca")).toBeInTheDocument();
+    expect(screen.getByText("Rua das Quadras, 10")).toBeInTheDocument();
+    expect(screen.getByText("Rua do Parceiro, 25")).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "Quadra" })).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "Organização" })).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "Status" })).toBeInTheDocument();
