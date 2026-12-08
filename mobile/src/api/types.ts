@@ -1560,3 +1560,76 @@ export type TermsAcceptance = {
   accepted_at: string;
   terms_hash: string;
 };
+
+/**
+ * `GET /me/bootstrap` (schema_version=1): snapshot da home em um round trip.
+ * Cada bloco tem `available`/`error`/`data`; um bloco indisponível não derruba
+ * os demais e o cliente mantém o estado anterior daquele recurso.
+ */
+export type BootstrapBlock<T> = {
+  available: boolean;
+  error: string | null;
+  data: T | null;
+};
+
+/** Resumo da carteira; extrato e lotes completos continuam em `/me/tickets`. */
+export type BootstrapWalletSummary = {
+  balance: number;
+  source: string;
+  active_lots: number;
+  next_expiry_at: string | null;
+};
+
+export type BootstrapLobbyKeySummary = { balance: number };
+
+/** Insígnia equipada exposta pelo progresso do bootstrap (sem `awarded_at`). */
+export type BootstrapEquippedBadge = {
+  badge_id: string;
+  code: string;
+  name: string;
+  kind: string;
+  slot: number;
+};
+
+export type BootstrapProgressSummary = {
+  season: SeasonView;
+  xp_total: number;
+  level: number;
+  tier: string;
+  next_level_xp: number | null;
+  streak: { current: number; best: number };
+  equipped_badges: BootstrapEquippedBadge[];
+};
+
+export type BootstrapSeasonPassSummary = {
+  active: boolean;
+  source: SeasonPassSource | null;
+  status: string;
+  expires_at: string | null;
+  season_pass_id: string | null;
+  purchase_available: boolean;
+};
+
+export type BootstrapQueueState = 'idle' | 'waiting' | 'matched';
+
+export type BootstrapQueueSummary = {
+  state: BootstrapQueueState;
+  waiting_count: number;
+  matched_count: number;
+  current_match: QueueEntry | null;
+};
+
+export type BootstrapNotificationSummary = { unread_count: number };
+
+export type BootstrapView = {
+  schema_version: 1;
+  generated_at: string;
+  partial: boolean;
+  profile: BootstrapBlock<Profile>;
+  wallet: BootstrapBlock<BootstrapWalletSummary>;
+  lobby_keys: BootstrapBlock<BootstrapLobbyKeySummary>;
+  progress: BootstrapBlock<BootstrapProgressSummary>;
+  season_pass: BootstrapBlock<BootstrapSeasonPassSummary>;
+  queue: BootstrapBlock<BootstrapQueueSummary>;
+  notifications: BootstrapBlock<BootstrapNotificationSummary>;
+};

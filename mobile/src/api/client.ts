@@ -8,6 +8,7 @@ import type {
   BookableVenuePage,
   Booking,
   BillingCatalog,
+  BootstrapView,
   CatalogReceipt,
   CatalogRefund,
   CatalogRefundQuote,
@@ -820,6 +821,17 @@ export const api = {
     },
     ranking(token: string, formatId: string, limit = 50, offset = 0) {
       return call<Ranking>(`/rankings${qs({ format_id: formatId, limit, offset })}`, { token });
+    },
+  },
+
+  /**
+   * Snapshot versionado da home. A resposta agrega perfil, carteira, chaves,
+   * progresso, Passe de Elite, fila e contador de notificações; telas de
+   * detalhe continuam usando as rotas específicas sob demanda.
+   */
+  bootstrap: {
+    get(token: string) {
+      return call<BootstrapView>('/me/bootstrap', { token });
     },
   },
 
