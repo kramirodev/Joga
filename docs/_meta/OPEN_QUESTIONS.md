@@ -60,6 +60,30 @@ arquivos de origem (arquivados) e o conflito fica registrado aqui.
 | C10 | ADR 0049 × ADR 0068 × `PENDENCIAS.md` | NFS-e bloqueada × cadeia proposta × placeholder `pending_manual`. | ABERTA | 0068 é proposta; produção continua bloqueada. Não é contradição de estado. |
 | C11 | `prototypes/redesign/docs/14_SISTEMA_VISUAL_ATUAL.md` §8 × `docs/brand/DESIGN_SYSTEM.md` (06/12/2026) | Doc 14 proíbe verde de sucesso; o design system novo define `success #166534`, `warning #92400E`, `error #B91C1C`. | **DECIDIDA pelo dono em 06/12/2026** | Para as 47 telas do protótipo, vence o protótipo (sem verde de sucesso). Para telas **sem protótipo**, vence `docs/brand/DESIGN_SYSTEM.md`, inclusive as cores semânticas. Registrar a distinção no ticket da tela. |
 | C12 | `docs/product/ELOS_E_INSIGNIAS.md` (07/12/2026) × `backend/app/modules/ratings/engine.py` (`DIVISIONS`) e `mobile/src/ui/datetime.ts` (`divisionLabel`) | Nomenclatura das divisões: o doc aprovado fixa Iniciado, Competidor, Campeão, Coroado, Lenda e o estado "Em colocação"; o código expõe `BRONZE/SILVER/GOLD/PLATINUM/DIAMOND/PROVISIONAL` e o app rotula Bronze, Prata, Ouro, Platina, Diamante, Provisório. | ABERTA | Atual: código. Futuro: nomes do doc. A troca exige release coordenada — valores de `division`/`next_division`, `divisionLabel()`, docs e arte. Não implementar sem essa release. |
+| C13 | `backend/app/modules/season/service.py:42-47` (branch `feat/backend-finance-events-v1`, `0fe12d4`) × `docs/ESPECIFICACAO_DADOS_FINANCEIROS.md:55`/`:134` | Teto diário de XP: o código aplica `DAILY_XP_CAP = 1_000` fixo, com dia em `America/Sao_Paulo`; a spec prevê `season_rules.daily_xp_cap`, tabela/campo ainda `PLANNED`. | ABERTA | Atual: 1.000 fixo. Futuro: `season_rules.daily_xp_cap`. O valor é provisório; o dono decide o número e a regra por temporada. Não criar o campo sem essa decisão. |
+
+### Nota C13 — teto diário de XP
+
+- **Atual (código, ainda não no `main`):** `DAILY_XP_CAP = 1_000` em
+  `backend/app/modules/season/service.py:45`; o dia é `America/Sao_Paulo`
+  (`:47`, `xp_day` em `:217`) e o teto é aplicado em `award_xp` (`:334`). A
+  primeira tentativa acima do teto emite `xp.capped` (`:265`) com `day`,
+  `xp_gross`, `xp_credited`, `cap` e `source`, deduplicado por
+  temporada/jogador/dia (`:278`); `admin` fica fora do teto (`:46`). A
+  implementação está na branch `feat/backend-finance-events-v1` (`0fe12d4`); o
+  `main` em `cb534e0` ainda não a contém.
+- **Futuro (spec):** `season_rules.daily_xp_cap` em
+  `docs/ESPECIFICACAO_DADOS_FINANCEIROS.md:55` e `:134`; a tabela
+  `season_rules` não existe. O agregado `xp_daily` (`xp_earned`/`cap_hit`)
+  continua pendente (`:58` e `:147`).
+- **Risco:** 1.000 é número provisório, sem decisão de produto. Mudar o valor
+  muda o XP creditado, o payload de `xp.capped` e a reconciliação. O dono decide
+  o número e a regra por temporada na decisão de produto + migração de
+  `season_rules` (e `xp_daily`).
+- **Estado, não conflito:** na branch `feat/backend-finance-events-v1`,
+  `metadata schema_version=1` já está implementado em
+  `backend/app/modules/finance/events.py:79`/`:81`, com as chaves obrigatórias
+  de `xp.capped` em `:87`; eventos legados sem a chave continuam legíveis.
 
 ### Observação sobre ADR 0075/0076
 
