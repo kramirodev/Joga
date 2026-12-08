@@ -430,18 +430,28 @@ export function LobbiesScreen() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [action, setAction] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [listRefreshing, setListRefreshing] = useState(false);
   const [retry, setRetry] = useState(0);
-  const sequence = useRef(0);
+  const listSeq = useRef(0);
+  const overviewSeq = useRef(0);
+  const listReady = useRef(false);
   const moreLock = useRef(false);
 
-  const fetchAll = useCallback(
+  /**
+   * Lista filtrada: a única chamada refeita quando o jogador troca um filtro.
+   * Em `quiet`, mantém a lista anterior na tela e só marca "Atualizando…".
+   */
+  const fetchList = useCallback(
     async (quiet: boolean) => {
       if (!session) {
         return;
       }
-      const seq = ++sequence.current;
+      const seq = ++listSeq.current;
       if (!quiet) {
         setStatus('loading');
+        setListRefreshing(false);
+      } else {
+        setListRefreshing(true);
       }
       setLoadError(null);
       setActionError(null);
@@ -449,21 +459,17 @@ export function LobbiesScreen() {
       const modes = lobbyModesForFilter(filters.mode);
       const params = lobbyFilterParams(filters);
       try {
-        const [pageResults, allPage, suggestionList] = await Promise.all([
-          Promise.all(
-            modes.map((mode) =>
-              api.closedLobbies.list(token, {
-                ...params,
-                queue_join_mode: mode,
-                limit: PAGE_SIZE,
-                offset: 0,
-              }),
-            ),
+        const pageResults = await Promise.all(
+          modes.map((mode) =>
+            api.closedLobbies.list(token, {
+              ...params,
+              queue_join_mode: mode,
+              limit: PAGE_SIZE,
+              offset: 0,
+            }),
           ),
-          api.closedLobbies.list(token, { limit: 50 }),
-          api.matchmaking.lobbySuggestions(token, { limit: 50 }).catch(() => []),
-        ]);
-        if (seq !== sequence.current) {
+        );
+        if (seq !== listSeq.current) {
           return;
         }
         const nextPages: Partial<Record<Mode, ModePage>> = {};
@@ -475,90 +481,129 @@ export function LobbiesScreen() {
             offset: page.offset + page.limit,
           };
         });
-        const suggestionMap: Record<string, ClosedLobbySuggestion> = {};
-        for (const suggestion of suggestionList) {
-          suggestionMap[suggestion.id] = suggestion;
-        }
-        const owned = allPage.items.filter((lobby) => lobby.owner.user_id === session.userId);
-        const pendingSuggestionIds = suggestionList
-          .filter((suggestion) => suggestion.has_pending_request)
-          .map((suggestion) => suggestion.id);
-        const detailIds = [
-          ...new Set([
-            ...owned.map((lobby) => lobby.id),
-            ...suggestionList.filter((s) => s.is_member).map((s) => s.id),
-            ...pendingSuggestionIds,
-            ...rememberedLobbiesForUser(session.userId),
-          ]),
-        ];
-        const detailResults = await Promise.all(
-          detailIds.map((id) => api.closedLobbies.get(token, id).catch(() => null)),
-        );
-        const details = detailResults.filter(
-          (detail): detail is ClosedLobbyDetail => detail !== null,
-        );
-        const moment = Date.now();
-        for (const detail of details) {
-          const ended =
-            detail.status === 'CANCELLED' || new Date(detail.scheduled_end_at).getTime() <= moment;
-          if (ended) {
-            forgetLobbyForUser(session.userId, detail.id);
-          } else if (detail.viewer.is_owner || detail.viewer.is_member) {
-            rememberLobbyForUser(session.userId, detail.id);
-          }
-        }
-        const requestIds = new Set<string>(pendingSuggestionIds);
-        for (const detail of details) {
-          if (!detail.viewer.is_owner) {
-            requestIds.add(detail.id);
-          }
-        }
-        const [requestResults, ownerRequestResults] = await Promise.all([
-          Promise.all(
-            [...requestIds].map((id) => api.closedLobbies.joinRequests(token, id).catch(() => [])),
-          ),
-          Promise.all(
-            details
-              .filter((detail) => detail.viewer.is_owner)
-              .map((detail) =>
-                api.closedLobbies.joinRequests(token, detail.id, 'PENDING').catch(() => []),
-              ),
-          ),
-        ]);
-        if (seq !== sequence.current) {
-          return;
-        }
-        const ownerRequestMap: Record<string, ClosedLobbyJoinRequest[]> = {};
-        details
-          .filter((detail) => detail.viewer.is_owner)
-          .forEach((detail, index) => {
-            ownerRequestMap[detail.id] = ownerRequestResults[index] ?? [];
-          });
         setPages(nextPages);
-        setSuggestions(suggestionMap);
-        setMine(details.filter((detail) => detail.viewer.is_owner || detail.viewer.is_member));
-        setOwnerRequests(ownerRequestMap);
-        setMyRequests(requestResults.flat());
+        listReady.current = true;
         setStatus('ready');
       } catch (error) {
-        if (seq !== sequence.current) {
+        if (seq !== listSeq.current) {
           return;
         }
-        setStatus('error');
-        setLoadError(errorCopy(error));
+        if (listReady.current) {
+          // Troca de filtro não apaga a lista já carregada.
+          setActionError(errorCopy(error));
+        } else {
+          setStatus('error');
+          setLoadError(errorCopy(error));
+        }
+      } finally {
+        if (seq === listSeq.current) {
+          setListRefreshing(false);
+        }
       }
     },
     [filters, session],
   );
 
+  /**
+   * Visão da conta (meus lobbies, pedidos e sugestões). Não depende dos
+   * filtros e não é refeita a cada toque de filtro. Falha aqui não derruba a
+   * lista aberta.
+   */
+  const fetchOverview = useCallback(async () => {
+    if (!session) {
+      return;
+    }
+    const seq = ++overviewSeq.current;
+    const token = session.accessToken;
+    try {
+      const [allPage, suggestionList] = await Promise.all([
+        api.closedLobbies.list(token, { limit: 50 }),
+        api.matchmaking.lobbySuggestions(token, { limit: 50 }).catch(() => []),
+      ]);
+      if (seq !== overviewSeq.current) {
+        return;
+      }
+      const suggestionMap: Record<string, ClosedLobbySuggestion> = {};
+      for (const suggestion of suggestionList) {
+        suggestionMap[suggestion.id] = suggestion;
+      }
+      const owned = allPage.items.filter((lobby) => lobby.owner.user_id === session.userId);
+      const pendingSuggestionIds = suggestionList
+        .filter((suggestion) => suggestion.has_pending_request)
+        .map((suggestion) => suggestion.id);
+      const detailIds = [
+        ...new Set([
+          ...owned.map((lobby) => lobby.id),
+          ...suggestionList.filter((s) => s.is_member).map((s) => s.id),
+          ...pendingSuggestionIds,
+          ...rememberedLobbiesForUser(session.userId),
+        ]),
+      ];
+      const detailResults = await Promise.all(
+        detailIds.map((id) => api.closedLobbies.get(token, id).catch(() => null)),
+      );
+      const details = detailResults.filter(
+        (detail): detail is ClosedLobbyDetail => detail !== null,
+      );
+      const moment = Date.now();
+      for (const detail of details) {
+        const ended =
+          detail.status === 'CANCELLED' || new Date(detail.scheduled_end_at).getTime() <= moment;
+        if (ended) {
+          forgetLobbyForUser(session.userId, detail.id);
+        } else if (detail.viewer.is_owner || detail.viewer.is_member) {
+          rememberLobbyForUser(session.userId, detail.id);
+        }
+      }
+      const requestIds = new Set<string>(pendingSuggestionIds);
+      for (const detail of details) {
+        if (!detail.viewer.is_owner) {
+          requestIds.add(detail.id);
+        }
+      }
+      const [requestResults, ownerRequestResults] = await Promise.all([
+        Promise.all(
+          [...requestIds].map((id) => api.closedLobbies.joinRequests(token, id).catch(() => [])),
+        ),
+        Promise.all(
+          details
+            .filter((detail) => detail.viewer.is_owner)
+            .map((detail) =>
+              api.closedLobbies.joinRequests(token, detail.id, 'PENDING').catch(() => []),
+            ),
+        ),
+      ]);
+      if (seq !== overviewSeq.current) {
+        return;
+      }
+      const ownerRequestMap: Record<string, ClosedLobbyJoinRequest[]> = {};
+      details
+        .filter((detail) => detail.viewer.is_owner)
+        .forEach((detail, index) => {
+          ownerRequestMap[detail.id] = ownerRequestResults[index] ?? [];
+        });
+      setSuggestions(suggestionMap);
+      setMine(details.filter((detail) => detail.viewer.is_owner || detail.viewer.is_member));
+      setOwnerRequests(ownerRequestMap);
+      setMyRequests(requestResults.flat());
+    } catch {
+      // A visão da conta é complementar: falha aqui não apaga a lista aberta.
+    }
+  }, [session]);
+
   useEffect(() => {
-    // Busca inicial e a cada mudança de filtro/retry; estado atualizado no callback.
+    // Primeira carga com loading; trocas de filtro atualizam em silêncio.
+    void fetchList(listReady.current);
+  }, [fetchList, retry]);
+
+  useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    void fetchAll(false);
-  }, [fetchAll, retry]);
+    void fetchOverview();
+  }, [fetchOverview, retry]);
 
   useScreenFocus('lobbies', () => {
-    void fetchAll(true);
+    void fetchList(true);
+    void fetchOverview();
   });
 
   const open = useMemo(
@@ -608,7 +653,7 @@ export function LobbiesScreen() {
     setActionError(null);
     try {
       await actionFn();
-      await fetchAll(true);
+      await Promise.all([fetchList(true), fetchOverview()]);
       if (success) {
         nav.toast(success);
       }
@@ -713,7 +758,7 @@ export function LobbiesScreen() {
     moreLock.current = true;
     setLoadingMore(true);
     setActionError(null);
-    const seq = sequence.current;
+    const seq = listSeq.current;
     const token = session.accessToken;
     const params = lobbyFilterParams(filters);
     try {
@@ -727,7 +772,7 @@ export function LobbiesScreen() {
           }),
         ),
       );
-      if (seq !== sequence.current) {
+      if (seq !== listSeq.current) {
         return;
       }
       setPages((current) => {
@@ -792,11 +837,7 @@ export function LobbiesScreen() {
   }
 
   return (
-    <Page
-      brandHeader
-      title="Lobbies"
-      rightNode={<TextBtn onPress={() => nav.go('lobby-create')}>Criar</TextBtn>}
-    >
+    <Page brandHeader title="Lobbies">
       <Row between wrap gap={8}>
         <Badge tone="lime">{`${totalOnAir} no ar`}</Badge>
         <Txt variant="tiny" style={{ fontVariant: ['tabular-nums'] }}>
@@ -1039,7 +1080,15 @@ export function LobbiesScreen() {
       ) : null}
 
       <View style={{ gap: 12 }}>
-        <SectionTitle right={<Badge tone="lime">{discoverable.length}</Badge>}>
+        <SectionTitle
+          right={
+            listRefreshing ? (
+              <Badge>Atualizando…</Badge>
+            ) : (
+              <Badge tone="lime">{discoverable.length}</Badge>
+            )
+          }
+        >
           Abertos agora
         </SectionTitle>
         {discoverable.length === 0 ? (
@@ -1049,11 +1098,6 @@ export function LobbiesScreen() {
               filtersActive
                 ? 'Tire um filtro ou crie o seu lobby para abrir uma vaga.'
                 : 'Assim que alguém abrir um lobby, ele aparece aqui.'
-            }
-            actions={
-              <Btn tone="primary" onPress={() => nav.go('lobby-create')}>
-                Criar lobby
-              </Btn>
             }
           />
         ) : (

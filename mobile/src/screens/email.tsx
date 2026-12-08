@@ -4,6 +4,7 @@ import { Platform, TextInput, View } from 'react-native';
 import { api, ApiError } from '../api/client';
 import type { EmailCredential, Tokens } from '../api/types';
 import { authConfig } from '../auth/config';
+import { getInstallationId } from '../installation';
 import { createPasskey, passkeyAvailable } from '../passkey';
 import { useApp } from '../state/app';
 import { useNav, useTheme } from '../state/context';
@@ -26,12 +27,18 @@ import {
   Txt,
 } from '../ui/kit';
 import { AuthHead } from '../ui/editorial';
+import {
+  isCompleteReferralCode,
+  maskReferralCodeInput,
+  normalizeReferralCode,
+  referralErrorMessage,
+} from '../ui/referral';
 import { Text } from '../ui/text';
 import type { ScreenDef } from './types';
 
 type EmailPurpose = 'registration' | 'password_reset';
 
-type EmailErrorInfo = { message: string; unavailable: boolean };
+type EmailErrorInfo = { message: string; unavailable: boolean; referral?: boolean };
 
 function deviceInfo() {
   const platform: 'android' | 'ios' | 'unknown' =
@@ -45,6 +52,10 @@ function deviceInfo() {
 function emailError(error: unknown): EmailErrorInfo {
   if (!(error instanceof ApiError)) {
     return { message: 'Não foi possível concluir a ação.', unavailable: false };
+  }
+  const referralMessage = referralErrorMessage(error.code);
+  if (referralMessage) {
+    return { message: referralMessage, unavailable: false, referral: true };
   }
   const messages: Record<string, string> = {
     network_unavailable: 'Sem conexão. Tente novamente.',
@@ -63,7 +74,7 @@ function emailError(error: unknown): EmailErrorInfo {
     phone_registration_disabled: 'O cadastro por telefone está indisponível nesta versão.',
     phone_required: 'Esta ação exige telefone verificado no lançamento.',
     email_already_registered: 'Este e-mail já está vinculado a uma conta ativa.',
-    rate_limited: 'Muitas tentativas. Aguarde para pedir outro código.',
+    rate_limited: 'Muitas tentativas. Aguarde um pouco e tente de novo.',
     email_change_cooldown: 'Já houve uma troca recente. Aguarde o prazo para tentar de novo.',
     invalid_email_change: 'Código inválido ou expirado.',
     email_unchanged: 'O novo e-mail é igual ao atual.',
@@ -532,17 +543,23 @@ function SignupPassword() {
   const [displayName, setDisplayName] = useState('');
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
+  const [referralCode, setReferralCode] = useState('');
+  const [showReferral, setShowReferral] = useState(false);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<EmailErrorInfo | null>(null);
   const [pendingTokens, setPendingTokens] = useState<Tokens | null>(null);
+  const [referralNotice, setReferralNotice] = useState<string | null>(null);
 
-  const finish = async (tokens: Tokens) => {
+  const finish = async (tokens: Tokens, notice: string | null = null) => {
     await setSession(tokens);
     if (displayName.trim()) {
       setOnboarding({ displayName: displayName.trim() });
     }
     await loadProfile();
     nav.reset('onboarding-1');
+    if (notice) {
+      nav.toast(notice);
+    }
   };
 
   const create = async () => {
@@ -557,25 +574,51 @@ function SignupPassword() {
       setFeedback({ message: 'As senhas não conferem.', unavailable: false });
       return;
     }
+    const normalizedReferral = normalizeReferralCode(referralCode);
+    if (normalizedReferral && !isCompleteReferralCode(normalizedReferral)) {
+      setShowReferral(true);
+      setFeedback({
+        message: 'O código de convite tem 8 caracteres. Confira ou continue sem indicação.',
+        unavailable: false,
+        referral: true,
+      });
+      return;
+    }
     setBusy(true);
     setFeedback(null);
     try {
+      // Best-effort: sem Keychain/Keystore o cadastro continua; só a checagem
+      // de autoindicação por instalação deixa de se aplicar.
+      const installationId = await getInstallationId().catch(() => null);
       const tokens = await api.auth.emailRegister(
         challengeId,
         email,
         password,
         displayName.trim() || null,
         deviceInfo(),
+        { code: normalizedReferral || null, installationId },
       );
+      const referralStatus = tokens.referral?.status?.toLowerCase();
+      const notice = normalizedReferral
+        ? referralStatus === 'pending'
+          ? 'Código de convite aceito. A chave cai depois da primeira partida realizada.'
+          : referralStatus === 'rejected'
+            ? 'Conta criada. O código de convite não foi aplicado.'
+            : null
+        : null;
+      setReferralNotice(notice);
       const keys = await api.auth.passkeys(tokens.access_token).catch(() => null);
       if (keys && keys.credentials.length === 0 && passkeyAvailable()) {
         setPendingTokens(tokens);
         return;
       }
-      await finish(tokens);
+      await finish(tokens, notice);
     } catch (error) {
       const info = emailError(error);
       setFeedback(info);
+      if (info.referral) {
+        setShowReferral(true);
+      }
       if (error instanceof ApiError && error.code === 'email_already_registered') {
         setFeedback({
           message: 'Este e-mail já tem conta. Entre com sua senha.',
@@ -612,7 +655,7 @@ function SignupPassword() {
         onDone={() => {
           const tokens = pendingTokens;
           setPendingTokens(null);
-          void finish(tokens);
+          void finish(tokens, referralNotice);
         }}
       />
     );
@@ -649,6 +692,28 @@ function SignupPassword() {
         textContentType="newPassword"
       />
       <PasswordHint password={password} />
+      {showReferral || feedback?.referral ? (
+        <Field label="Código de convite (opcional)">
+          <Input
+            value={referralCode}
+            onChangeText={(value) => setReferralCode(maskReferralCodeInput(value))}
+            autoCapitalize="characters"
+            autoCorrect={false}
+            autoComplete="off"
+            maxLength={9}
+            placeholder="JG7K-2M4P"
+            accessibilityLabel="Código de convite"
+            accessibilityHint="Opcional. Digite os 8 caracteres do código que você recebeu de um amigo."
+          />
+          <Txt variant="tiny">
+            Vale só agora, no cadastro. A chave cai depois da sua primeira partida realizada.
+          </Txt>
+        </Field>
+      ) : (
+        <TextBtn muted onPress={() => setShowReferral(true)}>
+          Tenho um código de convite
+        </TextBtn>
+      )}
       <Notice tone="blue" icon="shield">
         A senha nunca fica no aparelho. O app guarda apenas os tokens de sessão no
         Keychain/Keystore.
@@ -657,6 +722,18 @@ function SignupPassword() {
         <Notice tone="orange" icon="alert">
           {feedback.message}
         </Notice>
+      ) : null}
+      {feedback?.referral ? (
+        <TextBtn
+          muted
+          onPress={() => {
+            setReferralCode('');
+            setShowReferral(false);
+            setFeedback(null);
+          }}
+        >
+          Continuar sem o código
+        </TextBtn>
       ) : null}
       <Btn tone="primary" onPress={create} disabled={busy}>
         {busy ? 'Criando conta…' : 'Criar conta'}

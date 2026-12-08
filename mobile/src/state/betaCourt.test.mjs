@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { BETA_COURT_NOTICE, betaCourtBlocked, betaCourtForSearch } from './betaCourt.ts';
+import {
+  BETA_COURT_MODAL_ID,
+  BETA_COURT_NOTICE,
+  BETA_COURT_NOTICE_LONG,
+  BETA_COURT_TITLE,
+  betaCourtBlocked,
+  betaCourtForSearch,
+} from './betaCourt.ts';
 
 test('beta só permite quadra pública na fila', () => {
   assert.equal(betaCourtBlocked('PUBLIC_ONLY'), false);
@@ -13,4 +20,12 @@ test('beta só permite quadra pública na fila', () => {
 test('aviso da quadra explica a beta', () => {
   assert.match(BETA_COURT_NOTICE, /beta/i);
   assert.match(BETA_COURT_NOTICE, /quadra pública/i);
+});
+
+test('popup de quadra privada fala de dinheiro e quadras privadas', () => {
+  assert.equal(BETA_COURT_MODAL_ID, 'beta-court');
+  assert.match(BETA_COURT_TITLE, /privada/i);
+  assert.match(BETA_COURT_NOTICE_LONG, /dinheiro/i);
+  assert.match(BETA_COURT_NOTICE_LONG, /quadras privadas/i);
+  assert.match(BETA_COURT_NOTICE_LONG, /desabilitadas/i);
 });

@@ -2,11 +2,16 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  dateKeyToLocalDate,
+  fieldDate,
   formatDateShort,
   formatDateTimeShort,
   formatSeasonCountdown,
   formatTime,
   greetingForHour,
+  localDateToKey,
+  normalizeClock,
+  roundUpTimeSlot,
 } from './datetime.ts';
 
 const NOW = new Date('2026-11-21T00:00:00Z');
@@ -115,4 +120,32 @@ test('saudação segue a hora local por faixa', () => {
   }
   assert.equal(greetingForHour(24), 'Boa noite');
   assert.equal(greetingForHour(5.9), 'Bom dia');
+});
+
+test('horario do lobby arredonda para cima em slots de 30 min', () => {
+  assert.equal(roundUpTimeSlot('19:01'), '19:30');
+  assert.equal(roundUpTimeSlot('19:30'), '19:30');
+  assert.equal(roundUpTimeSlot('19:31'), '20:00');
+  assert.equal(roundUpTimeSlot('9:05'), '09:30');
+  assert.equal(roundUpTimeSlot('00:00'), '00:00');
+  assert.equal(roundUpTimeSlot('23:29'), '23:30');
+  assert.equal(roundUpTimeSlot('23:30'), '23:30');
+  assert.equal(roundUpTimeSlot('23:31'), null);
+  assert.equal(roundUpTimeSlot('24:10'), null);
+  assert.equal(roundUpTimeSlot('abc'), null);
+});
+
+test('normalizeClock aceita 1 ou 2 digitos e rejeita fora de faixa', () => {
+  assert.equal(normalizeClock('9:5'), '09:05');
+  assert.equal(normalizeClock('23:59'), '23:59');
+  assert.equal(normalizeClock('24:00'), null);
+  assert.equal(normalizeClock('12:60'), null);
+  assert.equal(normalizeClock('12'), null);
+});
+
+test('data do contrato nao desloca pelo fuso do aparelho', () => {
+  assert.equal(localDateToKey(dateKeyToLocalDate('2026-12-08')), '2026-12-08');
+  assert.equal(dateKeyToLocalDate('2026-02-31'), null);
+  assert.equal(dateKeyToLocalDate('08/12/2026'), null);
+  assert.match(fieldDate('2026-12-08'), /^[A-Z][a-z]{2}, 8 dez$/);
 });

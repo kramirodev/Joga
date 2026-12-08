@@ -8,6 +8,7 @@ import { useNav, useTheme } from '../state/context';
 import { shortDateTime, dateOnly } from '../ui/datetime';
 import { ScreenHero, SectionTitle } from '../ui/editorial';
 import { Icon } from '../ui/icons';
+import { ReferralBlock } from './referral';
 import {
   Badge,
   Btn,
@@ -304,25 +305,12 @@ export function LobbyKeysScreen() {
             </View>
             <TextBtn onPress={() => nav.go('season-track')}>Ver trilha</TextBtn>
           </Row>
-          <View
-            style={{
-              marginTop: 12,
-              paddingTop: 12,
-              borderTopWidth: 1,
-              borderTopColor: palette.line,
-            }}
-          >
-            <Row between gap={12} style={{ alignItems: 'flex-start' }}>
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <Txt variant="label">Indicação: +1 chave por indicação válida</Txt>
-                <Txt variant="tiny" style={{ marginTop: 3 }}>
-                  Liberada quando o amigo convidado concluir a primeira partida real.
-                </Txt>
-              </View>
-              <TextBtn onPress={() => nav.go('add-friend')}>Indicar</TextBtn>
-            </Row>
-          </View>
         </Card>
+      </View>
+
+      <View style={{ gap: 10 }}>
+        <SectionTitle>Indicação</SectionTitle>
+        <ReferralBlock key={session?.userId ?? 'anon'} />
       </View>
 
       <View style={{ gap: 10 }}>

@@ -54,6 +54,12 @@ import {
   BETA_MONEY_TITLE,
   betaMoneyBlockedRoute,
 } from './src/state/betaMoney';
+import {
+  BETA_COURT_DETAIL,
+  BETA_COURT_MODAL_ID,
+  BETA_COURT_NOTICE_LONG,
+  BETA_COURT_TITLE,
+} from './src/state/betaCourt';
 import { BottomScrim } from './src/ui/editorial';
 import {
   Badge,
@@ -335,6 +341,10 @@ function Sheet({
     return <BetaMoneySheet onClose={onClose} />;
   }
 
+  if (id === BETA_COURT_MODAL_ID) {
+    return <BetaCourtSheet onClose={onClose} />;
+  }
+
   return (
     <BottomSheetFrame
       visible
@@ -373,6 +383,31 @@ function BetaMoneySheet({ onClose }: { onClose: () => void }) {
 }
 
 function BetaMoneyActions() {
+  const close = useSheetClose();
+  return (
+    <Btn tone="primary" onPress={() => close()}>
+      Entendi
+    </Btn>
+  );
+}
+
+/** Explica por que quadra privada e "tanto faz" não podem ser escolhidas. */
+function BetaCourtSheet({ onClose }: { onClose: () => void }) {
+  return (
+    <BottomSheetFrame
+      visible
+      onClose={onClose}
+      title={BETA_COURT_TITLE}
+      subtitle={BETA_COURT_NOTICE_LONG}
+      accessibilityLabel={`${BETA_COURT_TITLE}. ${BETA_COURT_NOTICE_LONG}`}
+      footer={<BetaCourtActions />}
+    >
+      <Txt variant="tiny">{BETA_COURT_DETAIL}</Txt>
+    </BottomSheetFrame>
+  );
+}
+
+function BetaCourtActions() {
   const close = useSheetClose();
   return (
     <Btn tone="primary" onPress={() => close()}>
