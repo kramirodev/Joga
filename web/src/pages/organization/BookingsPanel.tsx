@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Fragment, useState, type FormEvent } from "react";
+import { Fragment, useState, type FormEvent, type ReactNode } from "react";
 
 import { EmptyState, ErrorNotice, SkeletonList } from "../../components/Feedback";
 import { CheckboxField, SelectField, TextField } from "../../components/ui/Field";
@@ -15,6 +15,7 @@ import { Pagination } from "../../components/ui/Pagination";
 import { SectionHeading } from "../../components/ui/PageHeader";
 import { useToast } from "../../components/ui/toast-context";
 import { api } from "../../lib/api";
+import { BOOKING_STATUS_OPTIONS } from "../../lib/booking-status";
 import {
   bookingStatusLabel,
   formatDate,
@@ -61,21 +62,6 @@ function statusTone(status: string): string {
   }
 }
 
-const BOOKING_STATUS_OPTIONS = [
-  "REQUESTED",
-  "PARTICIPANT_CONFIRMATION",
-  "HOLD_CONFIRMED",
-  "PAYMENT_PENDING",
-  "CONFIRMED",
-  "SUBSTITUTING",
-  "COMPLETED",
-  "DECLINED",
-  "EXPIRED",
-  "CANCELLED",
-  "CANCELLED_BY_VENUE",
-  "CANCELLED_BY_PLAYER",
-];
-
 function toLocalInput(value?: string | null): string {
   if (!value) return "";
   const date = new Date(value);
@@ -107,6 +93,19 @@ function bookingMatches(booking: Booking, query: string): boolean {
     .join(" ")
     .toLowerCase();
   return haystack.includes(query.toLowerCase());
+}
+
+function BookingIdentity({ booking, children }: { booking: Booking; children?: ReactNode }) {
+  return (
+    <div className="dialog-summary">
+      <strong>{formatDateRange(booking.starts_at, booking.ends_at)}</strong>
+      <span>
+        {booking.organization_venue_name ?? "Estabelecimento"} ·{" "}
+        {booking.venue_space_name ?? "Quadra"}
+      </span>
+      {children}
+    </div>
+  );
 }
 
 export function BookingsPanel({
@@ -143,10 +142,26 @@ export function BookingsPanel({
   const [acceptError, setAcceptError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<unknown>(null);
   const [search, setSearch] = useState("");
-  const [draftStatus, setDraftStatus] = useState(filters.status ?? "");
-  const [draftFrom, setDraftFrom] = useState(toLocalInput(filters.from));
-  const [draftTo, setDraftTo] = useState(toLocalInput(filters.to));
+  const appliedDraft = {
+    status: filters.status ?? "",
+    from: toLocalInput(filters.from),
+    to: toLocalInput(filters.to),
+  };
+  const filtersKey = `${filters.status ?? ""}|${filters.from ?? ""}|${filters.to ?? ""}`;
+  const [draftState, setDraftState] = useState<{
+    key: string;
+    value: { status: string; from: string; to: string };
+  } | null>(null);
+  const draft = draftState?.key === filtersKey ? draftState.value : null;
+  const { status: draftStatus, from: draftFrom, to: draftTo } = draft ?? appliedDraft;
   const [filterError, setFilterError] = useState<string | null>(null);
+
+  function editDraft(patch: Partial<typeof appliedDraft>) {
+    setDraftState({
+      key: filtersKey,
+      value: { ...(draft ?? appliedDraft), ...patch },
+    });
+  }
 
   const invalidate = async () => {
     await Promise.all([
@@ -355,9 +370,6 @@ export function BookingsPanel({
   }
 
   function clearFilters() {
-    setDraftStatus("");
-    setDraftFrom("");
-    setDraftTo("");
     setFilterError(null);
     onParamsChange({ status: null, from: null, to: null, limit, offset: 0 });
   }
@@ -418,7 +430,7 @@ export function BookingsPanel({
               id="booking-status-filter"
               label="Situação"
               value={draftStatus}
-              onChange={(event) => setDraftStatus(event.target.value)}
+              onChange={(event) => editDraft({ status: event.target.value })}
               hint="Filtro aplicado pelo servidor."
             >
               <option value="">Todas</option>
@@ -434,7 +446,7 @@ export function BookingsPanel({
               type="datetime-local"
               value={draftFrom}
               onChange={(event) => {
-                setDraftFrom(event.target.value);
+                editDraft({ from: event.target.value });
                 if (filterError) setFilterError(null);
               }}
               hint="Opcional. Interpretado no fuso do navegador."
@@ -445,7 +457,7 @@ export function BookingsPanel({
               type="datetime-local"
               value={draftTo}
               onChange={(event) => {
-                setDraftTo(event.target.value);
+                editDraft({ to: event.target.value });
                 if (filterError) setFilterError(null);
               }}
             />
@@ -858,6 +870,11 @@ export function BookingsPanel({
         onConfirm={confirmReason}
         onClose={closeDialog}
       >
+        {targetBooking ? (
+          <BookingIdentity booking={targetBooking}>
+            <span>{formatMoney(targetBooking.price_cents)}</span>
+          </BookingIdentity>
+        ) : null}
         {actionError ? (
           <ErrorNotice message={formatError(actionError)} requestId={requestIdOf(actionError)} />
         ) : null}
@@ -882,6 +899,11 @@ export function BookingsPanel({
         onConfirm={confirmReason}
         onClose={closeDialog}
       >
+        {targetBooking ? (
+          <BookingIdentity booking={targetBooking}>
+            <span>{formatMoney(targetBooking.price_cents)}</span>
+          </BookingIdentity>
+        ) : null}
         {actionError ? (
           <ErrorNotice message={formatError(actionError)} requestId={requestIdOf(actionError)} />
         ) : null}
@@ -906,6 +928,7 @@ export function BookingsPanel({
         onConfirm={confirmReason}
         onClose={closeDialog}
       >
+        {targetBooking ? <BookingIdentity booking={targetBooking} /> : null}
         {paidPayments.length > 0 ? (
           <div className="dialog-summary">
             <strong>{formatMoney(paidTotal)}</strong>

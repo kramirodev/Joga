@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 
 import { ToastProvider } from "../../components/ui/Toast";
@@ -233,14 +234,16 @@ function stubApi(
   return fetchMock;
 }
 
-function renderPanel(org: Organization = organization) {
+function renderPanel(org: Organization = organization, initialEntry = "/organizations/org-1") {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   const view = render(
     <QueryClientProvider client={queryClient}>
       <ToastProvider>
-        <FinancialPanel organization={org} />
+        <MemoryRouter initialEntries={[initialEntry]}>
+          <FinancialPanel organization={org} />
+        </MemoryRouter>
       </ToastProvider>
     </QueryClientProvider>,
   );
@@ -259,6 +262,16 @@ describe("FinancialPanel — ledger em reais", () => {
     expect(screen.queryByText("Cobrança total")).not.toBeInTheDocument();
     expect(screen.queryByText(money(8000))).not.toBeInTheDocument();
     expect(screen.queryByText(/não é receita do JOGA/i)).not.toBeInTheDocument();
+  });
+
+  it("mostra o resumo, com o mês explícito, antes de configurar o repasse", async () => {
+    stubApi();
+    renderPanel();
+
+    const summary = await screen.findByRole("heading", { name: "Resumo financeiro" });
+    const config = screen.getByRole("heading", { name: "Configurar destino de repasse" });
+    expect(summary.compareDocumentPosition(config) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText(/Valor do espaço confirmado em .+/)).toBeInTheDocument();
   });
 
   it("mostra comprovante simulado e prazo de contestação no repasse", async () => {
@@ -285,6 +298,26 @@ describe("FinancialPanel — ledger em reais", () => {
         true,
       ),
     );
+  });
+
+  it("restaura o filtro de repasse a partir da URL", async () => {
+    const fetchMock = stubApi();
+    renderPanel(organization, "/organizations/org-1?tab=financial&receivableStatus=RELEASED");
+
+    const released = await screen.findByRole("button", { name: "Repassados" });
+    expect(released).toHaveAttribute("aria-pressed", "true");
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.some(([url]) => String(url).includes("status=RELEASED"))).toBe(
+        true,
+      ),
+    );
+  });
+
+  it("oferece atalho para configurar quando o repasse ainda não está pronto", async () => {
+    stubApi();
+    renderPanel({ ...organization, payout_ready: false });
+
+    expect(await screen.findByRole("button", { name: "Configurar agora" })).toBeInTheDocument();
   });
 
   it("exibe apenas os tipos de lançamento do contrato, sem CHARGE_CREATED", async () => {
@@ -375,7 +408,9 @@ describe("FinancialPanel — ledger em reais", () => {
     rerender(
       <QueryClientProvider client={queryClient}>
         <ToastProvider>
-          <FinancialPanel organization={other} />
+          <MemoryRouter initialEntries={["/organizations/org-2?tab=financial"]}>
+            <FinancialPanel organization={other} />
+          </MemoryRouter>
         </ToastProvider>
       </QueryClientProvider>,
     );
