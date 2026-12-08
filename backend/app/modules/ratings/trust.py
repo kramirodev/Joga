@@ -20,11 +20,35 @@ CANCEL_AFTER_CONFIRMATION_PENALTY = 7
 CANCEL_BEFORE_PAYMENT_PENALTY = 2
 MATCH_COMPLETED_MAX_RECOVERY = 6
 RECOVERY_RATE = 0.2
+HONOR_PER_MATCH_CAP = 2
+HONOR_WEEKLY_CAP = 6
+HONOR_WINDOW = timedelta(days=7)
 RECURRENCE_STEP = 0.5
 RECURRENCE_CAP = 2.0
 WINDOW = timedelta(days=30)
 SHORT_RESTRICTION_DAYS = 7
 LONG_RESTRICTION_DAYS = 30
+TRUST_BAND_HIGH_MIN = 80
+TRUST_BAND_MEDIUM_MIN = 50
+
+
+def trust_band(
+    score: int,
+    *,
+    high_min: int = TRUST_BAND_HIGH_MIN,
+    medium_min: int = TRUST_BAND_MEDIUM_MIN,
+) -> str:
+    """Faixa interna do Trust Factor: ``high``, ``medium`` ou ``low``.
+
+    A faixa é usada apenas como preferência suave no matchmaking casual; nunca
+    é exposta ao jogador.
+    """
+
+    if score >= high_min:
+        return "high"
+    if score >= medium_min:
+        return "medium"
+    return "low"
 
 
 def _aware(value: datetime) -> datetime:
@@ -83,6 +107,37 @@ class TrustService:
             multiplier = 1.0
             delta = min(recovery, gap)
             severity = 0
+        elif event_type == "honor_received":
+            recent = list(
+                self.session.scalars(
+                    select(TrustEvent).where(
+                        TrustEvent.user_id == user_id,
+                        TrustEvent.event_type == "honor_received",
+                        TrustEvent.created_at >= moment - HONOR_WINDOW,
+                    )
+                ).all()
+            )
+
+            def honored(events: list[TrustEvent]) -> int:
+                return sum(
+                    int((event.details or {}).get("delta", 0))
+                    for event in events
+                    if int((event.details or {}).get("delta", 0)) > 0
+                )
+
+            match_total = honored([event for event in recent if event.match_id == match_id])
+            week_total = honored(recent)
+            multiplier = 1.0
+            delta = max(
+                0,
+                min(
+                    1,
+                    HONOR_PER_MATCH_CAP - match_total,
+                    HONOR_WEEKLY_CAP - week_total,
+                    100 - score_before,
+                ),
+            )
+            severity = 0
         else:
             raise ValueError("evento de confiança desconhecido")
 
@@ -109,6 +164,19 @@ class TrustService:
         self._apply_restriction(account, user_id, moment)
         self.session.flush()
         return event
+
+    def band(
+        self,
+        user_id: uuid.UUID,
+        *,
+        high_min: int = TRUST_BAND_HIGH_MIN,
+        medium_min: int = TRUST_BAND_MEDIUM_MIN,
+    ) -> str:
+        """Faixa do jogador; conta ausente é 100 (alta), como no score inicial."""
+
+        account = self.session.get(TrustAccount, user_id)
+        score = account.score if account is not None else 100
+        return trust_band(score, high_min=high_min, medium_min=medium_min)
 
     def is_ranked_restricted(
         self,
@@ -171,4 +239,9 @@ class TrustService:
         return account
 
 
-__all__ = ["TrustService"]
+__all__ = [
+    "TRUST_BAND_HIGH_MIN",
+    "TRUST_BAND_MEDIUM_MIN",
+    "TrustService",
+    "trust_band",
+]

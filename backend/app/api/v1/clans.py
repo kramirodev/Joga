@@ -426,8 +426,7 @@ def _handle(exc: Exception) -> HTTPException:
 
 class ClanCreateRequest(BaseModel):
     name: ClanName = Field(min_length=3, max_length=40)
-    # O serviço normaliza e valida o miolo (2 a 7), aceitando "#" e espaços.
-    tag: FreeText = Field(min_length=1, max_length=16)
+    # A tag é gerada pelo servidor a partir do UUID do clã; o cliente não envia.
     description: OptionalMultilineText = Field(default=None, max_length=280)
 
 
@@ -486,7 +485,6 @@ def create(
             session,
             current.user_id,
             name=payload.name,
-            tag=payload.tag,
             description=payload.description,
         )
         session.commit()

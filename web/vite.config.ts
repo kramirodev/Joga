@@ -47,7 +47,9 @@ export default defineConfig({
     proxy: {
       "/api": {
         target: apiTarget,
-        changeOrigin: false,
+        // Em dev o alvo pode ser outro host (ex.: API demo no Render). Sem
+        // reescrever o Host, o handshake TLS do alvo falha por SNI/Host.
+        changeOrigin: true,
       },
     },
   },

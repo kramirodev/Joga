@@ -6,6 +6,7 @@ export interface TabItem {
   id: string;
   label: string;
   count?: number;
+  countLabel?: string;
 }
 
 export function Tabs({
@@ -56,7 +57,11 @@ export function Tabs({
             onClick={() => onChange(item.id)}
           >
             {item.label}
-            {item.count !== undefined ? <span className="tab__count">{item.count}</span> : null}
+            {item.count !== undefined ? (
+              <span className="tab__count" aria-label={item.countLabel}>
+                {item.count}
+              </span>
+            ) : null}
           </button>
         );
       })}

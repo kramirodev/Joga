@@ -63,6 +63,7 @@ from app.modules.closed_lobbies.models import (
     PUBLIC_CATEGORY,
     QUEUE_JOIN_MODES,
     SETTLEMENT_PAYMENT_WINDOW_MINUTES,
+    SHARE_OFFER_STEP_PERCENT,
     ClosedLobby,
     ClosedLobbyJoinRequest,
     ClosedLobbyParticipant,
@@ -71,6 +72,13 @@ from app.modules.closed_lobbies.models import (
     ClosedLobbyPollOption,
     ClosedLobbyPollVote,
     ClosedLobbySettlement,
+    ClosedLobbyShareOffer,
+)
+from app.modules.closed_lobbies.share_offers import (
+    ShareAllocation,
+    ShareOfferInput,
+    recompute_share_allocation,
+    requested_tickets,
 )
 from app.modules.identity.clock import ensure_utc, utcnow
 from app.modules.lobby_keys.service import (
@@ -82,6 +90,7 @@ from app.modules.lobby_keys.service import (
 )
 from app.modules.notifications.service import NotificationService
 from app.modules.organizations.models import Organization, OrganizationVenue
+from app.modules.outbox.service import OutboxService
 from app.modules.pricing.service import (
     BandTicketsNotConfigured,
     PricingBandError,
@@ -92,6 +101,7 @@ from app.modules.pricing.service import (
 from app.modules.profile.models import SportFormat, UserSportProfile
 from app.modules.tickets.service import (
     consume_ticket_holds,
+    hold_tickets,
     paid_tickets_available,
     release_ticket_holds,
     usable_non_paid_tickets,
@@ -99,6 +109,11 @@ from app.modules.tickets.service import (
 from app.modules.venues.models import VenueSpace
 
 MAX_DURATION_MINUTES = 240
+
+# Referência dos holds do extra da cota solidária (ADR 0083 §2.4). O hold do
+# valor devido continua em ``closed_lobby_settlement``; este é separado para
+# poder ser liberado sem tocar no consumo do settle.
+SHARE_HOLD_REF_TYPE = "closed_lobby_share_offer"
 
 
 class ClosedLobbyError(Exception):
@@ -285,6 +300,42 @@ class SettlementBookingConflict(ClosedLobbyError):
     def __init__(self, code: str) -> None:
         super().__init__(code)
         self.code = code
+
+
+class ShareOfferNotAvailable(ClosedLobbyError):
+    """O lobby ainda não tem rateio em tickets para receber oferta."""
+
+
+class ShareOfferWindowClosed(ClosedLobbyError):
+    """O rateio já fechou ou travou: oferta e retirada não são aceitas."""
+
+
+class InvalidShareOfferStep(ClosedLobbyError):
+    """O percentual não é positivo nem múltiplo do passo de 5%."""
+
+
+class ShareOfferAboveCap(ClosedLobbyError):
+    """Não há cota alheia suficiente para absorver a oferta."""
+
+    def __init__(self, *, max_tickets: int) -> None:
+        super().__init__("share_offer_above_cap")
+        self.max_tickets = max_tickets
+
+
+class ShareOfferNotFound(ClosedLobbyError):
+    """Oferta inexistente neste lobby ou de outro participante."""
+
+
+class ShareOfferNotActive(ClosedLobbyError):
+    """A oferta já foi retirada ou anulada."""
+
+
+def validate_share_offer_percent(percent: int) -> int:
+    """Valida o passo de 5% e devolve o percentual normalizado."""
+
+    if percent <= 0 or percent > 100 or percent % SHARE_OFFER_STEP_PERCENT != 0:
+        raise InvalidShareOfferStep
+    return percent
 
 
 def split_settlement_tickets(
@@ -665,6 +716,13 @@ class ClosedLobbyService:
         if participant is None:
             raise NotMember
 
+        if self.share_offers(lobby_id):
+            self._void_share_offers_for_user(
+                lobby,
+                user_id,
+                utcnow(),
+                reason="left",
+            )
         self.session.delete(participant)
         self.session.flush()
         if lobby.status == "FULL":
@@ -700,6 +758,7 @@ class ClosedLobbyService:
             )
 
         self._release_settlement_holds(lobby.id)
+        self._void_all_share_offers(lobby, moment, reason="cancelled")
         release_for_lobby(
             self.session,
             lobby.id,
@@ -1580,6 +1639,487 @@ class ClosedLobbyService:
             raise SettlementNotFound
         return lobby, rows
 
+    # ------------------------------------------------------------------
+    # Cota solidária (ADR 0083)
+    # ------------------------------------------------------------------
+
+    def share_offers(self, lobby_id: uuid.UUID) -> list[ClosedLobbyShareOffer]:
+        """Ofertas do lobby em ordem de criação, para cálculo e auditoria."""
+
+        return list(
+            self.session.scalars(
+                select(ClosedLobbyShareOffer)
+                .where(ClosedLobbyShareOffer.lobby_id == lobby_id)
+                .order_by(
+                    ClosedLobbyShareOffer.created_at.asc(),
+                    ClosedLobbyShareOffer.id.asc(),
+                )
+            ).all()
+        )
+
+    def share_allocation(self, lobby: ClosedLobby) -> ShareAllocation:
+        """Cotas base/finais correntes, sem alterar o banco."""
+
+        total = self._frozen_ticket_total(lobby)
+        participants = self.participants(lobby.id)
+        base = split_settlement_tickets(
+            total,
+            lobby.payment_split,
+            lobby.owner_id,
+            [item.user_id for item in participants],
+        )
+        inputs = [
+            ShareOfferInput(
+                offer_id=offer.id,
+                sponsor_id=offer.user_id,
+                requested_percent=offer.requested_percent,
+                status=offer.status,
+            )
+            for offer in self.share_offers(lobby.id)
+            if offer.status == "ACTIVE"
+        ]
+        return recompute_share_allocation(total, base, inputs)
+
+    def create_share_offer(
+        self,
+        lobby_id: uuid.UUID,
+        user_id: uuid.UUID,
+        *,
+        percent: int,
+        now: datetime | None = None,
+    ) -> ClosedLobbyShareOffer:
+        """Registra a oferta do participante e reaplica todas as ofertas.
+
+        O valor extra fica em hold separado do consumo. A oferta que não cabe
+        no cap das cotas alheias é limitada ao cap e marcada como ``capped``;
+        se não houver nenhuma cota alheia para abater, a operação é recusada.
+        """
+
+        percent = validate_share_offer_percent(percent)
+        moment = ensure_utc(now or utcnow())
+        lobby = self._lock(lobby_id)
+        self._require_member(lobby_id, user_id)
+        rows = self.settlements(lobby_id)
+        self._require_share_window(lobby, rows, moment)
+
+        row = next((item for item in rows if item.user_id == user_id), None)
+        if row is None or row.status in {"PAID", "KICKED"}:
+            raise ShareOfferWindowClosed
+
+        total = self._frozen_ticket_total(lobby)
+        base = self._base_shares(lobby)
+        existing = [offer for offer in self.share_offers(lobby_id) if offer.status == "ACTIVE"]
+        offer_id = uuid.uuid4()
+        inputs = [
+            ShareOfferInput(
+                offer_id=item.id,
+                sponsor_id=item.user_id,
+                requested_percent=item.requested_percent,
+                status=item.status,
+            )
+            for item in existing
+        ]
+        inputs.append(
+            ShareOfferInput(
+                offer_id=offer_id,
+                sponsor_id=user_id,
+                requested_percent=percent,
+                status="ACTIVE",
+            )
+        )
+        preview = recompute_share_allocation(total, base, inputs)
+        outcome = next(
+            (item for item in preview.outcomes if item.offer_id == offer_id),
+            None,
+        )
+        cap = sum(
+            item.required_tickets
+            for item in rows
+            if item.user_id != user_id and item.status != "KICKED"
+        )
+        if outcome is None or outcome.effective_tickets <= 0:
+            raise ShareOfferAboveCap(max_tickets=max(0, cap))
+
+        current_held = sum(offer.held_tickets for offer in existing if offer.user_id == user_id)
+        available = ticket_balance(self.session, user_id, now=moment) + current_held
+        final_quota = preview.final_shares.get(user_id, 0)
+        if available < final_quota:
+            raise InsufficientTickets(required=final_quota, available=available)
+
+        offer = ClosedLobbyShareOffer(
+            id=offer_id,
+            lobby_id=lobby.id,
+            user_id=user_id,
+            requested_percent=percent,
+            effective_percent=outcome.effective_percent,
+            effective_tickets=outcome.effective_tickets,
+            held_tickets=0,
+            status="ACTIVE",
+            created_at=moment,
+        )
+        self.session.add(offer)
+        self.session.flush()
+        self._emit_share_event("share_offer.created", lobby, moment, offer=offer)
+        allocation = self._recalculate_share_offers(lobby, moment, reason="offer_created")
+        final_quota = allocation.final_shares.get(user_id, 0)
+        held_after = sum(
+            item.held_tickets for item in self.share_offers(lobby.id) if item.user_id == user_id
+        )
+        capacity_after = ticket_balance(self.session, user_id, now=moment) + held_after
+        if capacity_after < final_quota:
+            raise InsufficientTickets(required=final_quota, available=capacity_after)
+        if offer.effective_tickets < requested_tickets(total, percent):
+            self._emit_share_event(
+                "share_offer.capped",
+                lobby,
+                moment,
+                offer=offer,
+                requested_tickets=requested_tickets(total, percent),
+            )
+        return offer
+
+    def withdraw_share_offer(
+        self,
+        lobby_id: uuid.UUID,
+        user_id: uuid.UUID,
+        offer_id: uuid.UUID,
+        *,
+        now: datetime | None = None,
+    ) -> ClosedLobbyShareOffer:
+        """Retira a oferta antes do fechamento e devolve o hold."""
+
+        moment = ensure_utc(now or utcnow())
+        lobby = self._lock(lobby_id)
+        self._require_member(lobby_id, user_id)
+        rows = self.settlements(lobby_id)
+        self._require_share_window(lobby, rows, moment)
+
+        offer = self.session.get(ClosedLobbyShareOffer, offer_id)
+        if offer is None or offer.lobby_id != lobby_id or offer.user_id != user_id:
+            raise ShareOfferNotFound
+        if offer.status != "ACTIVE":
+            raise ShareOfferNotActive
+
+        self._release_share_hold(offer, moment, reason="withdrawn")
+        offer.status = "WITHDRAWN"
+        offer.withdrawn_at = moment
+        self.session.flush()
+        self._emit_share_event("share_offer.withdrawn", lobby, moment, offer=offer)
+        self._recalculate_share_offers(lobby, moment, reason="withdrawn")
+        return offer
+
+    def reapply_share_offers(
+        self,
+        lobby_id: uuid.UUID,
+        *,
+        now: datetime | None = None,
+    ) -> ShareAllocation:
+        """Reaplica ofertas depois de mudança de composição (saída/substituto)."""
+
+        moment = ensure_utc(now or utcnow())
+        lobby = self._lock(lobby_id)
+        return self._recalculate_share_offers(lobby, moment, reason="composition_changed")
+
+    def _base_shares(self, lobby: ClosedLobby) -> dict[uuid.UUID, int]:
+        participants = self.participants(lobby.id)
+        return split_settlement_tickets(
+            self._frozen_ticket_total(lobby),
+            lobby.payment_split,
+            lobby.owner_id,
+            [item.user_id for item in participants],
+        )
+
+    def _require_share_window(
+        self,
+        lobby: ClosedLobby,
+        rows: list[ClosedLobbySettlement],
+        moment: datetime,
+    ) -> None:
+        """Oferta/retirada só existem enquanto o rateio está aberto.
+
+        O código não tem um estado separado de "fechamento": o rateio nasce em
+        ``COURT_PENDING`` na escolha da quadra. Consideramos aberto até o prazo
+        do pagamento e até a primeira quitação; depois disso a oferta trava
+        para não reescrever uma parte já paga.
+        """
+
+        if lobby.status == "CANCELLED":
+            raise LobbyCancelled
+        if lobby.booking_id is None or not rows:
+            raise ShareOfferNotAvailable
+        if lobby.status != "COURT_PENDING":
+            raise ShareOfferWindowClosed
+        if lobby.payment_deadline is None or moment >= ensure_utc(lobby.payment_deadline):
+            raise ShareOfferWindowClosed
+        if any(row.status == "PAID" for row in rows):
+            raise ShareOfferWindowClosed
+
+    def _recalculate_share_offers(
+        self,
+        lobby: ClosedLobby,
+        moment: datetime,
+        *,
+        reason: str,
+    ) -> ShareAllocation:
+        """Reaplica a sequência de ofertas e persiste cotas e holds."""
+
+        total = self._frozen_ticket_total(lobby)
+        participants = self.participants(lobby.id)
+        active_ids = {item.user_id for item in participants}
+        base = split_settlement_tickets(
+            total,
+            lobby.payment_split,
+            lobby.owner_id,
+            [item.user_id for item in participants],
+        )
+        offers = self.share_offers(lobby.id)
+        inputs = [
+            ShareOfferInput(
+                offer_id=offer.id,
+                sponsor_id=offer.user_id,
+                requested_percent=offer.requested_percent,
+                status=offer.status,
+            )
+            for offer in offers
+            if offer.status == "ACTIVE"
+        ]
+        allocation = recompute_share_allocation(total, base, inputs)
+        by_id = {offer.id: offer for offer in offers}
+
+        for offer_id in allocation.voided_offer_ids:
+            offer = by_id.get(offer_id)
+            if offer is None or offer.status != "ACTIVE":
+                continue
+            self._release_share_hold(offer, moment, reason="voided")
+            offer.status = "VOIDED"
+            offer.voided_at = moment
+            self._emit_share_event(
+                "share_offer.voided",
+                lobby,
+                moment,
+                offer=offer,
+                reason=reason,
+            )
+
+        for outcome in allocation.outcomes:
+            offer = by_id.get(outcome.offer_id)
+            if offer is None or offer.status != "ACTIVE":
+                continue
+            offer.effective_percent = outcome.effective_percent
+            offer.effective_tickets = outcome.effective_tickets
+
+        rows = self.settlements(lobby.id)
+        for row in rows:
+            if row.user_id not in active_ids or row.status in {"PAID", "KICKED"}:
+                continue
+            final = allocation.final_shares.get(row.user_id, 0)
+            row.required_tickets = final
+            if final <= 0:
+                row.status = "WAIVED"
+            elif row.status == "WAIVED":
+                row.status = "PENDING"
+            row.updated_at = moment
+
+        self.session.flush()
+        self._sync_share_holds(lobby, moment, reason=reason)
+        self._emit_share_event(
+            "share_recalculated",
+            lobby,
+            moment,
+            total_tickets=total,
+            final_shares={
+                str(user_id): amount for user_id, amount in allocation.final_shares.items()
+            },
+            reason=reason,
+        )
+        return allocation
+
+    def _sync_share_holds(
+        self,
+        lobby: ClosedLobby,
+        moment: datetime,
+        *,
+        reason: str,
+    ) -> None:
+        """Ajusta os holds das ofertas ao que cada patrocinador deve pagar.
+
+        O total reservado por pessoa é limitado à cota final. Como o hold é uma
+        reserva adicional (a cota base só é verificada), liberar e reservar de
+        novo com uma referência nova mantém o vínculo de cada oferta sem
+        escrever por cima de um hold já consumido/liberado.
+        """
+
+        rows = {row.user_id: row for row in self.settlements(lobby.id)}
+        active = [offer for offer in self.share_offers(lobby.id) if offer.status == "ACTIVE"]
+        by_user: dict[uuid.UUID, list[ClosedLobbyShareOffer]] = {}
+        for offer in active:
+            by_user.setdefault(offer.user_id, []).append(offer)
+
+        for user_id, offers in by_user.items():
+            row = rows.get(user_id)
+            if row is None or row.status == "PAID":
+                quota = 0
+            else:
+                # A cota persistida é a fonte do valor devido; em recálculo
+                # normal ela coincide com a alocação pura.
+                quota = row.required_tickets
+            targets: dict[uuid.UUID, int] = {}
+            remaining = max(0, quota)
+            for offer in offers:
+                target = min(offer.effective_tickets, remaining)
+                remaining -= target
+                targets[offer.id] = target
+            if all(
+                offer.held_tickets == targets[offer.id]
+                and (targets[offer.id] == 0 or offer.hold_ref_id is not None)
+                for offer in offers
+            ):
+                continue
+
+            for offer in offers:
+                self._release_share_hold(offer, moment, reason=reason)
+            for offer in offers:
+                target = targets[offer.id]
+                if target <= 0:
+                    continue
+                available = ticket_balance(self.session, user_id, now=moment)
+                target = min(target, available)
+                if target <= 0:
+                    continue
+                ref_id = uuid.uuid4()
+                hold_tickets(
+                    self.session,
+                    user_id,
+                    target,
+                    ref_type=SHARE_HOLD_REF_TYPE,
+                    ref_id=ref_id,
+                )
+                offer.hold_ref_id = ref_id
+                offer.held_tickets = target
+        self.session.flush()
+
+    def _release_share_hold(
+        self,
+        offer: ClosedLobbyShareOffer,
+        moment: datetime,
+        *,
+        reason: str,
+    ) -> int:
+        released = 0
+        if offer.hold_ref_id is not None:
+            released = release_ticket_holds(
+                self.session,
+                ref_type=SHARE_HOLD_REF_TYPE,
+                ref_id=offer.hold_ref_id,
+            )
+            offer.hold_ref_id = None
+        offer.held_tickets = 0
+        if released > 0:
+            self._emit_share_event(
+                "share_hold.released",
+                None,
+                moment,
+                offer=offer,
+                tickets=released,
+                reason=reason,
+            )
+        return released
+
+    def _release_user_share_holds(
+        self,
+        lobby: ClosedLobby,
+        user_id: uuid.UUID,
+        moment: datetime,
+        *,
+        reason: str,
+    ) -> None:
+        for offer in self.share_offers(lobby.id):
+            if offer.user_id == user_id and (
+                offer.held_tickets > 0 or offer.hold_ref_id is not None
+            ):
+                self._release_share_hold(offer, moment, reason=reason)
+
+    def _void_share_offers_for_user(
+        self,
+        lobby: ClosedLobby,
+        user_id: uuid.UUID,
+        moment: datetime,
+        *,
+        reason: str,
+    ) -> None:
+        for offer in self.share_offers(lobby.id):
+            if offer.user_id != user_id:
+                continue
+            self._release_share_hold(offer, moment, reason=reason)
+            if offer.status == "ACTIVE":
+                offer.status = "VOIDED"
+                offer.voided_at = moment
+                self._emit_share_event(
+                    "share_offer.voided",
+                    lobby,
+                    moment,
+                    offer=offer,
+                    reason=reason,
+                )
+
+    def _void_all_share_offers(
+        self,
+        lobby: ClosedLobby,
+        moment: datetime,
+        *,
+        reason: str,
+    ) -> None:
+        for offer in self.share_offers(lobby.id):
+            self._release_share_hold(offer, moment, reason=reason)
+            if offer.status == "ACTIVE":
+                offer.status = "VOIDED"
+                offer.voided_at = moment
+                self._emit_share_event(
+                    "share_offer.voided",
+                    lobby,
+                    moment,
+                    offer=offer,
+                    reason=reason,
+                )
+
+    def _emit_share_event(
+        self,
+        event_type: str,
+        lobby: ClosedLobby | None,
+        moment: datetime,
+        *,
+        offer: ClosedLobbyShareOffer | None = None,
+        **payload: object,
+    ) -> None:
+        """Enfileira evento append-only na mesma transação (outbox existente)."""
+
+        data: dict[str, object] = {
+            "occurred_at": moment.isoformat(),
+            **payload,
+        }
+        if lobby is not None:
+            data["lobby_id"] = str(lobby.id)
+        if offer is not None:
+            data.update(
+                {
+                    "lobby_id": str(offer.lobby_id),
+                    "offer_id": str(offer.id),
+                    "user_id": str(offer.user_id),
+                    "requested_percent": offer.requested_percent,
+                    "effective_percent": offer.effective_percent,
+                    "effective_tickets": offer.effective_tickets,
+                }
+            )
+        OutboxService(self.session).enqueue(
+            event_type=event_type,
+            aggregate_type="closed_lobby",
+            aggregate_id=offer.lobby_id
+            if offer is not None
+            else (lobby.id if lobby is not None else None),
+            payload=data,
+            now=moment,
+        )
+
     def _initialize_settlements(
         self,
         lobby: ClosedLobby,
@@ -1668,6 +2208,10 @@ class ClosedLobbyService:
         if lobby.status != "COURT_PENDING":
             raise SettlementNotAvailable
 
+        # O extra da oferta estava reservado; no settle ele é aplicado à cota
+        # final (o hold do settlement passa a cobrir o valor inteiro).
+        self._release_user_share_holds(lobby, user_id, moment, reason="settled")
+
         required = settlement.required_tickets
         if required <= 0:
             settlement.status = "WAIVED"
@@ -1726,6 +2270,8 @@ class ClosedLobbyService:
         if covered < total:
             return False
         bookings = BookingService(self.session)
+        share_offers = self.share_offers(lobby.id)
+        allocation = self.share_allocation(lobby) if share_offers else None
         for row in active_rows:
             if row.status == "WAIVED":
                 bookings.waive_closed_lobby_share(lobby.booking_id, row.user_id)
@@ -1747,6 +2293,19 @@ class ClosedLobbyService:
                 row.user_id,
                 tickets=consumed,
             )
+            is_sponsor = any(
+                offer.user_id == row.user_id and offer.status == "ACTIVE" for offer in share_offers
+            )
+            if allocation is not None and is_sponsor:
+                self._emit_share_event(
+                    "share_consumed",
+                    lobby,
+                    moment,
+                    tickets=consumed,
+                    user_id=str(row.user_id),
+                    sponsor_percent=allocation.sponsor_percent(row.user_id),
+                    reason="settled",
+                )
         booking = bookings.confirm_if_all_paid(
             lobby.booking_id,
             now=moment,
@@ -1822,6 +2381,12 @@ class ClosedLobbyService:
         total = sum(
             row.required_tickets for row in self.settlements(lobby_id) if row.status != "KICKED"
         )
+        self._void_share_offers_for_user(
+            lobby,
+            target_user_id,
+            moment,
+            reason="kick",
+        )
         self.session.delete(participant)
         settlement.status = "KICKED"
         settlement.updated_at = moment
@@ -1838,6 +2403,7 @@ class ClosedLobbyService:
             lobby.status = "CANCELLED"
             lobby.cancelled_at = moment
             self._release_settlement_holds(lobby.id)
+            self._void_all_share_offers(lobby, moment, reason="cancelled")
             if lobby.booking_id is not None:
                 BookingService(self.session).cancel_by_system(
                     lobby.booking_id,
@@ -1847,7 +2413,19 @@ class ClosedLobbyService:
             self.session.flush()
             return lobby
 
-        self._redistribute_settlements(lobby, total, moment)
+        active_offers = [offer for offer in self.share_offers(lobby.id) if offer.status == "ACTIVE"]
+        has_paid = any(row.status == "PAID" for row in self.settlements(lobby.id))
+        if active_offers and not has_paid:
+            # §2.5: o substituto/novo bolo entra com a cota base e as ofertas
+            # ativas são reaplicadas sobre a composição restante.
+            self._recalculate_share_offers(lobby, moment, reason="kick")
+        else:
+            self._redistribute_settlements(lobby, total, moment)
+            if active_offers:
+                # Já existe parte paga: preservar o valor pago impede uma
+                # reaplicação limpa; mantemos o rateio 2B2 e só reconciliamos
+                # os holds com as cotas correntes.
+                self._sync_share_holds(lobby, moment, reason="kick")
         self.session.flush()
         self._confirm_lobby_if_booking_confirmed(lobby, moment)
         self.session.flush()

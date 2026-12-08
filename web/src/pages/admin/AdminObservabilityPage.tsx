@@ -1,8 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
 import { SkeletonList } from "../../components/Feedback";
+import { DataFreshness } from "../../components/ui/DataFreshness";
 import {
   AlertIcon,
   ClockIcon,
@@ -29,7 +30,7 @@ import {
   requestRateText,
   variationText,
 } from "../../lib/observability";
-import { queryKeys } from "../../lib/query";
+import { latestUpdateAt, queryKeys } from "../../lib/query";
 import { useDocumentTitle } from "../../lib/useDocumentTitle";
 import type { ObservabilitySummaryWindow } from "../../types";
 import { ObservabilityQueryError, RefreshButton } from "./AdminObservabilityShared";
@@ -72,6 +73,9 @@ export function AdminObservabilityPage() {
   useDocumentTitle("Monitoramento");
   const [searchParams, setSearchParams] = useSearchParams();
   const window = observabilityWindow(searchParams.get("window"));
+  // Só a atualização pedida pelo operador vira aviso vivo; o polling de 30 s
+  // atualiza os números sem transformar cada ciclo em anúncio.
+  const [manualRefresh, setManualRefresh] = useState(false);
 
   const summaryQuery = useQuery({
     queryKey: queryKeys.adminObservabilitySummary(window),
@@ -89,6 +93,7 @@ export function AdminObservabilityPage() {
 
   const alerts = alertsQuery.data?.alerts ?? [];
   const isRefreshing = summaryQuery.isFetching || alertsQuery.isFetching;
+  const updatedAt = latestUpdateAt(summaryQuery.dataUpdatedAt, alertsQuery.dataUpdatedAt);
 
   const summary = summaryQuery.data ?? null;
   const current = summary?.current ?? null;
@@ -100,6 +105,15 @@ export function AdminObservabilityPage() {
     setSearchParams(params);
   }
 
+  async function refreshNow() {
+    setManualRefresh(true);
+    try {
+      await Promise.all([summaryQuery.refetch(), alertsQuery.refetch()]);
+    } finally {
+      setManualRefresh(false);
+    }
+  }
+
   return (
     <>
       <PageHeader
@@ -107,13 +121,10 @@ export function AdminObservabilityPage() {
         title="Monitoramento"
         description="Acompanhe erros, acessos e tarefas da plataforma. Os números comparam o período escolhido com o anterior."
         actions={
-          <RefreshButton
-            busy={isRefreshing}
-            onClick={() => {
-              void summaryQuery.refetch();
-              void alertsQuery.refetch();
-            }}
-          />
+          <>
+            <DataFreshness updatedAt={updatedAt} fetching={manualRefresh} />
+            <RefreshButton busy={isRefreshing} onClick={() => void refreshNow()} />
+          </>
         }
       />
 

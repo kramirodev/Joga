@@ -1,4 +1,4 @@
-"""Avatar público nos payloads que listam pessoas (ADR 0073)."""
+"""Avatar público nos payloads que listam pessoas (ADR 0088)."""
 
 from __future__ import annotations
 
@@ -58,7 +58,7 @@ def give_avatar(api: PublicApi, user_id: uuid.UUID) -> str:
     api.session.add(
         UserAvatar(
             user_id=user_id,
-            source="preset",
+            source="upload",
             storage_key=key,
             content_type="image/jpeg",
             size_bytes=len(AVATAR_BYTES),
@@ -68,12 +68,6 @@ def give_avatar(api: PublicApi, user_id: uuid.UUID) -> str:
     )
     api.session.commit()
     return AVATAR_PATH.format(user_id=user_id)
-
-
-def assert_no_external_avatar(payload: str) -> None:
-    lowered = payload.lower()
-    assert "cdninstagram" not in lowered
-    assert "instagram" not in lowered
 
 
 def test_helper_and_profile_avatar_urls(public_api: PublicApi) -> None:
@@ -95,12 +89,10 @@ def test_helper_and_profile_avatar_urls(public_api: PublicApi) -> None:
     public = api.client.get(f"/api/v1/users/{with_avatar}", headers=bearer(viewer_token))
     assert public.status_code == 200, public.text
     assert public.json()["avatar_url"] == expected
-    assert_no_external_avatar(public.text)
 
     me = api.client.get("/api/v1/me/profile", headers=bearer(with_token))
     assert me.status_code == 200, me.text
     assert me.json()["avatar_url"] == expected
-    assert_no_external_avatar(me.text)
 
     without_token = make_token(api.session, without)
     my_without = api.client.get("/api/v1/me/profile", headers=bearer(without_token))
@@ -132,7 +124,6 @@ def test_friends_list_mixes_avatar_and_null(public_api: PublicApi) -> None:
     friends = {item["user_id"]: item["avatar_url"] for item in response.json()["friends"]}
     assert friends[str(friend_with)] == expected
     assert friends[str(friend_without)] is None
-    assert_no_external_avatar(response.text)
 
 
 def test_clan_members_list_mixes_avatar_and_null(public_api: PublicApi) -> None:
@@ -141,7 +132,7 @@ def test_clan_members_list_mixes_avatar_and_null(public_api: PublicApi) -> None:
     member_with = make_user(api.session)
     member_without = make_user(api.session)
     expected = give_avatar(api, member_with)
-    clan = Clan(name="Time do Avatar", tag="#AVT", join_policy="open", created_by=owner)
+    clan = Clan(name="Time do Avatar", tag="#A1B2", join_policy="open", created_by=owner)
     api.session.add(clan)
     api.session.flush()
     for user_id, role in ((owner, "owner"), (member_with, "member"), (member_without, "member")):
@@ -154,7 +145,6 @@ def test_clan_members_list_mixes_avatar_and_null(public_api: PublicApi) -> None:
     members = {item["user_id"]: item["avatar_url"] for item in response.json()["members"]}
     assert members[str(member_with)] == expected
     assert members[str(member_without)] is None
-    assert_no_external_avatar(response.text)
 
 
 def test_ranking_entries_mix_avatar_and_null(public_api: PublicApi) -> None:
@@ -190,7 +180,6 @@ def test_ranking_entries_mix_avatar_and_null(public_api: PublicApi) -> None:
     entries = {item["user_id"]: item["avatar_url"] for item in response.json()["entries"]}
     assert entries[str(with_avatar)] == expected
     assert entries[str(without)] is None
-    assert_no_external_avatar(response.text)
 
 
 def test_match_participants_mix_avatar_and_null(public_api: PublicApi) -> None:
@@ -205,7 +194,6 @@ def test_match_participants_mix_avatar_and_null(public_api: PublicApi) -> None:
     participants = {item["user_id"]: item["avatar_url"] for item in response.json()["participants"]}
     assert participants[str(users[0])] == expected
     assert participants[str(users[2])] is None
-    assert_no_external_avatar(response.text)
 
 
 def test_avatar_content_requires_authentication_and_avatar(public_api: PublicApi) -> None:

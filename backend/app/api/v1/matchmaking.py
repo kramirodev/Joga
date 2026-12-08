@@ -157,6 +157,10 @@ def get_matchmaking_service(
         min_lead_minutes=settings.matchmaking_min_lead_minutes,
         queue_ttl_hours=settings.matchmaking_queue_ttl_hours,
         default_timezone=settings.default_timezone,
+        trust_band_high_min=settings.matchmaking_trust_band_high_min,
+        trust_band_medium_min=settings.matchmaking_trust_band_medium_min,
+        trust_band_expand_minutes=settings.matchmaking_trust_band_expand_minutes,
+        trust_band_any_minutes=settings.matchmaking_trust_band_any_minutes,
     )
 
 

@@ -60,6 +60,26 @@ function renderLogin(state?: { from?: unknown; expired?: unknown }) {
   return { signIn };
 }
 
+describe("LoginPage — fotografia do tema", () => {
+  it("renderiza as duas imagens com dimensões e classes de alternância", () => {
+    renderLogin();
+
+    const light = document.querySelector<HTMLImageElement>(".login-editorial__image--light");
+    const dark = document.querySelector<HTMLImageElement>(".login-editorial__image--dark");
+
+    expect(light).not.toBeNull();
+    expect(dark).not.toBeNull();
+    expect(light).toHaveAttribute("src", "/login/quadra-light.jpg");
+    expect(dark).toHaveAttribute("src", "/login/arena-dark.jpg");
+    for (const image of [light, dark]) {
+      expect(image).toHaveAttribute("alt", "");
+      expect(image).toHaveAttribute("decoding", "async");
+      expect(image).toHaveAttribute("width", "896");
+      expect(image).toHaveAttribute("height", "1200");
+    }
+  });
+});
+
 async function login(
   user: ReturnType<typeof userEvent.setup>,
   email = "operador@example.com",

@@ -55,11 +55,16 @@ def make_player(session: Session) -> tuple[uuid.UUID, str]:
     return user_id, make_token(session, user_id)
 
 
-def create_clan_api(api: TestClient, token: str, name: str = "Tijuca FC", tag: str = "TFC") -> dict:
+def create_clan_api(
+    api: TestClient,
+    token: str,
+    name: str = "Tijuca FC",
+    tag: str | None = None,  # compatibilidade dos chamadores; o servidor ignora
+) -> dict:
     response = api.post(
         "/api/v1/clans",
         headers=bearer(token),
-        json={"name": name, "tag": tag},
+        json={"name": name},
     )
     assert response.status_code == 201, response.text
     return response.json()
@@ -70,7 +75,7 @@ def test_create_clan_makes_the_creator_owner(client: TestClient, db_session: Ses
     _, token = make_player(db_session)
 
     clan = create_clan_api(api, token)
-    assert clan["tag"] == "#TFC"
+    assert re.fullmatch(r"#[0-9A-F]{4}", clan["tag"])
     assert clan["members"] == 1
     assert clan["max_members"] == 30
     assert clan["my_role"] == "owner"
@@ -84,48 +89,36 @@ def test_create_clan_makes_the_creator_owner(client: TestClient, db_session: Ses
     second = api.post(
         "/api/v1/clans",
         headers=bearer(token),
-        json={"name": "Outro", "tag": "OUT"},
+        json={"name": "Outro"},
     )
     assert second.status_code == 409
     assert second.json()["detail"]["code"] == "already_in_clan"
 
 
-def test_tag_is_canonical_with_hash(client: TestClient, db_session: Session) -> None:
+def test_tag_is_generated_unique_four_hex(client: TestClient, db_session: Session) -> None:
     api = api_client(client, db_session)
+    tags: set[str] = set()
 
-    for raw, expected in (("6666", "#6666"), (" #abcd ", "#ABCD"), ("##tfc", "#TFC")):
+    for index in range(3):
         _, token = make_player(db_session)
-        clan = create_clan_api(api, token, name=f"Clã {expected.lstrip('#')}", tag=raw)
-        assert clan["tag"] == expected
+        clan = create_clan_api(api, token, name=f"Clã {index}")
+        assert re.fullmatch(r"#[0-9A-F]{4}", clan["tag"])
+        tags.add(clan["tag"])
+
+    assert len(tags) == 3
 
 
-def test_tag_rejects_invalid_core(client: TestClient, db_session: Session) -> None:
+def test_client_tag_field_is_ignored(client: TestClient, db_session: Session) -> None:
     api = api_client(client, db_session)
     _, token = make_player(db_session)
 
-    for index, raw in enumerate(("A", "ABCDEFGH", "A-B", "A B", "ÁBC")):
-        rejected = api.post(
-            "/api/v1/clans",
-            headers=bearer(token),
-            json={"name": f"Clã Inválido {index}", "tag": raw},
-        )
-        assert rejected.status_code == 409, (raw, rejected.text)
-        assert rejected.json()["detail"]["code"] == "tag_invalid"
-
-
-def test_tag_collision_after_normalization(client: TestClient, db_session: Session) -> None:
-    api = api_client(client, db_session)
-    _, first_token = make_player(db_session)
-    _, second_token = make_player(db_session)
-    create_clan_api(api, first_token, name="Primeiro", tag="TAG1")
-
-    rejected = api.post(
+    response = api.post(
         "/api/v1/clans",
-        headers=bearer(second_token),
-        json={"name": "Segundo", "tag": "#tag1"},
+        headers=bearer(token),
+        json={"name": "Clã Sem Tag", "tag": "TAG1"},
     )
-    assert rejected.status_code == 409, rejected.text
-    assert rejected.json()["detail"]["code"] == "tag_taken"
+    assert response.status_code == 201, response.text
+    assert re.fullmatch(r"#[0-9A-F]{4}", response.json()["tag"])
 
 
 def test_join_is_approved_by_an_admin(client: TestClient, db_session: Session) -> None:
@@ -205,7 +198,7 @@ def test_list_marks_own_clan_and_filters_open_and_slots(
     ).json()["clans"]
     assert [item["id"] for item in closed_clans] == [mine["id"]]
 
-    for term in ("TFC", "#TFC"):
+    for term in (mine["tag"].lstrip("#"), mine["tag"]):
         found = api.get("/api/v1/clans", headers=bearer(owner_token), params={"q": term}).json()[
             "clans"
         ]
@@ -498,7 +491,7 @@ def test_trophies_are_idempotent_and_ranked_by_season(db_session: Session) -> No
     owner_id = make_user(db_session)
     member_id = make_user(db_session)
     joined = utcnow() - timedelta(days=30)
-    clan = create_clan(db_session, owner_id, name="Tijuca FC", tag="TFC", now=joined)
+    clan = create_clan(db_session, owner_id, name="Tijuca FC", now=joined)
     db_session.add(
         ClanMember(
             clan_id=clan.id,
@@ -546,7 +539,7 @@ def test_trophies_are_idempotent_and_ranked_by_season(db_session: Session) -> No
 
 def test_tenure_below_seven_days_does_not_earn_trophies(db_session: Session) -> None:
     owner_id = make_user(db_session)
-    clan = create_clan(db_session, owner_id, name="Novo", tag="NOV")
+    clan = create_clan(db_session, owner_id, name="Novo")
     season = active_season(db_session, utcnow())
 
     applied = record_match_trophies(
@@ -564,7 +557,7 @@ def test_tenure_below_seven_days_does_not_earn_trophies(db_session: Session) -> 
 def test_finalized_match_credits_clan_trophies(db_session: Session) -> None:
     match, users, _, _ = build_match(db_session, checked_in=10)
     joined = AT - timedelta(days=30)
-    clan = create_clan(db_session, users[0], name="Tijuca FC", tag="TFC", now=joined)
+    clan = create_clan(db_session, users[0], name="Tijuca FC", now=joined)
     db_session.add(
         ClanMember(
             clan_id=clan.id,
@@ -638,7 +631,7 @@ def test_owner_edits_name_description_and_policy_with_audit(
     assert body["name"] == "Tijuca United"
     assert body["description"] == "Treino as terças"
     assert body["join_policy"] == "open"
-    assert body["tag"] == "#TFC"
+    assert body["tag"] == clan["tag"]
     assert body["my_role"] == "owner"
 
     audit = db_session.query(AuditLog).filter_by(action="clan.updated").one()
@@ -708,10 +701,10 @@ def test_tag_cannot_be_changed(client: TestClient, db_session: Session) -> None:
     assert rejected.status_code == 422, rejected.text
     stored = db_session.get(Clan, uuid.UUID(clan["id"]))
     assert stored is not None
-    assert stored.tag == "#TFC"
+    assert stored.tag == clan["tag"]
 
     still = api.get(f"/api/v1/clans/{clan['id']}", headers=bearer(owner_token))
-    assert still.json()["tag"] == "#TFC"
+    assert still.json()["tag"] == clan["tag"]
 
 
 def test_duplicate_name_is_conflict(client: TestClient, db_session: Session) -> None:
@@ -786,7 +779,7 @@ def test_invite_friend_lists_and_notifies(client: TestClient, db_session: Sessio
     assert body["status"] == "pending"
     assert body["clan_id"] == clan["id"]
     assert body["clan_name"] == "Tijuca FC"
-    assert body["clan_tag"] == "#TFC"
+    assert body["clan_tag"] == clan["tag"]
     assert body["inviter_id"] == str(owner_id)
     assert body["inviter_tag"] == db_session.get(User, owner_id).tag
     assert body["invitee_id"] == str(friend_id)
@@ -809,7 +802,7 @@ def test_invite_friend_lists_and_notifies(client: TestClient, db_session: Sessio
         "invite_id": body["id"],
         "clan_id": clan["id"],
         "clan_name": "Tijuca FC",
-        "clan_tag": "#TFC",
+        "clan_tag": clan["tag"],
         "inviter_id": str(owner_id),
     }
 
@@ -1142,7 +1135,7 @@ def test_my_clan_requests_pending_and_history(client: TestClient, db_session: Se
     assert [item["id"] for item in items] == [request_id]
     assert items[0]["clan_id"] == clan["id"]
     assert items[0]["clan_name"] == "Tijuca FC"
-    assert items[0]["clan_tag"] == "#TFC"
+    assert items[0]["clan_tag"] == clan["tag"]
     assert items[0]["status"] == "pending"
     assert items[0]["message"] == "quero entrar"
     assert items[0]["decision_note"] is None
@@ -1553,7 +1546,7 @@ def test_clan_invites_expose_invitee_identity_without_pii(
     pending = listed[0]
     assert pending["invitee_id"] == str(invitee_id)
     assert pending["invitee_tag"] == tag_from_uuid(invitee_id)
-    assert re.fullmatch(r"#[0-9A-F]{8,12}", pending["invitee_tag"])
+    assert re.fullmatch(r"#[0-9A-F]{4}", pending["invitee_tag"])
     assert pending["invitee_display_name"] == normalize_display_name("  jogador   convidado ")
     assert pending["invitee_display_name"] == "JOGADOR CONVIDADO"
     assert other_invite["id"] not in {item["id"] for item in listed}

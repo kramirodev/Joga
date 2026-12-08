@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
+import { Fragment, useState, type FormEvent, type ReactNode } from "react";
 
 import { EmptyState, ErrorNotice, SkeletonList } from "../../components/Feedback";
 import { CheckboxField, SelectField, TextField } from "../../components/ui/Field";
@@ -15,6 +15,7 @@ import { Pagination } from "../../components/ui/Pagination";
 import { SectionHeading } from "../../components/ui/PageHeader";
 import { useToast } from "../../components/ui/toast-context";
 import { api } from "../../lib/api";
+import { BOOKING_STATUS_OPTIONS } from "../../lib/booking-status";
 import {
   bookingStatusLabel,
   formatDate,
@@ -61,21 +62,6 @@ function statusTone(status: string): string {
   }
 }
 
-const BOOKING_STATUS_OPTIONS = [
-  "REQUESTED",
-  "PARTICIPANT_CONFIRMATION",
-  "HOLD_CONFIRMED",
-  "PAYMENT_PENDING",
-  "CONFIRMED",
-  "SUBSTITUTING",
-  "COMPLETED",
-  "DECLINED",
-  "EXPIRED",
-  "CANCELLED",
-  "CANCELLED_BY_VENUE",
-  "CANCELLED_BY_PLAYER",
-];
-
 function toLocalInput(value?: string | null): string {
   if (!value) return "";
   const date = new Date(value);
@@ -107,6 +93,19 @@ function bookingMatches(booking: Booking, query: string): boolean {
     .join(" ")
     .toLowerCase();
   return haystack.includes(query.toLowerCase());
+}
+
+function BookingIdentity({ booking, children }: { booking: Booking; children?: ReactNode }) {
+  return (
+    <div className="dialog-summary">
+      <strong>{formatDateRange(booking.starts_at, booking.ends_at)}</strong>
+      <span>
+        {booking.organization_venue_name ?? "Estabelecimento"} ·{" "}
+        {booking.venue_space_name ?? "Quadra"}
+      </span>
+      {children}
+    </div>
+  );
 }
 
 export function BookingsPanel({
@@ -143,10 +142,26 @@ export function BookingsPanel({
   const [acceptError, setAcceptError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<unknown>(null);
   const [search, setSearch] = useState("");
-  const [draftStatus, setDraftStatus] = useState(filters.status ?? "");
-  const [draftFrom, setDraftFrom] = useState(toLocalInput(filters.from));
-  const [draftTo, setDraftTo] = useState(toLocalInput(filters.to));
+  const appliedDraft = {
+    status: filters.status ?? "",
+    from: toLocalInput(filters.from),
+    to: toLocalInput(filters.to),
+  };
+  const filtersKey = `${filters.status ?? ""}|${filters.from ?? ""}|${filters.to ?? ""}`;
+  const [draftState, setDraftState] = useState<{
+    key: string;
+    value: { status: string; from: string; to: string };
+  } | null>(null);
+  const draft = draftState?.key === filtersKey ? draftState.value : null;
+  const { status: draftStatus, from: draftFrom, to: draftTo } = draft ?? appliedDraft;
   const [filterError, setFilterError] = useState<string | null>(null);
+
+  function editDraft(patch: Partial<typeof appliedDraft>) {
+    setDraftState({
+      key: filtersKey,
+      value: { ...(draft ?? appliedDraft), ...patch },
+    });
+  }
 
   const invalidate = async () => {
     await Promise.all([
@@ -355,9 +370,6 @@ export function BookingsPanel({
   }
 
   function clearFilters() {
-    setDraftStatus("");
-    setDraftFrom("");
-    setDraftTo("");
     setFilterError(null);
     onParamsChange({ status: null, from: null, to: null, limit, offset: 0 });
   }
@@ -418,7 +430,7 @@ export function BookingsPanel({
               id="booking-status-filter"
               label="Situação"
               value={draftStatus}
-              onChange={(event) => setDraftStatus(event.target.value)}
+              onChange={(event) => editDraft({ status: event.target.value })}
               hint="Filtro aplicado pelo servidor."
             >
               <option value="">Todas</option>
@@ -434,7 +446,7 @@ export function BookingsPanel({
               type="datetime-local"
               value={draftFrom}
               onChange={(event) => {
-                setDraftFrom(event.target.value);
+                editDraft({ from: event.target.value });
                 if (filterError) setFilterError(null);
               }}
               hint="Opcional. Interpretado no fuso do navegador."
@@ -445,7 +457,7 @@ export function BookingsPanel({
               type="datetime-local"
               value={draftTo}
               onChange={(event) => {
-                setDraftTo(event.target.value);
+                editDraft({ to: event.target.value });
                 if (filterError) setFilterError(null);
               }}
             />
@@ -519,234 +531,260 @@ export function BookingsPanel({
                 : "Ajuste os filtros para ver outras reservas."}
           </EmptyState>
         ) : (
-          <ul className="booking-list">
-            {filtered.map((booking) => {
-              const activeParticipants = booking.participants.filter(
-                (participant) => participant.active,
-              ).length;
-              const hasPaid = booking.payments.some((payment) => payment.status === "PAID");
-              const canManageFinances =
-                organization.role === "OWNER" || organization.role === "ADMIN";
-              return (
-                <li
-                  key={booking.id}
-                  className={`booking-card booking-card--${statusTone(booking.status)}`}
-                >
-                  <div className="booking-card__top">
-                    <div>
-                      <span className={`badge badge--${statusTone(booking.status)}`}>
-                        {bookingStatusLabel(booking.status)}
-                      </span>
-                      <h3>
-                        {formatDateRange(booking.starts_at, booking.ends_at, booking.timezone)}
-                      </h3>
-                      <p className="muted">
-                        {booking.organization_venue_name ?? "Estabelecimento"} ·{" "}
-                        {booking.venue_space_name ?? "Quadra"} · reserva{" "}
-                        <span className="mono">#{shortId(booking.id)}</span>
-                      </p>
-                    </div>
-                    <div className="booking-card__price">
-                      <strong>{formatMoney(booking.price_cents)}</strong>
-                      <span>
-                        {activeParticipants} de {booking.seats} vagas ativas
-                      </span>
-                    </div>
-                  </div>
-
-                  <dl className="booking-meta">
-                    <div>
-                      <dt>Modalidade</dt>
-                      <dd>{booking.format_name ?? "Não informada"}</dd>
-                    </div>
-                    <div>
-                      <dt>Faixa</dt>
-                      <dd>
-                        {booking.band_label ?? "Não informada"}
-                        {booking.tickets_per_seat
-                          ? ` · ${booking.tickets_per_seat} ingressos/vaga`
-                          : ""}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>Pagamento</dt>
-                      <dd>
-                        {booking.status === "PAYMENT_PENDING"
-                          ? "Aguardando jogadores"
-                          : booking.payments.length === 0
-                            ? "Ainda não aberto"
-                            : booking.payments.filter((payment) => payment.status === "PAID")
-                                .length + ` de ${booking.payments.length} pagos`}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>Bloqueio</dt>
-                      <dd>
-                        {booking.hold?.status === "ACTIVE" && booking.hold_expires_at
-                          ? `Ativo até ${formatDate(booking.hold_expires_at, booking.timezone)}`
-                          : booking.hold
-                            ? holdStatusLabel(booking.hold.status)
-                            : "Não informado"}
-                      </dd>
-                    </div>
-                  </dl>
-
-                  {booking.timers.length > 0 ? (
-                    <ul className="timer-row" aria-label="Prazos da reserva">
-                      {booking.timers.map((timer) => (
-                        <li
-                          key={`${timer.timer_type}:${timer.started_at}`}
-                          className={
-                            timer.status === "RUNNING"
-                              ? "timer-chip timer-chip--live"
-                              : "timer-chip"
-                          }
-                        >
-                          <ClockIcon size={14} />
-                          <span>
-                            <strong>{timerTypeLabel(timer.timer_type)}</strong>{" "}
-                            {timerStatusLabel(timer.status)} · até{" "}
-                            {formatDate(timer.deadline_at, booking.timezone)}
+          <div className="data-table-wrap bookings-table-wrap">
+            <table className="data-table bookings-table">
+              <caption className="sr-only">Reservas da organização</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Data e hora</th>
+                  <th scope="col">Estabelecimento · Quadra</th>
+                  <th scope="col">Status</th>
+                  <th scope="col" className="is-numeric">
+                    Valor
+                  </th>
+                  <th scope="col">Ações</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filtered.map((booking) => {
+                  const activeParticipants = booking.participants.filter(
+                    (participant) => participant.active,
+                  ).length;
+                  const hasPaid = booking.payments.some((payment) => payment.status === "PAID");
+                  const canManageFinances =
+                    organization.role === "OWNER" || organization.role === "ADMIN";
+                  return (
+                    <Fragment key={booking.id}>
+                      <tr className="bookings-table__row">
+                        <td data-label="Data e hora" className="bookings-table__when tabular-nums">
+                          <strong>
+                            {formatDateRange(booking.starts_at, booking.ends_at, booking.timezone)}
+                          </strong>
+                          <small className="muted">#{shortId(booking.id)}</small>
+                        </td>
+                        <td data-label="Estabelecimento · Quadra">
+                          <strong>{booking.organization_venue_name ?? "Estabelecimento"}</strong>
+                          <small className="muted">{booking.venue_space_name ?? "Quadra"}</small>
+                        </td>
+                        <td data-label="Status">
+                          <span className={`badge badge--${statusTone(booking.status)}`}>
+                            {bookingStatusLabel(booking.status)}
                           </span>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : null}
-
-                  {booking.cancellation_reason ? (
-                    <p className="booking-card__reason">
-                      Motivo do cancelamento: {booking.cancellation_reason}
-                    </p>
-                  ) : null}
-
-                  <details className="booking-details">
-                    <summary>
-                      Participantes, pagamento e presença ({booking.participants.length})
-                    </summary>
-                    {booking.participants.length === 0 ? (
-                      <p className="muted">Nenhum participante alocado ainda.</p>
-                    ) : (
-                      <ul className="booking-participants">
-                        {booking.participants.map((participant) => (
-                          <li key={participant.id}>
-                            <span className="booking-participants__identity">
-                              <span className="avatar avatar--small" aria-hidden="true">
-                                {participant.seat}
-                              </span>
-                              <span>
-                                <strong>Vaga {participant.seat}</strong>
-                                <small className="mono">
-                                  #{shortId(participant.user_id)}
-                                  {participant.settled_with
-                                    ? ` · ${settledWithLabel(participant.settled_with)}`
-                                    : ""}
-                                </small>
-                              </span>
-                            </span>
-                            <span className="booking-participants__status">
-                              <span
-                                className={
-                                  participant.payment_status === "PAID"
-                                    ? "badge badge--success"
-                                    : "badge badge--muted"
-                                }
-                              >
-                                {paymentStatusLabel(participant.payment_status)}
-                              </span>
-                              <span
-                                className={
-                                  participant.presence_status === "PRESENT"
-                                    ? "badge badge--success"
-                                    : participant.presence_status === "NO_SHOW"
-                                      ? "badge badge--danger"
-                                      : "badge badge--muted"
-                                }
-                              >
-                                {presenceStatusLabel(participant.presence_status)}
-                              </span>
-                              {!participant.active ? (
-                                <span className="badge badge--muted">Inativo</span>
-                              ) : null}
-                              {booking.status === "CONFIRMED" &&
-                              ["PENDING", "UNVERIFIED"].includes(participant.presence_status) ? (
+                        </td>
+                        <td data-label="Valor" className="is-numeric tabular-nums">
+                          <strong>{formatMoney(booking.price_cents)}</strong>
+                          <small className="muted">
+                            {activeParticipants} de {booking.seats} vagas ativas
+                          </small>
+                        </td>
+                        <td data-label="Ações">
+                          <div className="bookings-table__actions">
+                            {booking.status === "REQUESTED" ? (
+                              <>
                                 <button
                                   type="button"
-                                  className="button button--small"
-                                  disabled={presenceMutation.isPending}
-                                  onClick={() =>
-                                    presenceMutation.mutate({
-                                      bookingId: booking.id,
-                                      userId: participant.user_id,
-                                    })
-                                  }
+                                  className="button button--small button--ghost"
+                                  onClick={() => openDialog("accept", booking)}
                                 >
-                                  Confirmar presença
+                                  Aceitar solicitação
                                 </button>
-                              ) : null}
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </details>
+                                <button
+                                  type="button"
+                                  className="button button--small button--danger"
+                                  onClick={() => openDialog("decline", booking)}
+                                >
+                                  Recusar
+                                </button>
+                              </>
+                            ) : null}
+                            {booking.status === "CONFIRMED" ? (
+                              <button
+                                type="button"
+                                className="button button--small button--ghost"
+                                onClick={() => openDialog("complete", booking)}
+                              >
+                                Concluir reserva
+                              </button>
+                            ) : null}
+                            {["HOLD_CONFIRMED", "PAYMENT_PENDING", "CONFIRMED"].includes(
+                              booking.status,
+                            ) ? (
+                              <button
+                                type="button"
+                                className="button button--small button--danger"
+                                onClick={() => openDialog("cancel", booking)}
+                              >
+                                Cancelar pela quadra
+                              </button>
+                            ) : null}
+                            {canManageFinances && hasPaid ? (
+                              <button
+                                type="button"
+                                className="button button--small button--danger"
+                                onClick={() => openDialog("refund", booking)}
+                              >
+                                Reembolsar
+                              </button>
+                            ) : null}
+                            {booking.status === "PAYMENT_PENDING" ? (
+                              <span className="booking-card__hint">
+                                <WalletIcon size={15} />
+                                Aguardando o pagamento dos jogadores
+                              </span>
+                            ) : null}
+                          </div>
+                        </td>
+                      </tr>
+                      <tr className="bookings-table__details-row">
+                        <td colSpan={5}>
+                          <details className="booking-details">
+                            <summary>
+                              Detalhes da reserva ({booking.participants.length}{" "}
+                              {booking.participants.length === 1 ? "participante" : "participantes"}
+                              )
+                            </summary>
+                            <dl className="booking-meta">
+                              <div>
+                                <dt>Modalidade</dt>
+                                <dd>{booking.format_name ?? "Não informada"}</dd>
+                              </div>
+                              <div>
+                                <dt>Faixa</dt>
+                                <dd>
+                                  {booking.band_label ?? "Não informada"}
+                                  {booking.tickets_per_seat
+                                    ? ` · ${booking.tickets_per_seat} ingressos/vaga`
+                                    : ""}
+                                </dd>
+                              </div>
+                              <div>
+                                <dt>Pagamento</dt>
+                                <dd>
+                                  {booking.status === "PAYMENT_PENDING"
+                                    ? "Aguardando jogadores"
+                                    : booking.payments.length === 0
+                                      ? "Ainda não aberto"
+                                      : booking.payments.filter(
+                                          (payment) => payment.status === "PAID",
+                                        ).length + ` de ${booking.payments.length} pagos`}
+                                </dd>
+                              </div>
+                              <div>
+                                <dt>Bloqueio</dt>
+                                <dd>
+                                  {booking.hold?.status === "ACTIVE" && booking.hold_expires_at
+                                    ? `Ativo até ${formatDate(booking.hold_expires_at, booking.timezone)}`
+                                    : booking.hold
+                                      ? holdStatusLabel(booking.hold.status)
+                                      : "Não informado"}
+                                </dd>
+                              </div>
+                            </dl>
 
-                  <div className="booking-card__actions">
-                    {booking.status === "REQUESTED" ? (
-                      <>
-                        <button
-                          type="button"
-                          className="button button--small button--ghost"
-                          onClick={() => openDialog("accept", booking)}
-                        >
-                          Aceitar solicitação
-                        </button>
-                        <button
-                          type="button"
-                          className="button button--small button--danger"
-                          onClick={() => openDialog("decline", booking)}
-                        >
-                          Recusar
-                        </button>
-                      </>
-                    ) : null}
-                    {booking.status === "CONFIRMED" ? (
-                      <button
-                        type="button"
-                        className="button button--small button--ghost"
-                        onClick={() => openDialog("complete", booking)}
-                      >
-                        Concluir reserva
-                      </button>
-                    ) : null}
-                    {["HOLD_CONFIRMED", "PAYMENT_PENDING", "CONFIRMED"].includes(booking.status) ? (
-                      <button
-                        type="button"
-                        className="button button--small button--danger"
-                        onClick={() => openDialog("cancel", booking)}
-                      >
-                        Cancelar pela quadra
-                      </button>
-                    ) : null}
-                    {canManageFinances && hasPaid ? (
-                      <button
-                        type="button"
-                        className="button button--small button--danger"
-                        onClick={() => openDialog("refund", booking)}
-                      >
-                        Reembolsar
-                      </button>
-                    ) : null}
-                    {booking.status === "PAYMENT_PENDING" ? (
-                      <span className="booking-card__hint">
-                        <WalletIcon size={15} />
-                        Aguardando o pagamento dos jogadores
-                      </span>
-                    ) : null}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
+                            {booking.timers.length > 0 ? (
+                              <ul className="timer-row" aria-label="Prazos da reserva">
+                                {booking.timers.map((timer) => (
+                                  <li
+                                    key={`${timer.timer_type}:${timer.started_at}`}
+                                    className={
+                                      timer.status === "RUNNING"
+                                        ? "timer-chip timer-chip--live"
+                                        : "timer-chip"
+                                    }
+                                  >
+                                    <ClockIcon size={14} />
+                                    <span>
+                                      <strong>{timerTypeLabel(timer.timer_type)}</strong>{" "}
+                                      {timerStatusLabel(timer.status)} · até{" "}
+                                      {formatDate(timer.deadline_at, booking.timezone)}
+                                    </span>
+                                  </li>
+                                ))}
+                              </ul>
+                            ) : null}
+
+                            {booking.cancellation_reason ? (
+                              <p className="booking-card__reason">
+                                Motivo do cancelamento: {booking.cancellation_reason}
+                              </p>
+                            ) : null}
+
+                            {booking.participants.length === 0 ? (
+                              <p className="muted">Nenhum participante alocado ainda.</p>
+                            ) : (
+                              <ul className="booking-participants">
+                                {booking.participants.map((participant) => (
+                                  <li key={participant.id}>
+                                    <span className="booking-participants__identity">
+                                      <span className="avatar avatar--small" aria-hidden="true">
+                                        {participant.seat}
+                                      </span>
+                                      <span>
+                                        <strong>Vaga {participant.seat}</strong>
+                                        <small className="mono">
+                                          #{shortId(participant.user_id)}
+                                          {participant.settled_with
+                                            ? ` · ${settledWithLabel(participant.settled_with)}`
+                                            : ""}
+                                        </small>
+                                      </span>
+                                    </span>
+                                    <span className="booking-participants__status">
+                                      <span
+                                        className={
+                                          participant.payment_status === "PAID"
+                                            ? "badge badge--success"
+                                            : "badge badge--muted"
+                                        }
+                                      >
+                                        {paymentStatusLabel(participant.payment_status)}
+                                      </span>
+                                      <span
+                                        className={
+                                          participant.presence_status === "PRESENT"
+                                            ? "badge badge--success"
+                                            : participant.presence_status === "NO_SHOW"
+                                              ? "badge badge--danger"
+                                              : "badge badge--muted"
+                                        }
+                                      >
+                                        {presenceStatusLabel(participant.presence_status)}
+                                      </span>
+                                      {!participant.active ? (
+                                        <span className="badge badge--muted">Inativo</span>
+                                      ) : null}
+                                      {booking.status === "CONFIRMED" &&
+                                      ["PENDING", "UNVERIFIED"].includes(
+                                        participant.presence_status,
+                                      ) ? (
+                                        <button
+                                          type="button"
+                                          className="button button--small"
+                                          disabled={presenceMutation.isPending}
+                                          onClick={() =>
+                                            presenceMutation.mutate({
+                                              bookingId: booking.id,
+                                              userId: participant.user_id,
+                                            })
+                                          }
+                                        >
+                                          Confirmar presença
+                                        </button>
+                                      ) : null}
+                                    </span>
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+                          </details>
+                        </td>
+                      </tr>
+                    </Fragment>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         )}
         <Pagination
           total={total}
@@ -832,6 +870,11 @@ export function BookingsPanel({
         onConfirm={confirmReason}
         onClose={closeDialog}
       >
+        {targetBooking ? (
+          <BookingIdentity booking={targetBooking}>
+            <span>{formatMoney(targetBooking.price_cents)}</span>
+          </BookingIdentity>
+        ) : null}
         {actionError ? (
           <ErrorNotice message={formatError(actionError)} requestId={requestIdOf(actionError)} />
         ) : null}
@@ -856,6 +899,11 @@ export function BookingsPanel({
         onConfirm={confirmReason}
         onClose={closeDialog}
       >
+        {targetBooking ? (
+          <BookingIdentity booking={targetBooking}>
+            <span>{formatMoney(targetBooking.price_cents)}</span>
+          </BookingIdentity>
+        ) : null}
         {actionError ? (
           <ErrorNotice message={formatError(actionError)} requestId={requestIdOf(actionError)} />
         ) : null}
@@ -880,6 +928,7 @@ export function BookingsPanel({
         onConfirm={confirmReason}
         onClose={closeDialog}
       >
+        {targetBooking ? <BookingIdentity booking={targetBooking} /> : null}
         {paidPayments.length > 0 ? (
           <div className="dialog-summary">
             <strong>{formatMoney(paidTotal)}</strong>

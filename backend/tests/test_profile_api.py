@@ -140,7 +140,7 @@ def test_update_profile_and_sports(api: TestClient, db_session: Session) -> None
     assert updated.json()["display_name"] == "ANA"
     assert updated.json()["bio"] == "Jogo futebol"
     assert updated.json()["tag"].startswith("#")
-    assert len(updated.json()["tag"]) == 9
+    assert len(updated.json()["tag"]) == 5
 
     sports = api.put(
         "/api/v1/me/sports",

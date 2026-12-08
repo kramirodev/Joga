@@ -77,7 +77,10 @@ def test_booking_creates_notifications_for_venue_and_participants(
     confirm_all(api, context, booking["id"])
     owner_view = api.get("/api/v1/me/notifications", headers=bearer(context["tokens"][0]))
     assert owner_view.status_code == 200, owner_view.text
-    assert any(item["kind"] == "booking_requested" for item in owner_view.json()["notifications"])
+    owner_notifications = owner_view.json()["notifications"]
+    requested = next(item for item in owner_notifications if item["kind"] == "booking_requested")
+    assert requested["data"]["booking_id"] == booking["id"]
+    assert requested["data"]["organization_id"] == str(context["organization"].id)
 
     accepted = api.post(
         f"/api/v1/organizations/{context['organization'].id}/bookings/{booking['id']}/accept",

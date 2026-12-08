@@ -234,7 +234,7 @@ class SocialService:
         """Busca por nome parcial ou tag exata, sem vazar PII.
 
         Consultas com ``#`` (``nome#TAG`` ou ``#TAG``) casam a tag exata;
-        uma consulta que seja apenas 8/10/12 hexadecimais também é tag. As
+        uma consulta que seja apenas 4 hexadecimais também é tag. As
         demais buscam ``display_name`` com ``ILIKE`` escapado. Bloqueios em
         qualquer direção, o próprio usuário e contas não ativas ficam fora do
         resultado.
@@ -277,7 +277,7 @@ class SocialService:
             if not tag:
                 raise InvalidPlayerSearch("tag vazia na consulta")
             statement = statement.where(User.tag == f"#{tag.upper()}")
-        elif fullmatch(r"[0-9A-Fa-f]{8}(?:[0-9A-Fa-f]{2}){0,2}", term):
+        elif fullmatch(r"[0-9A-Fa-f]{4}", term):
             statement = statement.where(User.tag == f"#{term.upper()}")
         else:
             # Nomes são canônicos em maiúsculas; elevar o termo em Python também

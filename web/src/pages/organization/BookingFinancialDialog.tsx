@@ -17,10 +17,6 @@ import {
 } from "../../lib/format";
 import { queryKeys } from "../../lib/query";
 
-function feePercentLabel(basisPoints: number): string {
-  return `${(basisPoints / 100).toFixed(2).replace(".", ",")}%`;
-}
-
 function receiptLabel(reference: string | null): string {
   if (!reference) return "Sem comprovante enquanto pendente";
   if (reference.startsWith("simulated:")) return `${reference} (comprovante simulado)`;
@@ -49,7 +45,7 @@ export function BookingFinancialDialog({
     <Modal
       open
       title={`Detalhe financeiro da reserva #${shortId(bookingId)}`}
-      description="Composição congelada na reserva, repasse e documentos. O valor do fornecedor não é receita do JOGA."
+      description="Valores congelados na reserva, repasse e documentos. O valor do espaço é o repasse da quadra."
       onClose={onClose}
       size="lg"
     >
@@ -64,33 +60,21 @@ export function BookingFinancialDialog({
       ) : data ? (
         <div className="stack">
           <section aria-labelledby="booking-financial-pricing">
-            <h3 id="booking-financial-pricing">Composição da reserva</h3>
+            <h3 id="booking-financial-pricing">Valores da reserva</h3>
             <dl className="dialog-summary">
               <div>
                 <dt>Valor do espaço</dt>
                 <dd>{formatMoney(data.pricing.venue_price_cents)}</dd>
               </div>
               <div>
-                <dt>Valor do JOGA</dt>
-                <dd>{formatMoney(data.pricing.fee_cents)}</dd>
-              </div>
-              <div>
-                <dt>Total cobrado</dt>
+                <dt>Total pago pelo jogador</dt>
                 <dd>{formatMoney(data.pricing.total_cents)}</dd>
-              </div>
-              <div>
-                <dt>Percentual de referência</dt>
-                <dd>{feePercentLabel(data.pricing.fee_percent_applied)}</dd>
               </div>
               <div>
                 <dt>Versão de preço</dt>
                 <dd className="mono">{data.pricing.pricing_version}</dd>
               </div>
             </dl>
-            <p className="muted">
-              No caminho por tickets, o valor do JOGA é o restante de tickets × R$ 3,10 menos o
-              valor do espaço. O percentual acima é referência, não o valor final.
-            </p>
           </section>
 
           <section aria-labelledby="booking-financial-release">
@@ -102,7 +86,7 @@ export function BookingFinancialDialog({
                   <dd>{releaseStatusLabel(data.release.status)}</dd>
                 </div>
                 <div>
-                  <dt>Valor do fornecedor</dt>
+                  <dt>Valor do espaço</dt>
                   <dd>{formatMoney(data.release.amount_cents)}</dd>
                 </div>
                 <div>
@@ -221,14 +205,6 @@ export function BookingFinancialDialog({
                         <p className="muted">
                           {formatDate(entry.created_at)} · {entry.status}
                         </p>
-                        {entry.venue_price_cents !== null &&
-                        entry.fee_cents !== null &&
-                        entry.total_cents !== null ? (
-                          <p className="hint">
-                            Espaço {formatMoney(entry.venue_price_cents)} + JOGA{" "}
-                            {formatMoney(entry.fee_cents)} = {formatMoney(entry.total_cents)}
-                          </p>
-                        ) : null}
                       </div>
                       <div className="booking-card__price">
                         <strong>{formatMoney(entry.amount_cents)}</strong>

@@ -92,7 +92,6 @@ export function OrganizationsPage() {
   return (
     <>
       <PageHeader
-        eyebrow="JOGA y GESTÃO"
         title="Suas organizações"
         description="Cada organização isola membros, estabelecimentos, reservas e auditoria. Você só vê o que o seu vínculo permite."
       />
@@ -111,65 +110,67 @@ export function OrganizationsPage() {
         />
       ) : null}
 
-      <section className="grid grid--sidebar">
-        <div className="card">
+      <section className="orgs-layout">
+        <div className="orgs-layout__list">
           <SectionHeading
             title="Organizações vinculadas"
             description="Abra uma organização para gerenciar membros, quadras, reservas e financeiro."
           />
-          {organizationsQuery.isPending ? (
-            <SkeletonList rows={3} label="Carregando organizações..." />
-          ) : organizations.length === 0 ? (
-            <EmptyState
-              title="Nenhuma organização ainda"
-              icon={<BuildingIcon size={28} />}
-              action={
-                <button
-                  type="button"
-                  className="button button--ghost"
-                  onClick={() => document.getElementById("org-name")?.focus()}
-                >
-                  <PlusIcon size={16} />
-                  Criar primeira organização
-                </button>
-              }
-            >
-              Crie a primeira organização ao lado para começar a operar no painel.
-            </EmptyState>
-          ) : (
-            <ul className="org-list">
-              {organizations.map((organization) => (
-                <li key={organization.id}>
-                  <Link to={`/organizations/${organization.id}`} className="org-card">
-                    <span className="org-card__identity">
-                      <span className="org-card__icon" aria-hidden="true">
-                        <BuildingIcon size={19} />
+          <div className="orgs-list-frame">
+            {organizationsQuery.isPending ? (
+              <SkeletonList rows={3} label="Carregando organizações..." />
+            ) : organizations.length === 0 ? (
+              <EmptyState
+                title="Nenhuma organização ainda"
+                icon={<BuildingIcon size={28} />}
+                action={
+                  <button
+                    type="button"
+                    className="button button--ghost"
+                    onClick={() => document.getElementById("org-name")?.focus()}
+                  >
+                    <PlusIcon size={16} />
+                    Criar primeira organização
+                  </button>
+                }
+              >
+                Crie a primeira organização ao lado para começar a operar no painel.
+              </EmptyState>
+            ) : (
+              <ul className="orgs-list">
+                {organizations.map((organization) => (
+                  <li key={organization.id}>
+                    <Link to={`/organizations/${organization.id}`} className="orgs-card">
+                      <span className="orgs-card__identity">
+                        <span className="orgs-card__icon" aria-hidden="true">
+                          <BuildingIcon size={20} />
+                        </span>
+                        <span className="orgs-card__body">
+                          <strong className="orgs-card__name">{organization.name}</strong>
+                          <small className="orgs-card__meta">
+                            {roleLabel(organization.role)} ·{" "}
+                            {organizationStatusLabel(organization.status)}
+                          </small>
+                        </span>
                       </span>
-                      <span>
-                        <strong>{organization.name}</strong>
-                        <small>
-                          {roleLabel(organization.role)} ·{" "}
-                          {organizationStatusLabel(organization.status)}
-                        </small>
+                      <span className="orgs-card__arrow" aria-hidden="true">
+                        <ArrowRightIcon size={18} />
                       </span>
-                    </span>
-                    <span className="org-card__arrow" aria-hidden="true">
-                      <ArrowRightIcon size={18} />
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         </div>
 
-        <aside className="card card--form">
+        <aside className="orgs-form">
           <SectionHeading
             title="Nova organização"
             description="O criador entra automaticamente como proprietário. O CNPJ precisa estar ativo e o CPF deve ser de um responsável no QSA."
             level={2}
           />
-          <form className="form" onSubmit={createOrganization} noValidate>
+          <form className="form orgs-form__form" onSubmit={createOrganization} noValidate>
             <TextField
               id="org-name"
               label="Nome da organização ou arena"

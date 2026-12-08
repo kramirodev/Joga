@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 
 import { AuthContext } from "../lib/auth-context";
@@ -248,14 +248,19 @@ function stubApi(
   return fetchMock;
 }
 
-function renderPage() {
+function LocationProbe() {
+  const location = useLocation();
+  return <output data-testid="location">{location.search}</output>;
+}
+
+function renderPage(initialEntry = "/organizations/org-1") {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   render(
     <QueryClientProvider client={queryClient}>
       <ToastProvider>
-        <MemoryRouter initialEntries={["/organizations/org-1"]}>
+        <MemoryRouter initialEntries={[initialEntry]}>
           <AuthContext.Provider
             value={{
               user: { id: "user-1", status: "active" },
@@ -269,6 +274,7 @@ function renderPage() {
             <Routes>
               <Route path="/organizations/:organizationId" element={<OrganizationPage />} />
             </Routes>
+            <LocationProbe />
           </AuthContext.Provider>
         </MemoryRouter>
       </ToastProvider>
@@ -287,6 +293,8 @@ describe("OrganizationPage — permissões na interface", () => {
     expect(screen.queryByRole("tab", { name: "Auditoria" })).not.toBeInTheDocument();
     expect(screen.getByRole("tab", { name: /Reservas/ })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Adicionar membro" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Ana")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: /Membros/ }));
     expect(await screen.findByText("Ana")).toBeInTheDocument();
 
     await user.click(screen.getByRole("tab", { name: /Estabelecimentos/ }));
@@ -306,8 +314,9 @@ describe("OrganizationPage — permissões na interface", () => {
 
     expect(await screen.findByRole("heading", { name: "Arena Tijuca" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Editar nome" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Adicionar membro" })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Auditoria" })).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: /Membros/ }));
+    expect(screen.getByRole("heading", { name: "Adicionar membro" })).toBeInTheDocument();
     expect(await screen.findByLabelText("Papel de Ana")).toHaveValue("OWNER");
     await user.click(screen.getByRole("tab", { name: "Auditoria" }));
     await waitFor(() =>
@@ -335,6 +344,39 @@ describe("OrganizationPage — permissões na interface", () => {
         ),
       ).toBe(true),
     );
+  });
+
+  it("restaura filtro e página de reservas a partir da URL", async () => {
+    const fetchMock = stubApi("OWNER", [booking]);
+    renderPage(
+      "/organizations/org-1?tab=bookings&status=REQUESTED&from=2026-12-01T00:00:00Z&page=2",
+    );
+
+    expect(await screen.findByRole("heading", { name: "Arena Tijuca" })).toBeInTheDocument();
+    expect(await screen.findByLabelText("Situação")).toHaveValue("REQUESTED");
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(([url]) => {
+          const value = String(url);
+          return value.includes("status=REQUESTED") && value.includes("offset=50");
+        }),
+      ).toBe(true),
+    );
+  });
+
+  it("leva o filtro aplicado para a URL ao aplicar filtros", async () => {
+    stubApi("OWNER", [booking]);
+    const user = userEvent.setup();
+    renderPage("/organizations/org-1?tab=bookings");
+
+    expect(await screen.findByRole("heading", { name: "Arena Tijuca" })).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText("Situação"), "CONFIRMED");
+    await user.click(screen.getByRole("button", { name: "Aplicar filtros" }));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("location")).toHaveTextContent("status=CONFIRMED"),
+    );
+    expect(screen.getByTestId("location")).toHaveTextContent("tab=bookings");
   });
 
   it("operador aceita uma reserva pendente", async () => {
@@ -408,13 +450,16 @@ describe("OrganizationPage — permissões na interface", () => {
 
   it("mostra o CNPJ verificado e os dados da conferência", async () => {
     stubApi("OWNER");
+    const user = userEvent.setup();
     renderPage();
+
+    await user.click(await screen.findByText("Cadastro e conformidade"));
 
     expect(
       await screen.findByRole("heading", { name: "Cadastro empresarial" }),
     ).toBeInTheDocument();
-    expect(screen.getByText("11.222.333/0001-81")).toBeInTheDocument();
-    expect(screen.getByText("CNPJ verificado")).toBeInTheDocument();
+    expect(screen.getAllByText("11.222.333/0001-81").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("CNPJ verificado").length).toBeGreaterThan(0);
     expect(screen.queryByRole("button", { name: "Verificar CNPJ" })).not.toBeInTheDocument();
   });
 
@@ -423,7 +468,7 @@ describe("OrganizationPage — permissões na interface", () => {
     const user = userEvent.setup();
     renderPage();
 
-    expect(await screen.findByText("Verificação pendente")).toBeInTheDocument();
+    expect((await screen.findAllByText("Verificação pendente")).length).toBeGreaterThan(0);
     expect(
       screen.getByText(/Esta organização ainda não teve o CNPJ verificado/),
     ).toBeInTheDocument();
@@ -458,5 +503,35 @@ describe("OrganizationPage — permissões na interface", () => {
         cpf: "11144477735",
       });
     });
+  });
+
+  it("mostra a contagem de solicitações na aba Reservas", async () => {
+    stubApi("OPERATOR", [booking]);
+    renderPage();
+
+    const tab = await screen.findByRole("tab", { name: /Reservas/ });
+    expect(within(tab).getByLabelText("1 solicitação aguardando resposta")).toBeInTheDocument();
+  });
+
+  it("abre direto na aba indicada pelo deep link", async () => {
+    stubApi("OWNER");
+    renderPage("/organizations/org-1?tab=financial");
+
+    expect(await screen.findByRole("tab", { name: /Financeiro/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(await screen.findByText(/repasse elegível em/)).toBeInTheDocument();
+  });
+
+  it("operador não abre auditoria por deep link", async () => {
+    stubApi("OPERATOR");
+    renderPage("/organizations/org-1?tab=audit");
+
+    expect(await screen.findByRole("tab", { name: "Visão geral" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(screen.queryByRole("tab", { name: "Auditoria" })).not.toBeInTheDocument();
   });
 });

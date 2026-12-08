@@ -12,8 +12,9 @@ from datetime import datetime
 from typing import Annotated, Literal, cast
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -30,6 +31,7 @@ from app.modules.closed_lobbies.models import (
     ClosedLobbyParticipant,
     ClosedLobbyPoll,
     ClosedLobbySettlement,
+    ClosedLobbyShareOffer,
 )
 from app.modules.closed_lobbies.service import (
     ActiveLobbyExists,
@@ -49,6 +51,7 @@ from app.modules.closed_lobbies.service import (
     InvalidFormat,
     InvalidPollCategory,
     InvalidQueueJoinMode,
+    InvalidShareOfferStep,
     InvalidStartTime,
     JoinModeNotApproval,
     JoinRequestAlreadyPending,
@@ -76,10 +79,17 @@ from app.modules.closed_lobbies.service import (
     SettlementNotAvailable,
     SettlementNotFound,
     SettlementNotPending,
+    ShareOfferAboveCap,
+    ShareOfferNotActive,
+    ShareOfferNotAvailable,
+    ShareOfferNotFound,
+    ShareOfferWindowClosed,
     TicketRuleUnavailable,
     minimum_tickets_for_format,
     ticket_balance,
 )
+from app.modules.closed_lobbies.share_offers import requested_tickets
+from app.modules.idempotency import service as idempotency
 from app.modules.identity.clock import ensure_utc, utcnow
 from app.modules.identity.models import User
 from app.modules.identity.sessions import AuthenticatedSession
@@ -306,6 +316,12 @@ class SettlementItemView(BaseModel):
     paid_tickets: int
     status: str
     paid_at: datetime | None
+    # ADR 0083: cota base, desconto recebido, cota final e badge. Mantém os
+    # campos da 2B2 acima para não quebrar clientes existentes.
+    base_tickets: int
+    discount_tickets: int
+    final_tickets: int
+    sponsor_percent: int | None
 
 
 class ClosedLobbySettlementView(BaseModel):
@@ -322,8 +338,48 @@ class ClosedLobbySettlementView(BaseModel):
     items: list[SettlementItemView]
 
 
+class ShareOfferCreateRequest(BaseModel):
+    percent: int = Field(ge=1, le=100)
+
+
+class ShareOfferView(BaseModel):
+    id: UUID
+    lobby_id: UUID
+    user_id: UUID
+    requested_percent: int
+    effective_percent: int
+    effective_tickets: int
+    held_tickets: int
+    status: str
+    capped: bool
+    created_at: datetime
+    withdrawn_at: datetime | None
+
+
+class ShareOfferResponse(BaseModel):
+    offer: ShareOfferView
+    settlement: ClosedLobbySettlementView
+
+
 def _error(status_code: int, code: str, **extra: object) -> HTTPException:
     return HTTPException(status_code=status_code, detail={"code": code, **extra})
+
+
+def _share_idempotency_key(raw: str | None) -> str | None:
+    if raw is None:
+        return None
+    key = raw.strip()
+    if not key or len(key) > 120:
+        raise _error(status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid_idempotency_key")
+    return key
+
+
+def _idempotency_error(
+    exc: idempotency.IdempotencyConflict | idempotency.IdempotencyInProgress,
+) -> HTTPException:
+    if isinstance(exc, idempotency.IdempotencyConflict):
+        return _error(status.HTTP_409_CONFLICT, "idempotency_conflict")
+    return _error(status.HTTP_409_CONFLICT, "idempotency_in_progress")
 
 
 def _service(session: Annotated[Session, Depends(get_session)]) -> ClosedLobbyService:
@@ -716,18 +772,27 @@ def _settlement_view(
 ) -> ClosedLobbySettlementView:
     """Rateio do lobby: o dono vê todos; o participante vê o próprio."""
 
+    allocation = ClosedLobbyService(session).share_allocation(lobby)
     people = _people(session, {row.user_id for row in rows})
-    items: list[SettlementItemView] = [
-        SettlementItemView(
-            user_id=row.user_id,
-            person=people[row.user_id],
-            required_tickets=row.required_tickets,
-            paid_tickets=row.paid_tickets,
-            status=row.status,
-            paid_at=ensure_utc(row.paid_at) if row.paid_at else None,
+    items: list[SettlementItemView] = []
+    for row in rows:
+        active = row.status != "KICKED"
+        discount = allocation.discounts.get(row.user_id, 0) if active else 0
+        sponsor_percent = (allocation.sponsor_percent(row.user_id) if active else 0) or None
+        items.append(
+            SettlementItemView(
+                user_id=row.user_id,
+                person=people[row.user_id],
+                required_tickets=row.required_tickets,
+                paid_tickets=row.paid_tickets,
+                status=row.status,
+                paid_at=ensure_utc(row.paid_at) if row.paid_at else None,
+                base_tickets=allocation.base_shares.get(row.user_id, 0) if active else 0,
+                discount_tickets=discount,
+                final_tickets=row.required_tickets,
+                sponsor_percent=sponsor_percent,
+            )
         )
-        for row in rows
-    ]
     viewer_item = next(
         (item for item in items if item.user_id == viewer_id),
         None,
@@ -756,6 +821,25 @@ def _settlement_view(
         confirmed=lobby.status == "CONFIRMED",
         viewer=viewer_item,
         items=items if lobby.owner_id == viewer_id else [viewer_item],
+    )
+
+
+def _share_offer_view(
+    offer: ClosedLobbyShareOffer,
+    total_tickets: int,
+) -> ShareOfferView:
+    return ShareOfferView(
+        id=offer.id,
+        lobby_id=offer.lobby_id,
+        user_id=offer.user_id,
+        requested_percent=offer.requested_percent,
+        effective_percent=offer.effective_percent,
+        effective_tickets=offer.effective_tickets,
+        held_tickets=offer.held_tickets,
+        status=offer.status,
+        capped=offer.effective_tickets < requested_tickets(total_tickets, offer.requested_percent),
+        created_at=ensure_utc(offer.created_at),
+        withdrawn_at=(ensure_utc(offer.withdrawn_at) if offer.withdrawn_at is not None else None),
     )
 
 
@@ -848,6 +932,22 @@ def _raise_known(exc: ClosedLobbyError) -> HTTPException:
             "settlement_booking_conflict",
             reason=exc.code,
         )
+    if isinstance(exc, ShareOfferNotAvailable):
+        return _error(status.HTTP_409_CONFLICT, "share_offer_not_available")
+    if isinstance(exc, ShareOfferWindowClosed):
+        return _error(status.HTTP_409_CONFLICT, "share_offer_window_closed")
+    if isinstance(exc, InvalidShareOfferStep):
+        return _error(status.HTTP_422_UNPROCESSABLE_CONTENT, "share_offer_invalid_step")
+    if isinstance(exc, ShareOfferAboveCap):
+        return _error(
+            status.HTTP_409_CONFLICT,
+            "share_offer_above_cap",
+            max_tickets=exc.max_tickets,
+        )
+    if isinstance(exc, ShareOfferNotFound):
+        return _error(status.HTTP_404_NOT_FOUND, "share_offer_not_found")
+    if isinstance(exc, ShareOfferNotActive):
+        return _error(status.HTTP_409_CONFLICT, "share_offer_not_active")
     if isinstance(exc, TicketRuleUnavailable):
         return _error(status.HTTP_409_CONFLICT, "tickets_rule_unavailable")
     if isinstance(exc, InsufficientTickets):
@@ -1355,3 +1455,124 @@ def kick_closed_lobby_participant(
         raise _raise_known(exc) from None
     lobby, rows = service.settlement_state(lobby_id, current.user_id)
     return _settlement_view(session, lobby, rows, viewer_id=current.user_id)
+
+
+@router.post(
+    "/{lobby_id}/share-offers",
+    response_model=ShareOfferResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_closed_lobby_share_offer(
+    lobby_id: UUID,
+    payload: ShareOfferCreateRequest,
+    current: Annotated[AuthenticatedSession, Depends(get_current_session)],
+    session: Annotated[Session, Depends(get_session)],
+    service: Annotated[ClosedLobbyService, Depends(_service)],
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> ShareOfferResponse | JSONResponse:
+    """Participante oferece cobrir X% do custo total e reserva o extra.
+
+    Sem aceite dos demais: a oferta vale na hora, com cap nas cotas alheias.
+    O hold do extra é separado do consumo e aplicado no settle.
+    """
+
+    key = _share_idempotency_key(idempotency_key)
+    scope = f"closed-lobbies.share-offers:{current.user_id}:{lobby_id}"
+    request_hash = idempotency.payload_hash({"percent": payload.percent})
+    try:
+        stored = (
+            idempotency.begin(session, scope=scope, key=key, request_hash=request_hash)
+            if key is not None
+            else None
+        )
+        if stored is not None:
+            return JSONResponse(status_code=stored.status_code, content=stored.body)
+
+        offer = service.create_share_offer(
+            lobby_id,
+            current.user_id,
+            percent=payload.percent,
+        )
+        lobby, rows = service.settlement_state(lobby_id, current.user_id)
+        settlement_view = _settlement_view(
+            session,
+            lobby,
+            rows,
+            viewer_id=current.user_id,
+        )
+        response = ShareOfferResponse(
+            offer=_share_offer_view(offer, settlement_view.total_tickets),
+            settlement=settlement_view,
+        )
+        if key is not None:
+            idempotency.finish(
+                session,
+                scope=scope,
+                key=key,
+                status_code=status.HTTP_201_CREATED,
+                body=response.model_dump(mode="json"),
+            )
+        session.commit()
+    except ClosedLobbyError as exc:
+        session.rollback()
+        raise _raise_known(exc) from None
+    except (idempotency.IdempotencyConflict, idempotency.IdempotencyInProgress) as exc:
+        session.rollback()
+        raise _idempotency_error(exc) from None
+    return response
+
+
+@router.delete(
+    "/{lobby_id}/share-offers/{offer_id}",
+    response_model=ShareOfferResponse,
+)
+def withdraw_closed_lobby_share_offer(
+    lobby_id: UUID,
+    offer_id: UUID,
+    current: Annotated[AuthenticatedSession, Depends(get_current_session)],
+    session: Annotated[Session, Depends(get_session)],
+    service: Annotated[ClosedLobbyService, Depends(_service)],
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> ShareOfferResponse | JSONResponse:
+    """Retira a oferta antes do fechamento, devolve o hold e recalcula cotas."""
+
+    key = _share_idempotency_key(idempotency_key)
+    scope = f"closed-lobbies.share-offers.withdraw:{current.user_id}:{lobby_id}:{offer_id}"
+    request_hash = idempotency.payload_hash({"lobby_id": str(lobby_id), "offer_id": str(offer_id)})
+    try:
+        stored = (
+            idempotency.begin(session, scope=scope, key=key, request_hash=request_hash)
+            if key is not None
+            else None
+        )
+        if stored is not None:
+            return JSONResponse(status_code=stored.status_code, content=stored.body)
+
+        offer = service.withdraw_share_offer(lobby_id, current.user_id, offer_id)
+        lobby, rows = service.settlement_state(lobby_id, current.user_id)
+        settlement_view = _settlement_view(
+            session,
+            lobby,
+            rows,
+            viewer_id=current.user_id,
+        )
+        response = ShareOfferResponse(
+            offer=_share_offer_view(offer, settlement_view.total_tickets),
+            settlement=settlement_view,
+        )
+        if key is not None:
+            idempotency.finish(
+                session,
+                scope=scope,
+                key=key,
+                status_code=status.HTTP_200_OK,
+                body=response.model_dump(mode="json"),
+            )
+        session.commit()
+    except ClosedLobbyError as exc:
+        session.rollback()
+        raise _raise_known(exc) from None
+    except (idempotency.IdempotencyConflict, idempotency.IdempotencyInProgress) as exc:
+        session.rollback()
+        raise _idempotency_error(exc) from None
+    return response

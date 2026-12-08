@@ -19,6 +19,9 @@ const ModerationPage = lazy(() =>
 const OrganizationPage = lazy(() =>
   import("./pages/OrganizationPage").then((module) => ({ default: module.OrganizationPage })),
 );
+const SettingsPage = lazy(() =>
+  import("./pages/SettingsPage").then((module) => ({ default: module.SettingsPage })),
+);
 const VenuePage = lazy(() =>
   import("./pages/VenuePage").then((module) => ({ default: module.VenuePage })),
 );
@@ -122,6 +125,7 @@ export default function App() {
                 <Route path="/login" element={<LoginPage />} />
                 <Route element={<ProtectedRoute />}>
                   <Route path="/" element={<OrganizationsPage />} />
+                  <Route path="/settings" element={<SettingsPage />} />
                   <Route element={<ModerationRoute />}>
                     <Route path="/moderation" element={<ModerationPage />} />
                   </Route>

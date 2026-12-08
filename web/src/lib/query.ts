@@ -19,6 +19,16 @@ export const queryClient = new QueryClient({
   },
 });
 
+/**
+ * Maior `dataUpdatedAt` entre as consultas de um painel.
+ *
+ * `0` significa que nenhuma consulta concluiu com sucesso — nesse caso o painel
+ * não deve exibir horário de atualização.
+ */
+export function latestUpdateAt(...values: number[]): number {
+  return values.reduce((latest, value) => (value > latest ? value : latest), 0);
+}
+
 export const queryKeys = {
   organizations: ["organizations"] as const,
   organization: (organizationId: string) => ["organizations", organizationId] as const,
@@ -71,6 +81,9 @@ export const queryKeys = {
   moderationNotifications: (unreadOnly: boolean) =>
     ["moderation", "notifications", unreadOnly ? "unread" : "all"] as const,
   moderationNotificationsUnread: ["moderation", "notifications", "unread-count"] as const,
+  notifications: (unreadOnly: boolean) =>
+    ["me", "notifications", unreadOnly ? "unread" : "all"] as const,
+  notificationsUnread: ["me", "notifications", "unread-count"] as const,
   audit: (organizationId: string) => ["organizations", organizationId, "audit"] as const,
   adminUsers: (query: string, status: string, page: number) =>
     ["admin", "users", query, status, page] as const,

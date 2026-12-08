@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { ToastProvider } from "../../components/ui/Toast";
+import { formatDateRange, formatMoney } from "../../lib/format";
 import type { Booking, Organization } from "../../types";
 import { BookingsPanel } from "./BookingsPanel";
 
@@ -113,7 +114,7 @@ function stubRefund(status: "PROCESSED" | "FAILED" | "PENDING") {
   return fetchMock;
 }
 
-function renderPanel() {
+function renderPanel(panelBooking: Booking = booking) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
@@ -122,7 +123,7 @@ function renderPanel() {
       <ToastProvider>
         <BookingsPanel
           organization={organization}
-          bookings={[booking]}
+          bookings={[panelBooking]}
           total={1}
           limit={50}
           offset={0}
@@ -163,5 +164,57 @@ describe("BookingsPanel — reembolso", () => {
     expect(await screen.findByText("Reembolso não concluído")).toBeInTheDocument();
     expect(screen.queryByText("Reembolso processado")).not.toBeInTheDocument();
     expect(screen.getByText(/não foram estornadas/)).toBeInTheDocument();
+  });
+});
+
+describe("BookingsPanel — ações destrutivas mostram qual reserva", () => {
+  const requestedBooking: Booking = { ...booking, id: "booking-requested", status: "REQUESTED" };
+  const money = (cents: number) =>
+    new RegExp(
+      formatMoney(cents)
+        .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+        .replace(/\s/g, "\\s*"),
+    );
+
+  it("mostra data, quadra e valor ao recusar uma solicitação", async () => {
+    const user = userEvent.setup();
+    renderPanel(requestedBooking);
+
+    await user.click(await screen.findByRole("button", { name: "Recusar" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByText(
+        formatDateRange(requestedBooking.starts_at, requestedBooking.ends_at),
+      ),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByText(/Quadra Central · Quadra 1/)).toBeInTheDocument();
+    expect(within(dialog).getByText(money(requestedBooking.price_cents))).toBeInTheDocument();
+  });
+
+  it("mostra data, quadra e valor ao cancelar pela quadra", async () => {
+    const user = userEvent.setup();
+    renderPanel();
+
+    await user.click(await screen.findByRole("button", { name: "Cancelar pela quadra" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByText(formatDateRange(booking.starts_at, booking.ends_at)),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByText(/Quadra Central · Quadra 1/)).toBeInTheDocument();
+    expect(within(dialog).getByText(money(booking.price_cents))).toBeInTheDocument();
+  });
+
+  it("mostra a reserva e o valor pago antes de reembolsar", async () => {
+    const user = userEvent.setup();
+    renderPanel();
+
+    await user.click(await screen.findByRole("button", { name: "Reembolsar" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByText(formatDateRange(booking.starts_at, booking.ends_at)),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByText(/Quadra Central · Quadra 1/)).toBeInTheDocument();
+    expect(within(dialog).getByText(money(4000))).toBeInTheDocument();
+    expect(within(dialog).getByText(/1 cobrança\(s\) paga\(s\)/)).toBeInTheDocument();
   });
 });

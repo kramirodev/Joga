@@ -140,7 +140,7 @@ def test_public_card_matches_owner_snapshot(
 ) -> None:
     api = api_client(client, db_session)
     token = make_token(db_session, add_player(db_session, "VISITANTE CARD"))
-    target = add_player(db_session, "CARD COMPLETO", tag="#CARD0001")
+    target = add_player(db_session, "CARD COMPLETO", tag="#CA2D")
     season = active_season(db_session, utcnow())
 
     profile = db_session.get(UserProfile, target)
