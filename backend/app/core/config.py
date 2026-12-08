@@ -295,6 +295,17 @@ class Settings(BaseSettings):
     expo_access_token: SecretStr = SecretStr("")
     notification_dispatch_interval_seconds: int = Field(default=5, ge=1, le=300)
 
+    # Analytics de produto (PostHog). A chave é write-only, vive só no backend e
+    # nunca é enviada ao app. Sem chave o worker fica em no-op e a Outbox local
+    # continua sendo a fonte da verdade. ``host`` + ``/batch/`` é o endpoint.
+    posthog_host: str = Field(default="https://us.i.posthog.com", max_length=200)
+    posthog_project_api_key: SecretStr = SecretStr("")
+    analytics_outbox_interval_seconds: int = Field(default=10, ge=1, le=3600)
+    analytics_outbox_batch_size: int = Field(default=100, ge=1, le=1000)
+    analytics_outbox_max_attempts: int = Field(default=10, ge=1, le=100)
+    analytics_outbox_retry_base_seconds: int = Field(default=30, ge=1, le=3600)
+    analytics_outbox_timeout_seconds: int = Field(default=5, ge=1, le=60)
+
     # Liberação ao estabelecimento: no horário da partida (ADR 0039). O atraso
     # opcional existe apenas para operação; o padrão é zero.
     release_delay_hours: int = Field(default=2, ge=0, le=720)
