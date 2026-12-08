@@ -318,3 +318,209 @@ export function lobbyErrorCopy(code: string): string {
   }
   return 'Não foi possível agora. Tente de novo.';
 }
+
+export type LobbyFailureKind =
+  'unavailable' | 'network' | 'validation' | 'conflict' | 'auth' | 'unknown';
+
+export type LobbyCreateFailure = {
+  /** Código estável do servidor; nunca é exibido ao usuário. */
+  code: string;
+  kind: LobbyFailureKind;
+  message: string;
+  /** Vale a pena repetir a mesma requisição sem mudar o formulário. */
+  retry: boolean;
+  cta?: 'keys' | 'lobbies';
+};
+
+const LOBBY_CREATE_UNAVAILABLE =
+  'Criar lobby não está disponível nesta versão. Tente de novo mais tarde.';
+const LOBBY_CREATE_NETWORK = 'Sem conexão com o serviço agora. Verifique a rede e tente de novo.';
+const LOBBY_CREATE_VALIDATION = 'Revise data, horário, duração e formato e tente de novo.';
+const LOBBY_CREATE_UNKNOWN = 'Não foi possível criar o lobby. Tente de novo em instantes.';
+
+const LOBBY_CREATE_ERRORS: Record<
+  string,
+  { kind: LobbyFailureKind; message: string; retry: boolean; cta?: 'keys' | 'lobbies' }
+> = {
+  lobby_key_required: {
+    kind: 'conflict',
+    message:
+      'Sem Chave de Lobby para abrir à fila. Crie só de convidados (grátis) ou ganhe uma chave no passe.',
+    retry: false,
+    cta: 'keys',
+  },
+  active_lobby_exists: {
+    kind: 'conflict',
+    message: 'Você já tem um lobby ativo. Cancele o atual para criar outro.',
+    retry: false,
+    cta: 'lobbies',
+  },
+  invalid_start_time: {
+    kind: 'validation',
+    message: 'Data ou horário inválidos. Escolha um horário futuro, em slots de 30 min.',
+    retry: true,
+  },
+  invalid_duration: {
+    kind: 'validation',
+    message: 'A duração precisa ficar entre 1 e 240 minutos.',
+    retry: true,
+  },
+  insufficient_tickets: {
+    kind: 'conflict',
+    message: 'Saldo de ingressos insuficiente para a quadra privada.',
+    retry: false,
+  },
+  lobby_full: {
+    kind: 'conflict',
+    message: 'Este lobby já encheu. Atualize a lista para ver outras vagas.',
+    retry: false,
+  },
+  invalid_format: {
+    kind: 'validation',
+    message: 'Este formato não aceita lobby. Escolha outro esporte ou formato.',
+    retry: true,
+  },
+  format_not_found: {
+    kind: 'validation',
+    message: 'O formato escolhido saiu do catálogo. Volte e escolha outro.',
+    retry: false,
+  },
+  invalid_level: {
+    kind: 'validation',
+    message: 'Nível inválido para este formato. Escolha outro nível.',
+    retry: true,
+  },
+  invalid_court_type: {
+    kind: 'validation',
+    message: 'Quadra privada ainda não está disponível no JOGA. Escolha quadra pública.',
+    retry: false,
+  },
+  private_court_unavailable: {
+    kind: 'validation',
+    message: 'Quadra privada ainda não está disponível no JOGA. Escolha quadra pública.',
+    retry: false,
+  },
+  invalid_queue_join_mode: {
+    kind: 'validation',
+    message: 'Modo de entrada inválido. Escolha convidados, entrada direta ou aprovação.',
+    retry: true,
+  },
+  invalid_payment_split: {
+    kind: 'validation',
+    message: 'Divisão de pagamento inválida. Na beta, quadra pública não tem cobrança.',
+    retry: false,
+  },
+  lobby_creation_disabled: {
+    kind: 'unavailable',
+    message: LOBBY_CREATE_UNAVAILABLE,
+    retry: false,
+  },
+  closed_lobbies_disabled: {
+    kind: 'unavailable',
+    message: LOBBY_CREATE_UNAVAILABLE,
+    retry: false,
+  },
+  feature_disabled: {
+    kind: 'unavailable',
+    message: LOBBY_CREATE_UNAVAILABLE,
+    retry: false,
+  },
+  endpoint_unavailable: {
+    kind: 'unavailable',
+    message: LOBBY_CREATE_UNAVAILABLE,
+    retry: false,
+  },
+  not_implemented: {
+    kind: 'unavailable',
+    message: LOBBY_CREATE_UNAVAILABLE,
+    retry: false,
+  },
+  rate_limited: {
+    kind: 'network',
+    message: 'Muitas tentativas em pouco tempo. Espere alguns segundos e tente de novo.',
+    retry: true,
+  },
+  too_many_requests: {
+    kind: 'network',
+    message: 'Muitas tentativas em pouco tempo. Espere alguns segundos e tente de novo.',
+    retry: true,
+  },
+  validation_error: {
+    kind: 'validation',
+    message: LOBBY_CREATE_VALIDATION,
+    retry: true,
+  },
+  invalid_request: {
+    kind: 'validation',
+    message: LOBBY_CREATE_VALIDATION,
+    retry: true,
+  },
+  unprocessable_entity: {
+    kind: 'validation',
+    message: LOBBY_CREATE_VALIDATION,
+    retry: true,
+  },
+  unauthorized: {
+    kind: 'auth',
+    message: 'Sua sessão expirou. Entre de novo para criar o lobby.',
+    retry: false,
+  },
+  session_expired: {
+    kind: 'auth',
+    message: 'Sua sessão expirou. Entre de novo para criar o lobby.',
+    retry: false,
+  },
+  account_suspended: {
+    kind: 'auth',
+    message: 'Sua conta está suspensa e não pode criar lobbies agora.',
+    retry: false,
+  },
+  forbidden: {
+    kind: 'auth',
+    message: 'Sua conta não pode criar lobbies agora.',
+    retry: false,
+  },
+  network_unavailable: {
+    kind: 'network',
+    message: LOBBY_CREATE_NETWORK,
+    retry: true,
+  },
+  request_timeout: {
+    kind: 'network',
+    message: LOBBY_CREATE_NETWORK,
+    retry: true,
+  },
+};
+
+/**
+ * Traduz a falha de criação de lobby em copy + próxima ação.
+ *
+ * A ordem importa: código estável do servidor primeiro; depois o status HTTP
+ * (404/405/501 = recurso que não existe nesta versão, não erro de rede); depois
+ * rede/limite/5xx e, por fim, validação genérica e desconhecido. Nunca expõe o
+ * código cru e nunca "conserta" no cliente uma decisão do servidor.
+ */
+export function lobbyCreateFailure(code: string, status = 0): LobbyCreateFailure {
+  const known = LOBBY_CREATE_ERRORS[code];
+  if (known) {
+    return { code, ...known };
+  }
+  if (status === 404 || status === 405 || status === 410 || status === 501) {
+    return { code, kind: 'unavailable', message: LOBBY_CREATE_UNAVAILABLE, retry: false };
+  }
+  if (status === 401 || status === 403) {
+    return {
+      code,
+      kind: 'auth',
+      message: 'Sua sessão expirou. Entre de novo para criar o lobby.',
+      retry: false,
+    };
+  }
+  if (status === 0 || status === 429 || status >= 500) {
+    return { code, kind: 'network', message: LOBBY_CREATE_NETWORK, retry: true };
+  }
+  if (status === 400 || status === 409 || status === 422) {
+    return { code, kind: 'validation', message: LOBBY_CREATE_VALIDATION, retry: true };
+  }
+  return { code, kind: 'unknown', message: LOBBY_CREATE_UNKNOWN, retry: true };
+}

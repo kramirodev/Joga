@@ -696,6 +696,7 @@ export function Chip({
   toast,
   accessibilityLabel,
   disabled,
+  blocked,
 }: PropsWithChildren<{
   on?: boolean;
   tone?: 'lime';
@@ -707,6 +708,11 @@ export function Chip({
   accessibilityLabel?: string;
   /** Filtro/bloqueio honesto: continua visível, mas não finge funcionar. */
   disabled?: boolean;
+  /**
+   * Opção desabilitada nesta versão, mas ainda tocável para explicar o motivo
+   * (ex.: quadra privada abre o popup de função indisponível). Não seleciona.
+   */
+  blocked?: boolean;
 }>) {
   const { palette, dark, largeTargets } = useTheme();
   const nav = useNav();
@@ -740,27 +746,37 @@ export function Chip({
         disabled={disabled}
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel}
-        accessibilityState={{ selected: !!on, disabled: !!disabled }}
+        accessibilityState={{ selected: !!on && !blocked, disabled: !!disabled || !!blocked }}
         style={({ pressed }) => ({
           minHeight: largeTargets ? 54 : 42,
           borderRadius: 999,
           borderWidth: 0,
           borderColor: 'transparent',
-          backgroundColor: bg,
+          backgroundColor: on && !blocked ? bg : palette.surface2,
           paddingHorizontal: 14,
           paddingVertical: 9,
           flexDirection: 'row',
           alignItems: 'center',
           gap: 6,
-          opacity: disabled ? 0.55 : pressed ? 0.9 : 1,
+          opacity: disabled || blocked ? 0.55 : pressed ? 0.9 : 1,
           transform: pressed && !disabled ? [{ scale: scale.chip }] : [],
         })}
       >
-        {icon ? <Icon name={icon} size={14} color={color} /> : null}
-        <Text style={{ flexShrink: 1, fontSize: 13, lineHeight: 14, fontWeight: '700', color }}>
+        {icon ? <Icon name={icon} size={14} color={blocked ? palette.muted : color} /> : null}
+        <Text
+          style={{
+            flexShrink: 1,
+            fontSize: 13,
+            lineHeight: 14,
+            fontWeight: '700',
+            color: blocked ? palette.muted : color,
+          }}
+        >
           {children}
         </Text>
-        {lock ? <Icon name="lock" size={14} color={color} /> : null}
+        {lock || blocked ? (
+          <Icon name="lock" size={14} color={blocked ? palette.muted : color} />
+        ) : null}
       </Pressable>
     </Animated.View>
   );

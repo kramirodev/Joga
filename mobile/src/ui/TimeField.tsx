@@ -2,6 +2,7 @@ import { type Ref } from 'react';
 import { View, type StyleProp, type TextInputInstance, type ViewStyle } from 'react-native';
 
 import { useTheme } from '../state/context';
+import { roundUpTimeSlot } from './datetime';
 import { Field, Input } from './kit';
 import { Text } from './text';
 
@@ -74,6 +75,7 @@ export function TimeField({
   returnKeyType = 'next',
   onSubmitEditing,
   accessibilityLabel,
+  roundToMinutes,
   style,
 }: {
   label?: string;
@@ -88,6 +90,11 @@ export function TimeField({
   returnKeyType?: 'next' | 'done' | 'go' | 'send';
   onSubmitEditing?: () => void;
   accessibilityLabel?: string;
+  /**
+   * Ao sair do campo, arredonda para cima no próximo slot (ex.: 30 min).
+   * Usado pelo lobby: o horário enviado é sempre um slot redondo.
+   */
+  roundToMinutes?: number;
   style?: StyleProp<ViewStyle>;
 }) {
   const { palette, dark } = useTheme();
@@ -103,8 +110,9 @@ export function TimeField({
         }}
         onBlur={() => {
           const normalized = normalizeTime(value);
-          if (normalized && normalized !== value) {
-            onChange(normalized);
+          const rounded = roundToMinutes ? roundUpTimeSlot(value, roundToMinutes) : normalized;
+          if (rounded && rounded !== value) {
+            onChange(rounded);
           }
           onBlur?.();
         }}
