@@ -19,6 +19,16 @@ export const queryClient = new QueryClient({
   },
 });
 
+/**
+ * Maior `dataUpdatedAt` entre as consultas de um painel.
+ *
+ * `0` significa que nenhuma consulta concluiu com sucesso — nesse caso o painel
+ * não deve exibir horário de atualização.
+ */
+export function latestUpdateAt(...values: number[]): number {
+  return values.reduce((latest, value) => (value > latest ? value : latest), 0);
+}
+
 export const queryKeys = {
   organizations: ["organizations"] as const,
   organization: (organizationId: string) => ["organizations", organizationId] as const,

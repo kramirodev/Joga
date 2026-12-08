@@ -659,6 +659,19 @@ pre {
   line-height: 1.45;
 }
 
+.data-freshness {
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+}
+
+.page-heading__actions .data-freshness,
+.section-heading__actions .data-freshness {
+  align-self: center;
+}
+
 .hint--center {
   text-align: center;
 }
@@ -4625,31 +4638,56 @@ pre {
     flex-direction: column;
   }
 
+  /* Barra superior compacta e fixa: marca, atalho de configurações e navegação
+     em uma faixa horizontal rolável, sem duas fileiras de links. */
   .app-sidebar {
-    position: static;
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "brand settings"
+      "nav nav";
+    align-items: center;
+    gap: 0.3rem 0.6rem;
     width: 100%;
     height: auto;
-    gap: 0;
-    padding: 1rem 1rem 0.85rem;
+    padding: 0.4rem 0.85rem 0.45rem;
     overflow: visible;
     border-right: 0;
     border-bottom: 1px solid var(--divider);
   }
 
+  .app-sidebar__top {
+    display: contents;
+  }
+
   .sidebar-brand {
+    grid-area: brand;
+    gap: 0.4rem;
+    min-width: 0;
     padding: 0;
   }
 
+  .sidebar-brand__word {
+    font-size: 1.25rem;
+  }
+
   .app-nav {
+    grid-area: nav;
     flex-direction: row;
-    flex-wrap: wrap;
-    gap: 0.35rem;
-    margin-top: 0.9rem;
+    flex-wrap: nowrap;
+    gap: 0.2rem;
+    margin-top: 0;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    -webkit-overflow-scrolling: touch;
   }
 
   .app-nav__group {
     flex-direction: row;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     gap: 0.2rem;
   }
 
@@ -4658,7 +4696,14 @@ pre {
   }
 
   .app-nav__link {
-    padding: 0.45rem 0.7rem;
+    flex: 0 0 auto;
+    padding: 0.35rem 0.6rem;
+  }
+
+  .app-sidebar__footer {
+    grid-area: settings;
+    flex-direction: row;
+    gap: 0.3rem;
   }
 
   .app-sidebar__user {
@@ -4672,15 +4717,16 @@ pre {
 
   .app-header__inner {
     flex-wrap: wrap;
-    gap: 0.6rem;
+    gap: 0.4rem;
     width: 100%;
     height: auto;
-    padding: 0.7rem 1rem;
+    padding: 0.4rem 0.85rem;
   }
 
   .page {
     width: 100%;
-    padding: 1.35rem 1rem 2.5rem;
+    gap: 1rem;
+    padding: 0.85rem 1rem 2.5rem;
   }
 
   .app-footer {
@@ -4690,6 +4736,12 @@ pre {
 
   .app-header__actions .button span {
     display: inline;
+  }
+
+  /* A barra fixa não deve cobrir o alvo de âncoras internas do painel. */
+  .card[id],
+  details.card {
+    scroll-margin-top: 5.5rem;
   }
 }
 
@@ -4701,10 +4753,28 @@ pre {
   .app-header__actions {
     width: 100%;
     justify-content: flex-end;
+    gap: 0.35rem;
   }
 
   .app-nav__link {
     font-size: 0.8rem;
+  }
+
+  .page-heading {
+    gap: 0.7rem;
+    padding: 0.1rem 0 0;
+  }
+
+  .page-heading h1 {
+    font-size: 1.75rem;
+  }
+
+  .page-heading__meta {
+    margin-top: 0.5rem;
+  }
+
+  .overview {
+    gap: 1rem;
   }
 }
 
@@ -4718,6 +4788,13 @@ pre {
   display: flex;
   flex-direction: column;
   gap: 1.5rem;
+  min-width: 0;
+}
+
+.overview-kpis {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
   min-width: 0;
 }
 
@@ -4874,7 +4951,7 @@ pre {
 
 .overview-finance {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
   gap: 0.65rem;
   margin: 0;
 }

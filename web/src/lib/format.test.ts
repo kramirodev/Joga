@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { ApiError } from "./api";
 import {
+  formatClock,
   formatDateRange,
   formatDay,
   formatError,
@@ -11,6 +12,12 @@ import {
 } from "./format";
 
 describe("format", () => {
+  it("formata o horário local do navegador sem data", () => {
+    expect(formatClock(new Date(2026, 11, 8, 9, 5).getTime())).toBe("09:05");
+    expect(formatClock(new Date(2026, 11, 8, 23, 59).getTime())).toBe("23:59");
+    expect(formatClock(Number.NaN)).toBe("");
+  });
+
   it("formata horários no fuso do estabelecimento", () => {
     expect(formatDay("2026-11-15T23:00:00Z", "America/Sao_Paulo")).toBe("15 de nov. de 2026");
     expect(formatTime("2026-11-15T23:00:00Z", "America/Sao_Paulo")).toBe("20:00");

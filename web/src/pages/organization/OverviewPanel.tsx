@@ -3,6 +3,7 @@ import { useMemo } from "react";
 import { Link } from "react-router-dom";
 
 import { EmptyState, InfoNotice, SkeletonList } from "../../components/Feedback";
+import { DataFreshness } from "../../components/ui/DataFreshness";
 import { SectionHeading } from "../../components/ui/PageHeader";
 import { api } from "../../lib/api";
 import {
@@ -14,7 +15,7 @@ import {
   organizationStatusLabel,
   verificationStatusLabel,
 } from "../../lib/format";
-import { queryKeys } from "../../lib/query";
+import { latestUpdateAt, queryKeys } from "../../lib/query";
 import { usePendingBookingRequests } from "../../lib/usePendingBookingRequests";
 import { formatCnpj } from "../../lib/validation";
 import type { Organization } from "../../types";
@@ -101,6 +102,19 @@ export function OverviewPanel({
   const cnpjPending = !verified;
   const attentionCount =
     (pendingTotal > 0 ? 1 : 0) + (payoutPending ? 1 : 0) + (cnpjPending ? 1 : 0);
+  // O polling de solicitações tem atualização própria (30 s) e não alimenta o
+  // frescor: o horário não deve mudar nem anunciar refetch a cada ciclo.
+  const updatedAt = latestUpdateAt(
+    upcomingQuery.dataUpdatedAt,
+    commissionQuery.dataUpdatedAt,
+    summaryQuery.dataUpdatedAt,
+    venuesQuery.dataUpdatedAt,
+  );
+  const fetching =
+    upcomingQuery.isFetching ||
+    commissionQuery.isFetching ||
+    summaryQuery.isFetching ||
+    venuesQuery.isFetching;
 
   function openCompliance() {
     const details = document.getElementById("organization-compliance");
@@ -112,70 +126,75 @@ export function OverviewPanel({
 
   return (
     <div className="overview">
-      <div className="kpi-grid">
-        <button
-          type="button"
-          className="kpi-card"
-          onClick={() => onOpenTab("bookings")}
-          disabled={pendingRequests.isPending}
-        >
-          <span className="kpi-card__label">Solicitações para responder</span>
-          <strong className="kpi-card__value tabular-nums">
-            {pendingRequests.isError ? "—" : pendingTotal}
-          </strong>
-          <span className="kpi-card__context">Reservas aguardando a sua resposta</span>
-          <span className="kpi-card__action">Abrir reservas</span>
-        </button>
+      <div className="overview-kpis">
+        <div className="kpi-grid">
+          <button
+            type="button"
+            className="kpi-card"
+            onClick={() => onOpenTab("bookings")}
+            disabled={pendingRequests.isPending}
+          >
+            <span className="kpi-card__label">Solicitações para responder</span>
+            <strong className="kpi-card__value tabular-nums">
+              {pendingRequests.isError ? "—" : pendingTotal}
+            </strong>
+            <span className="kpi-card__context">Reservas aguardando a sua resposta</span>
+            <span className="kpi-card__action">Abrir reservas</span>
+          </button>
 
-        <button
-          type="button"
-          className="kpi-card"
-          onClick={() => onOpenTab("bookings")}
-          disabled={upcomingQuery.isPending}
-        >
-          <span className="kpi-card__label">Reservas confirmadas (7 dias)</span>
-          <strong className="kpi-card__value tabular-nums">
-            {upcomingQuery.error ? "—" : (upcomingQuery.data?.total ?? 0)}
-          </strong>
-          <span className="kpi-card__context">Compromissos já confirmados</span>
-          <span className="kpi-card__action">Ver agenda</span>
-        </button>
+          <button
+            type="button"
+            className="kpi-card"
+            onClick={() => onOpenTab("bookings")}
+            disabled={upcomingQuery.isPending}
+          >
+            <span className="kpi-card__label">Reservas confirmadas (7 dias)</span>
+            <strong className="kpi-card__value tabular-nums">
+              {upcomingQuery.error ? "—" : (upcomingQuery.data?.total ?? 0)}
+            </strong>
+            <span className="kpi-card__context">Compromissos já confirmados</span>
+            <span className="kpi-card__action">Ver agenda</span>
+          </button>
 
-        <button
-          type="button"
-          className="kpi-card"
-          onClick={() => onOpenTab("financial")}
-          disabled={commissionQuery.isPending}
-        >
-          <span className="kpi-card__label">Sua receita no mês</span>
-          <strong className="kpi-card__value tabular-nums">
-            {commissionQuery.error
-              ? "—"
-              : commissionQuery.isPending
-                ? "…"
-                : formatMoney(commissionQuery.data?.totals.venue_price_cents ?? 0)}
-          </strong>
-          <span className="kpi-card__context">Valor do espaço confirmado no mês</span>
-          <span className="kpi-card__action">Abrir financeiro</span>
-        </button>
+          <button
+            type="button"
+            className="kpi-card"
+            onClick={() => onOpenTab("financial")}
+            disabled={commissionQuery.isPending}
+          >
+            <span className="kpi-card__label">Sua receita no mês</span>
+            <strong className="kpi-card__value tabular-nums">
+              {commissionQuery.error
+                ? "—"
+                : commissionQuery.isPending
+                  ? "…"
+                  : formatMoney(commissionQuery.data?.totals.venue_price_cents ?? 0)}
+            </strong>
+            <span className="kpi-card__context">Valor do espaço confirmado no mês</span>
+            <span className="kpi-card__action">Abrir financeiro</span>
+          </button>
 
-        <button
-          type="button"
-          className="kpi-card"
-          onClick={() => onOpenTab("financial")}
-          disabled={summaryQuery.isPending}
-        >
-          <span className="kpi-card__label">Repasses pendentes</span>
-          <strong className="kpi-card__value tabular-nums">
-            {moneyOrDash(
-              summary?.pending_release_cents,
-              summaryQuery.isPending,
-              !!summaryQuery.error,
-            )}
-          </strong>
-          <span className="kpi-card__context">Liberados após a conclusão da reserva</span>
-          <span className="kpi-card__action">Abrir financeiro</span>
-        </button>
+          <button
+            type="button"
+            className="kpi-card"
+            onClick={() => onOpenTab("financial")}
+            disabled={summaryQuery.isPending}
+          >
+            <span className="kpi-card__label">Repasses a liberar</span>
+            <strong className="kpi-card__value tabular-nums">
+              {moneyOrDash(
+                summary?.pending_release_cents,
+                summaryQuery.isPending,
+                !!summaryQuery.error,
+              )}
+            </strong>
+            <span className="kpi-card__context">
+              Saldo ainda não repassado; contestações suspendem a liberação
+            </span>
+            <span className="kpi-card__action">Abrir financeiro</span>
+          </button>
+        </div>
+        <DataFreshness updatedAt={updatedAt} fetching={fetching} />
       </div>
 
       <section className="card">
@@ -408,26 +427,26 @@ export function OverviewPanel({
         {summaryQuery.error ? (
           <p className="hint">Não foi possível carregar o resumo financeiro.</p>
         ) : (
-          <dl className="overview-finance">
-            <div>
-              <dt>A receber</dt>
-              <dd className="tabular-nums">
-                {moneyOrDash(summary?.pending_release_cents, summaryQuery.isPending, false)}
-              </dd>
-            </div>
-            <div>
-              <dt>Repassado</dt>
-              <dd className="tabular-nums">
-                {moneyOrDash(summary?.released_cents, summaryQuery.isPending, false)}
-              </dd>
-            </div>
-            <div>
-              <dt>Em contestação</dt>
-              <dd className="tabular-nums">
-                {moneyOrDash(summary?.disputed_cents, summaryQuery.isPending, false)}
-              </dd>
-            </div>
-          </dl>
+          <>
+            <dl className="overview-finance">
+              <div>
+                <dt>Repassado</dt>
+                <dd className="tabular-nums">
+                  {moneyOrDash(summary?.released_cents, summaryQuery.isPending, false)}
+                </dd>
+              </div>
+              <div>
+                <dt>Em contestação</dt>
+                <dd className="tabular-nums">
+                  {moneyOrDash(summary?.disputed_cents, summaryQuery.isPending, false)}
+                </dd>
+              </div>
+            </dl>
+            <p className="hint">
+              O saldo em contestação continua contado nos repasses a liberar até a decisão da equipe
+              JOGA.
+            </p>
+          </>
         )}
       </section>
 

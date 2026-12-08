@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { ApiError } from "./api";
-import { queryClient } from "./query";
+import { latestUpdateAt, queryClient } from "./query";
 
 function retryDecision(failureCount: number, error: Error): boolean {
   const retry = queryClient.getDefaultOptions().queries?.retry;
@@ -20,5 +20,16 @@ describe("política de retry do React Query", () => {
   it("repete um erro transitório apenas uma vez", () => {
     expect(retryDecision(0, new ApiError(503, "request_failed"))).toBe(true);
     expect(retryDecision(1, new ApiError(503, "request_failed"))).toBe(false);
+  });
+});
+
+describe("frescor agregado", () => {
+  it("usa a resposta bem-sucedida mais recente", () => {
+    expect(latestUpdateAt(0, 100, 250, 120)).toBe(250);
+  });
+
+  it("devolve 0 quando nenhuma consulta concluiu", () => {
+    expect(latestUpdateAt()).toBe(0);
+    expect(latestUpdateAt(0, 0)).toBe(0);
   });
 });

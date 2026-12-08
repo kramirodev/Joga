@@ -102,14 +102,17 @@ function stubApi({
   requestedTotal = 2,
   confirmedTotal = 3,
   commissionError = false,
+  failAll = false,
 }: {
   org?: Organization;
   requestedTotal?: number;
   confirmedTotal?: number;
   commissionError?: boolean;
+  failAll?: boolean;
 } = {}) {
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
     const url = new URL(String(input), "http://joga.local");
+    if (failAll) return jsonResponse({ detail: { code: "boom" } }, 500);
     if (url.pathname === "/api/v1/organizations/org-1") return jsonResponse(org);
     if (url.pathname.endsWith("/members")) return jsonResponse({ members: [] });
     if (url.pathname.endsWith("/venues")) return jsonResponse({ venues: [venue] });
@@ -202,8 +205,26 @@ describe("OverviewPanel — visão geral da organização", () => {
     expect(await within(confirmed).findByText("3")).toBeInTheDocument();
     const revenue = screen.getByRole("button", { name: /Sua receita no mês/ });
     expect(await within(revenue).findByText("R$ 400,00")).toBeInTheDocument();
-    const pending = screen.getByRole("button", { name: /Repasses pendentes/ });
+    const pending = screen.getByRole("button", { name: /Repasses a liberar/ });
     expect(await within(pending).findByText("R$ 400,00")).toBeInTheDocument();
+    expect(screen.queryByText("A receber")).not.toBeInTheDocument();
+  });
+
+  it("mostra o horário da última atualização e o estado de refetch acessível", async () => {
+    stubApi();
+    renderOverview();
+
+    expect(await screen.findByText(/Atualizado às \d{2}:\d{2}/)).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveAttribute("aria-live", "polite");
+  });
+
+  it("não inventa horário de atualização quando nenhuma consulta responde", async () => {
+    stubApi({ failAll: true });
+    renderOverview();
+
+    const revenue = await screen.findByRole("button", { name: /Sua receita no mês/ });
+    await waitFor(() => expect(within(revenue).getByText("—")).toBeInTheDocument());
+    expect(screen.queryByText(/Atualizado às/)).not.toBeInTheDocument();
   });
 
   it("mostra a linha de atenção com a contagem e abre Reservas", async () => {

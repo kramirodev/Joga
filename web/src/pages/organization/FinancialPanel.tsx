@@ -3,6 +3,7 @@ import { useMemo, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 
 import { EmptyState, ErrorNotice, InfoNotice, SkeletonList } from "../../components/Feedback";
+import { DataFreshness } from "../../components/ui/DataFreshness";
 import { SelectField, TextareaField, TextField } from "../../components/ui/Field";
 import { PhoneField } from "../../components/ui/PhoneField";
 import { Modal } from "../../components/ui/Modal";
@@ -23,7 +24,7 @@ import {
   shortId,
 } from "../../lib/format";
 import { DEFAULT_COUNTRY, toE164 } from "../../lib/phone";
-import { queryKeys } from "../../lib/query";
+import { latestUpdateAt, queryKeys } from "../../lib/query";
 import {
   cnpjError,
   formatCnpj,
@@ -191,6 +192,19 @@ export function FinancialPanel({ organization }: { organization: Organization })
     receivablesQuery.isPending ||
     statementQuery.isPending ||
     disputesQuery.isPending;
+  const updatedAt = latestUpdateAt(
+    summaryQuery.dataUpdatedAt,
+    commissionMonthQuery.dataUpdatedAt,
+    receivablesQuery.dataUpdatedAt,
+    statementQuery.dataUpdatedAt,
+    disputesQuery.dataUpdatedAt,
+  );
+  const fetching =
+    summaryQuery.isFetching ||
+    commissionMonthQuery.isFetching ||
+    receivablesQuery.isFetching ||
+    statementQuery.isFetching ||
+    disputesQuery.isFetching;
 
   const invalidateFinancial = async () => {
     await Promise.all([
@@ -319,6 +333,7 @@ export function FinancialPanel({ organization }: { organization: Organization })
         <SectionHeading
           title="Financeiro"
           description="Repasses ao fornecedor, destino do PIX e extrato das reservas."
+          actions={<DataFreshness updatedAt={updatedAt} fetching={fetching} />}
         />
 
         {error ? (
@@ -352,12 +367,14 @@ export function FinancialPanel({ organization }: { organization: Organization })
                 <small>Valor do espaço confirmado em {monthLabel}</small>
               </div>
               <div>
-                <span>A receber</span>
+                <span>Repasses a liberar</span>
                 <strong>{formatMoney(summary.pending_release_cents)}</strong>
+                <small>Saldo pendente; contestações suspendem a liberação</small>
               </div>
               <div>
                 <span>Repassado</span>
                 <strong>{formatMoney(summary.released_cents)}</strong>
+                <small>Já registrado no ledger do fornecedor</small>
               </div>
               <div>
                 <span>Reembolsado</span>
@@ -366,6 +383,7 @@ export function FinancialPanel({ organization }: { organization: Organization })
               <div>
                 <span>Em contestação</span>
                 <strong>{formatMoney(summary.disputed_cents)}</strong>
+                <small>Continuam nos repasses a liberar até a decisão</small>
               </div>
               <div>
                 <span>Repasse com falha</span>
@@ -384,7 +402,7 @@ export function FinancialPanel({ organization }: { organization: Organization })
           <span
             className={organization.payout_ready ? "badge badge--active" : "badge badge--warning"}
           >
-            {organization.payout_ready ? "Apto a receber" : "Repasse pendente"}
+            {organization.payout_ready ? "Destino configurado" : "Destino pendente"}
           </span>
           <span className="badge badge--muted">
             {payoutStatusLabel(organization.payout_status)}
