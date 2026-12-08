@@ -31,6 +31,7 @@ import type {
   EmailVerification,
   Friend,
   FriendRequest,
+  Insignia,
   LobbyInvite,
   MatchSummary,
   Mission,
@@ -790,6 +791,13 @@ export const api = {
     claim(token: string, level: number) {
       return call<TrackLevel>(`/me/progress/track/${level}/claim`, { method: 'POST', token });
     },
+    /**
+     * Coleção canônica completa (conquistadas e bloqueadas), na ordem do
+     * produto. Nome, descrição, critério e arte vêm do servidor.
+     */
+    insignias(token: string) {
+      return call<{ insignias: Insignia[] }>('/me/progress/insignias', { token });
+    },
     badges(token: string) {
       return call<{ badges: Badge[] }>('/me/progress/badges', { token });
     },
@@ -799,6 +807,13 @@ export const api = {
         body: { badge_id: badgeId, slot },
         token,
       });
+    },
+    /**
+     * Libera um espaço do perfil. O servidor responde 204 mesmo se o espaço já
+     * estiver vazio; 404 `slot_not_found` só para espaço fora de 1..3.
+     */
+    unequipBadge(token: string, slot: number) {
+      return call<void>(`/me/progress/badges/equip/${slot}`, { method: 'DELETE', token });
     },
     missions(token: string) {
       return call<{ week_start: string; missions: Mission[] }>('/me/progress/missions', { token });
