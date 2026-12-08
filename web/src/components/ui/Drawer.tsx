@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import { CloseIcon } from "./Icons";
+import { usePresence } from "./usePresence";
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -28,6 +29,7 @@ export function Drawer({
   const panelRef = useRef<HTMLDivElement>(null);
   const previouslyFocused = useRef<HTMLElement | null>(null);
   const onCloseRef = useRef(onClose);
+  const { mounted, closing } = usePresence(open);
 
   useEffect(() => {
     onCloseRef.current = onClose;
@@ -78,18 +80,20 @@ export function Drawer({
     };
   }, [open]);
 
-  if (!open) return null;
+  if (!mounted) return null;
 
   return createPortal(
     <div
-      className="drawer-overlay"
+      className={closing ? "drawer-overlay is-closing" : "drawer-overlay"}
+      aria-hidden={closing || undefined}
+      inert={closing || undefined}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
     >
       <aside
         ref={panelRef}
-        className="drawer"
+        className={closing ? "drawer is-closing" : "drawer"}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

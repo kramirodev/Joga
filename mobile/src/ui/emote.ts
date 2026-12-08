@@ -109,11 +109,20 @@ export function parseEmoteBody(body: string, catalog: VisualCatalog): EmoteSegme
   return segments;
 }
 
-/** Texto falado da mensagem: emote vira o nome, sem expor o token. */
-export function emoteSpokenText(segments: EmoteSegment[]): string {
-  return segments
-    .map((segment) => (segment.type === 'emote' ? `Emote ${segment.name}` : segment.text))
-    .join('');
+/**
+ * Texto legível do corpo em um chat que não exibe emotes: o token vira o nome
+ * do emote no catálogo. Token sem correspondência (catálogo local, chave fora
+ * do catálogo) vira a própria chave sem pontuação, então `[emote:...]` nunca
+ * aparece na bolha.
+ */
+export function emotePlainText(body: string, catalog: VisualCatalog): string {
+  if (!body) {
+    return body;
+  }
+  return body.replace(TOKEN_PATTERN, (_raw: string, key: string) => {
+    const item = catalogIsLocal(catalog) ? null : catalogEmote(catalog, key);
+    return item ? item.name : key.replace(/[._-]+/g, ' ').trim() || 'Emote';
+  });
 }
 
 /** `true` quando a bolha tem só um emote (permite o formato compacto). */

@@ -4,6 +4,7 @@ import test from 'node:test';
 import {
   EMOTE_TOKEN_LIMIT,
   chatEmoteOptions,
+  emotePlainText,
   emoteToken,
   isEmoteOnly,
   parseEmoteBody,
@@ -162,4 +163,24 @@ test('seletor oferece só emotes grátis do catálogo do servidor', () => {
 test('Passe de Elite ativo libera emotes do passe, sem liberar os de XP', () => {
   const keys = chatEmoteOptions(serverCatalog, true).map((item) => item.key);
   assert.deepEqual(keys, ['emote-joinha', 'emote-icone', 'emote-pass']);
+});
+
+test('texto legível troca o token pelo nome do emote', () => {
+  assert.equal(
+    emotePlainText('Valeu [emote:emote-joinha] demais', serverCatalog),
+    'Valeu Joinha demais',
+  );
+  assert.equal(
+    emotePlainText('[emote:emote-joinha] [emote:emote-icone]', serverCatalog),
+    'Joinha Sorriso',
+  );
+  assert.equal(emotePlainText('Boa jogada, pessoal!', serverCatalog), 'Boa jogada, pessoal!');
+  assert.equal(emotePlainText('', serverCatalog), '');
+});
+
+test('texto legível nunca expõe o marcador de token', () => {
+  // Chave fora do catálogo e catálogo local: a chave vira texto, sem `[...]`.
+  assert.equal(emotePlainText('[emote:emote-sumiu]', serverCatalog), 'emote sumiu');
+  assert.equal(emotePlainText('[emote:emote-joinha]', localCatalog), 'emote joinha');
+  assert.equal(emotePlainText('oi [emote:nao-existe] tchau', serverCatalog), 'oi nao existe tchau');
 });

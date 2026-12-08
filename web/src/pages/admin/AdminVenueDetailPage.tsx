@@ -595,6 +595,7 @@ export function AdminVenueDetailPage() {
       />
 
       <div
+        key={tab}
         role="tabpanel"
         id={tabPanelId("admin-venue-detail", tab)}
         aria-labelledby={tabId("admin-venue-detail", tab)}

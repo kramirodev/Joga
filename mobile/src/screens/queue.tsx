@@ -10,6 +10,7 @@ import type {
   QueueMode,
   Sport,
 } from '../api/types';
+import { useEntryPerf } from '../perf/useEntryPerf';
 import { useApp } from '../state/app';
 import {
   BETA_COURT_MODAL_ID,
@@ -1926,6 +1927,7 @@ export function QueueSearch() {
     queueReconnecting,
     queueNotice,
     clearQueueNotice,
+    cacheFailed,
   } = useApp();
   const [now, setNow] = useState(() => new Date());
   const [busy, setBusy] = useState(false);
@@ -1933,6 +1935,7 @@ export function QueueSearch() {
   const [error, setError] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(() => queue.length === 0 && !matchedEntry);
   const routed = useRef<string | null>(null);
+  useEntryPerf('queue', !syncing);
 
   const oldest = oldestCreatedAt(queue);
   const tick = useCallback(() => setNow(new Date()), []);
@@ -2013,7 +2016,7 @@ export function QueueSearch() {
   const reload = async () => {
     setError(null);
     try {
-      await loadQueue();
+      await loadQueue({ force: true });
     } catch (cause) {
       const code = cause instanceof ApiError ? cause.code : 'network_unavailable';
       setError(queueFailureMessage(code));
@@ -2186,6 +2189,11 @@ export function QueueSearch() {
           {error}
         </Notice>
       ) : null}
+      {cacheFailed.queue ? (
+        <Notice tone="orange" icon="wifi-off">
+          Mostrando a fila salva neste aparelho. Reconectando para confirmar o estado no servidor.
+        </Notice>
+      ) : null}
       <Btn tone="primary" onPress={() => nav.go('queue', { from: 'queue-search' })}>
         Alterar busca
       </Btn>
@@ -2211,8 +2219,8 @@ export function QueueSearch() {
           Cancelar todas as buscas
         </Btn>
       )}
-      {queueNotice || error ? (
-        <Btn small tone="ghost" onPress={() => (queueNotice ? clearQueueNotice() : reload())}>
+      {queueNotice || error || cacheFailed.queue ? (
+        <Btn small tone="ghost" onPress={() => (queueNotice ? clearQueueNotice() : void reload())}>
           {queueNotice ? 'Dispensar aviso' : 'Reler fila'}
         </Btn>
       ) : null}

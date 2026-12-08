@@ -89,6 +89,8 @@ import type {
 import { APP_BUILD, APP_VERSION, CLIENT_NAME, CLIENT_PLATFORM } from './version';
 import { isExplicitSessionRevocation } from './refreshPolicy';
 import { retryTokenAfterRefresh } from './tokenRetry';
+import { cache } from '../cache';
+import { recordRequest } from '../perf/metrics';
 
 // Configure pela variável de ambiente EXPO_PUBLIC_API_URL.
 // Sem a variável, usa o backend local via `adb reverse tcp:8000 tcp:8000`.
@@ -137,6 +139,16 @@ export function describeApiError(error: unknown): string {
 }
 
 const REQUEST_TIMEOUT_MS = 15_000;
+
+/**
+ * Depois de uma escrita bem-sucedida o snapshot salvo pode ser anterior à
+ * mutação. Limpar o cache força a próxima leitura a esperar o servidor (em vez
+ * de mostrar o dado velho por até o TTL). Presença e autenticação não alteram
+ * dados de tela e ficam de fora.
+ */
+function isCacheNeutralMutation(path: string): boolean {
+  return path.includes('/presence/') || path.startsWith('/auth/');
+}
 
 /**
  * Resultado explícito do refresh. `unavailable` cobre rede/timeout/5xx/429 e
@@ -210,14 +222,28 @@ async function call<T>(path: string, init: Init = {}, allowRefresh = true): Prom
   let response: Response;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), init.timeoutMs ?? REQUEST_TIMEOUT_MS);
+  const method = init.method ?? 'GET';
+  const startedAt = Date.now();
   try {
     response = await fetch(`${API_BASE_URL}${path}`, {
-      method: init.method ?? 'GET',
+      method,
       headers,
       body: form ?? (init.body === undefined ? undefined : JSON.stringify(init.body)),
       signal: controller.signal,
     });
+    recordRequest({
+      method,
+      path,
+      durationMs: Date.now() - startedAt,
+      ok: response.ok,
+    });
   } catch (error) {
+    recordRequest({
+      method,
+      path,
+      durationMs: Date.now() - startedAt,
+      ok: false,
+    });
     if (error instanceof Error && error.name === 'AbortError') {
       throw new ApiError(0, 'request_timeout');
     }
@@ -288,6 +314,12 @@ async function call<T>(path: string, init: Init = {}, allowRefresh = true): Prom
         unauthorizedHandled = true;
       }
     }
+  }
+
+  if (response.ok && method !== 'GET' && !isCacheNeutralMutation(path)) {
+    // A escrita pode ter mudado qualquer recurso visível; a próxima leitura
+    // encontra cache vazio e espera o servidor, em vez de repetir o snapshot.
+    void cache.clearAll();
   }
 
   if (response.status === 204) {
