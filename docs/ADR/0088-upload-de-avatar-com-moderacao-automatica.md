@@ -56,6 +56,15 @@ moderação que "passa" quando o provedor cai é pior que não ter moderação.
 8. **Limite de corpo:** o middleware de corpo usa um teto próprio para o
    caminho de upload (5 MB + folga do multipart), sem afrouxar o limite global
    das demais rotas.
+9. **Cooldown de troca:** depois de haver foto armazenada, uma nova troca só é
+   aceita após `JOGA_AVATAR_CHANGE_COOLDOWN_DAYS` dias (padrão 5; `0` desliga),
+   contados a partir de `user_avatars.updated_at`. Vale para **upload** e para a
+   **importação do Instagram**: ambos recusam com `429 avatar_change_cooldown`,
+   `Retry-After` em segundos e `retry_at` ISO-8601 no `detail`. A checagem
+   acontece antes de decodificar a imagem, chamar Azure/storage ou baixar a
+   página do Instagram. O primeiro avatar (linha ausente ou `storage_key` nulo)
+   é sempre permitido. Leitura, listagem e exclusão do Instagram não aplicam a
+   regra.
 
 ## Consequências
 
@@ -63,7 +72,8 @@ moderação que "passa" quando o provedor cai é pior que não ter moderação.
   Supabase, e configurar as variáveis no ambiente; sem isso a flag fica
   `false` e o endpoint responde desligado.
 - Custo externo por upload moderado; o provedor é o único caminho de
-  publicação de foto de usuário.
+  publicação de foto de usuário. O cooldown de 5 dias limita a frequência de
+  chamadas por jogador à quota do Azure.
 - O adaptador Supabase é o mesmo contrato do local, então a rota de leitura de
   avatar e os testes não mudam de forma.
 - A importação do Instagram continua existindo até a decisão de removê-la.

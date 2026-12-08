@@ -353,6 +353,9 @@ class Settings(BaseSettings):
     avatar_nsfw_threshold: int = Field(default=2, ge=1, le=6)
     avatar_violence_threshold: int = Field(default=4, ge=1, le=6)
     avatar_moderation_timeout_seconds: int = Field(default=8, ge=1, le=30)
+    # Intervalo mínimo entre trocas de foto, em dias. 0 desliga. Protege a
+    # quota de moderação; o primeiro upload (sem foto) é sempre permitido.
+    avatar_change_cooldown_days: int = Field(default=5, ge=0, le=365)
 
     # Azure AI Content Safety (Image API). Sem valor padrão de segredo.
     azure_content_safety_endpoint: str | None = Field(default=None, max_length=500)

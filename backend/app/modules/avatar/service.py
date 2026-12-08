@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import math
 import uuid
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from urllib.parse import urlsplit
 
 from sqlalchemy.orm import Session
@@ -21,7 +22,7 @@ from app.modules.avatar.moderation import (
 )
 from app.modules.avatar.photos import InvalidAvatarImage, process_avatar
 from app.modules.identity.audit import record_audit
-from app.modules.identity.clock import utcnow
+from app.modules.identity.clock import ensure_utc, utcnow
 from app.modules.ratelimit.service import RateLimitExceeded, enforce
 from app.modules.venues.storage import PhotoNotFound, PhotoStorage, PhotoStorageError
 
@@ -29,6 +30,7 @@ IMPORT_MODE_DISABLED = "instagram_import_disabled"
 INSTAGRAM_IMPORT_MODE = "scrape"
 INSTAGRAM_SOURCE = "instagram_scrape"
 UPLOAD_SOURCE = "upload"
+AVATAR_CHANGE_COOLDOWN = "avatar_change_cooldown"
 
 USER_RATE_LIMIT = 5
 USER_RATE_WINDOW_SECONDS = 3600
@@ -46,6 +48,17 @@ class InstagramImportDisabled(AvatarError):
 
 class AvatarStorageUnavailable(AvatarError):
     """Falha no storage privado de avatar."""
+
+
+class AvatarChangeCooldown(AvatarError):
+    """Troca de foto antes do intervalo mínimo configurado."""
+
+    code = AVATAR_CHANGE_COOLDOWN
+
+    def __init__(self, *, retry_at: datetime, retry_after_seconds: int) -> None:
+        super().__init__("troca de avatar em cooldown")
+        self.retry_at = retry_at
+        self.retry_after_seconds = retry_after_seconds
 
 
 @dataclass(frozen=True)
@@ -101,6 +114,42 @@ def avatar_username(source_url: str | None) -> str | None:
     return segments[0] if len(segments) == 1 else None
 
 
+def _reject_change_during_cooldown(
+    session: Session,
+    *,
+    user_id: uuid.UUID,
+    row: UserAvatar | None,
+    cooldown_days: int,
+    moment: datetime,
+    action: str,
+) -> None:
+    """Recusa troca de foto dentro da janela; primeiro avatar é livre.
+
+    Só há cooldown para quem já tem foto publicada (``storage_key`` não nulo).
+    Linha de preset, linha ausente ou ``updated_at`` fora da janela passam. A
+    auditoria é registrada aqui para que o chamador persista a recusa.
+    """
+
+    if cooldown_days <= 0 or row is None or row.storage_key is None:
+        return
+    retry_at = ensure_utc(row.updated_at) + timedelta(days=cooldown_days)
+    if retry_at <= moment:
+        return
+    retry_after_seconds = max(1, math.ceil((retry_at - moment).total_seconds()))
+    record_audit(
+        session,
+        actor_user_id=user_id,
+        action=action,
+        resource_type="user_avatar",
+        resource_id=user_id,
+        details={"outcome": "rate_limited", "code": AVATAR_CHANGE_COOLDOWN},
+    )
+    raise AvatarChangeCooldown(
+        retry_at=retry_at,
+        retry_after_seconds=retry_after_seconds,
+    )
+
+
 def import_instagram_avatar(
     session: Session,
     *,
@@ -109,16 +158,29 @@ def import_instagram_avatar(
     importer: InstagramImporter,
     storage: PhotoStorage,
     ip_key: str | None,
+    cooldown_days: int = 0,
     now: datetime | None = None,
 ) -> AvatarView:
-    """Aplica rate limit, baixa, grava e substitui o avatar anterior.
+    """Aplica cooldown, rate limit, baixa, grava e substitui o avatar anterior.
 
     O chamador é responsável pelo commit/rollback. O arquivo novo é removido se
     a gravação no banco falhar; o arquivo antigo só é apagado depois do flush da
     linha nova para não deixar o perfil apontando para um arquivo inexistente.
     """
 
-    moment = now or utcnow()
+    moment = ensure_utc(now or utcnow())
+    row = session.get(UserAvatar, user_id)
+    old_key = row.storage_key if row is not None else None
+    # O cooldown do produto antecede rede e rate limit: recusa não baixa página
+    # nem incrementa o contador de importação.
+    _reject_change_during_cooldown(
+        session,
+        user_id=user_id,
+        row=row,
+        cooldown_days=cooldown_days,
+        moment=moment,
+        action="avatar.instagram_import",
+    )
     try:
         enforce(
             session,
@@ -177,8 +239,6 @@ def import_instagram_avatar(
         )
         raise AvatarStorageUnavailable from exc
 
-    row = session.get(UserAvatar, user_id)
-    old_key = row.storage_key if row is not None else None
     try:
         if row is None:
             row = UserAvatar(user_id=user_id)
@@ -235,17 +295,31 @@ def upload_avatar(
     moderator: ImageModerator,
     max_bytes: int,
     max_pixels: int,
+    cooldown_days: int = 0,
     now: datetime | None = None,
 ) -> AvatarView:
     """Valida, modera, grava e substitui o avatar anterior.
 
-    A ordem é deliberada: reencode antes da moderação (o provedor vê os bytes
-    exatos que seriam publicados), moderação antes do storage e storage antes do
-    banco. Reprovação ou falha da moderação não grava arquivo nem linha. O
-    chamador é responsável pelo commit/rollback.
+    A ordem é deliberada: cooldown antes de decodificar a imagem, reencode antes
+    da moderação (o provedor vê os bytes exatos que seriam publicados),
+    moderação antes do storage e storage antes do banco. Reprovação, cooldown ou
+    falha da moderação não grava arquivo nem linha. O chamador é responsável
+    pelo commit/rollback.
     """
 
-    moment = now or utcnow()
+    moment = ensure_utc(now or utcnow())
+    row = session.get(UserAvatar, user_id)
+    old_key = row.storage_key if row is not None else None
+
+    _reject_change_during_cooldown(
+        session,
+        user_id=user_id,
+        row=row,
+        cooldown_days=cooldown_days,
+        moment=moment,
+        action="avatar.upload",
+    )
+
     try:
         processed = process_avatar(raw, max_bytes=max_bytes, max_pixels=max_pixels)
     except InvalidAvatarImage:
@@ -298,8 +372,6 @@ def upload_avatar(
         )
         raise AvatarStorageUnavailable from exc
 
-    row = session.get(UserAvatar, user_id)
-    old_key = row.storage_key if row is not None else None
     try:
         if row is None:
             row = UserAvatar(user_id=user_id)
@@ -399,6 +471,8 @@ def read_avatar_content(
 
 
 __all__ = [
+    "AVATAR_CHANGE_COOLDOWN",
+    "AvatarChangeCooldown",
     "AvatarError",
     "AvatarStorageUnavailable",
     "AvatarView",

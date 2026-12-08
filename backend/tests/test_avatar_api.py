@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -59,11 +60,16 @@ class RaisingImporter:
         raise self.error
 
 
-def avatar_settings(tmp_path: object, mode: str = "scrape") -> Settings:
+def avatar_settings(
+    tmp_path: object,
+    mode: str = "scrape",
+    cooldown_days: int = 5,
+) -> Settings:
     return Settings(
         _env_file=None,
         environment="test",
         instagram_import_mode=mode,
+        avatar_change_cooldown_days=cooldown_days,
         media_root=str(tmp_path),
     )
 
@@ -202,6 +208,11 @@ def test_flag_off_returns_404_without_network(avatar_api: AvatarApi) -> None:
 def test_rate_limit_is_five_per_hour(avatar_api: AvatarApi) -> None:
     api = avatar_api
     user_id, token = make_user_with_tokens(api.session, api.settings)
+    # O cooldown de troca de foto tem teste próprio; aqui isolamos o limitador
+    # de tentativas de importação.
+    api.client.app.dependency_overrides[get_settings] = lambda: avatar_settings(
+        api.tmp_path, cooldown_days=0
+    )
 
     for _ in range(5):
         response = api.client.post(
@@ -220,6 +231,65 @@ def test_rate_limit_is_five_per_hour(avatar_api: AvatarApi) -> None:
         )
     ).all()
     assert any((event.details or {}).get("outcome") == "rate_limited" for event in audits)
+
+
+def test_import_respects_change_cooldown(avatar_api: AvatarApi) -> None:
+    api = avatar_api
+    user_id, token = make_user_with_tokens(api.session, api.settings)
+
+    first = api.client.post(f"{BASE}/instagram", json={"url": PAGE_URL}, headers=bearer(token))
+    assert first.status_code == 200, first.text
+    row = api.session.get(UserAvatar, user_id)
+    assert row is not None and row.storage_key is not None
+    old_key = row.storage_key
+    stored = sorted(api.storage.root.glob("*.jpg"))
+    assert api.importer.calls == [PAGE_URL]
+
+    before = datetime.now(UTC)
+    second = api.client.post(f"{BASE}/instagram", json={"url": PAGE_URL}, headers=bearer(token))
+
+    assert second.status_code == 429
+    detail = second.json()["detail"]
+    assert detail["code"] == "avatar_change_cooldown"
+    retry_at = datetime.fromisoformat(detail["retry_at"])
+    assert retry_at.tzinfo is not None and retry_at > before
+    retry_after = int(second.headers["retry-after"])
+    assert 0 < retry_after <= 5 * 86400
+
+    # Nada foi baixado nem gravado; a linha e o arquivo continuam os primeiros.
+    assert api.importer.calls == [PAGE_URL]
+    assert sorted(api.storage.root.glob("*.jpg")) == stored
+    api.session.refresh(row)
+    assert row.storage_key == old_key
+
+
+def test_import_allowed_after_cooldown(avatar_api: AvatarApi) -> None:
+    api = avatar_api
+    user_id, token = make_user_with_tokens(api.session, api.settings)
+
+    first = api.client.post(f"{BASE}/instagram", json={"url": PAGE_URL}, headers=bearer(token))
+    assert first.status_code == 200, first.text
+    row = api.session.get(UserAvatar, user_id)
+    assert row is not None
+
+    row.updated_at = datetime.now(UTC) - timedelta(days=6)
+    api.session.commit()
+
+    second = api.client.post(f"{BASE}/instagram", json={"url": PAGE_URL}, headers=bearer(token))
+    assert second.status_code == 200, second.text
+
+
+def test_zero_cooldown_disables_import_rule(avatar_api: AvatarApi) -> None:
+    api = avatar_api
+    _, token = make_user_with_tokens(api.session, api.settings)
+    api.client.app.dependency_overrides[get_settings] = lambda: avatar_settings(
+        api.tmp_path, cooldown_days=0
+    )
+
+    first = api.client.post(f"{BASE}/instagram", json={"url": PAGE_URL}, headers=bearer(token))
+    assert first.status_code == 200, first.text
+    second = api.client.post(f"{BASE}/instagram", json={"url": PAGE_URL}, headers=bearer(token))
+    assert second.status_code == 200, second.text
 
 
 def test_private_profile_maps_to_409(avatar_api: AvatarApi) -> None:

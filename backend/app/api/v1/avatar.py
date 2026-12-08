@@ -37,6 +37,7 @@ from app.modules.avatar.photos import InvalidAvatarImage
 from app.modules.avatar.public import PUBLIC_AVATAR_URL
 from app.modules.avatar.service import (
     IMPORT_MODE_DISABLED,
+    AvatarChangeCooldown,
     AvatarStorageUnavailable,
     AvatarView,
     avatar_username,
@@ -117,6 +118,19 @@ def _error(status_code: int, code: str) -> HTTPException:
     return HTTPException(status_code=status_code, detail={"code": code})
 
 
+def _cooldown_error(exc: AvatarChangeCooldown) -> HTTPException:
+    """Mesma resposta para qualquer troca de foto dentro da janela."""
+
+    return HTTPException(
+        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+        detail={
+            "code": exc.code,
+            "retry_at": exc.retry_at.isoformat(),
+        },
+        headers={"Retry-After": str(exc.retry_after_seconds)},
+    )
+
+
 def _api_source(source: str) -> str:
     """Contrato público usa ``instagram``; o banco guarda ``instagram_scrape``."""
 
@@ -162,8 +176,14 @@ async def upload_my_avatar(
             moderator=moderator,
             max_bytes=settings.avatar_upload_max_bytes,
             max_pixels=settings.avatar_upload_max_pixels,
+            cooldown_days=settings.avatar_change_cooldown_days,
         )
         session.commit()
+    except AvatarChangeCooldown as exc:
+        # A auditoria da recusa é persistida; nada foi decodificado nem enviado
+        # ao provedor de moderação.
+        session.commit()
+        raise _cooldown_error(exc) from None
     except InvalidAvatarImage:
         # A auditoria da recusa é persistida; nenhum arquivo é gravado.
         session.commit()
@@ -223,8 +243,13 @@ def import_my_instagram_avatar(
             importer=importer,
             storage=storage,
             ip_key=request_ip_hash(request, settings),
+            cooldown_days=settings.avatar_change_cooldown_days,
         )
         session.commit()
+    except AvatarChangeCooldown as exc:
+        # Persiste a auditoria da recusa; nenhuma página é baixada.
+        session.commit()
+        raise _cooldown_error(exc) from None
     except RateLimitExceeded as exc:
         # Persiste o contador e a auditoria da tentativa recusada.
         session.commit()

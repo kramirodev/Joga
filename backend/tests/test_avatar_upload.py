@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from io import BytesIO
 
 import httpx
@@ -62,11 +63,17 @@ class RecordingModerator:
             raise self.error
 
 
-def upload_settings(tmp_path: object, *, enabled: bool = True) -> Settings:
+def upload_settings(
+    tmp_path: object,
+    *,
+    enabled: bool = True,
+    cooldown_days: int = 5,
+) -> Settings:
     return Settings(
         _env_file=None,
         environment="test",
         avatar_upload_enabled=enabled,
+        avatar_change_cooldown_days=cooldown_days,
         azure_content_safety_endpoint=AZURE_ENDPOINT,
         azure_content_safety_key="test-azure-key",
         media_root=str(tmp_path),
@@ -345,6 +352,11 @@ def test_oversized_file_returns_stable_code(upload_api: UploadApi) -> None:
 def test_replacing_avatar_deletes_previous_object(upload_api: UploadApi) -> None:
     api = upload_api
     user_id, token = api.user()
+    # A troca imediata é justamente o comportamento sob teste; o cooldown tem
+    # cobertura própria e aqui é desligado.
+    api.client.app.dependency_overrides[get_settings] = lambda: upload_settings(
+        api.tmp_path, cooldown_days=0
+    )
 
     first = api.client.post(BASE, files=files(image_bytes()), headers=bearer(token))
     assert first.status_code == 200, first.text
@@ -365,6 +377,92 @@ def test_replacing_avatar_deletes_previous_object(upload_api: UploadApi) -> None
     with pytest.raises(PhotoNotFound):
         api.storage.read(old_key)
     assert api.storage.read(first_row.storage_key)
+
+
+def test_second_upload_within_cooldown_is_rejected_before_processing(
+    upload_api: UploadApi,
+) -> None:
+    api = upload_api
+    user_id, token = api.user()
+
+    first = api.client.post(BASE, files=files(image_bytes()), headers=bearer(token))
+    assert first.status_code == 200, first.text
+    row = api.session.get(UserAvatar, user_id)
+    assert row is not None and row.storage_key is not None
+    stored = sorted(api.storage.root.glob("*.jpg"))
+
+    moderator = RecordingModerator()
+    api.client.app.dependency_overrides[get_avatar_moderator] = lambda: moderator
+
+    before = datetime.now(UTC)
+    # Bytes inválidos: se a decodificação acontecesse antes do cooldown, o
+    # código seria ``invalid_avatar_image``.
+    response = api.client.post(BASE, files=files(b"not-an-image"), headers=bearer(token))
+
+    assert response.status_code == 429
+    detail = response.json()["detail"]
+    assert detail["code"] == "avatar_change_cooldown"
+    retry_at = datetime.fromisoformat(detail["retry_at"])
+    assert retry_at.tzinfo is not None
+    assert retry_at > before
+    assert retry_at <= before + timedelta(days=5, seconds=5)
+    retry_after = int(response.headers["retry-after"])
+    assert 0 < retry_after <= 5 * 86400
+
+    # Nada foi decodificado, moderado ou gravado.
+    assert moderator.calls == []
+    assert sorted(api.storage.root.glob("*.jpg")) == stored
+    api.session.refresh(row)
+    assert row.storage_key is not None
+    assert api.client.get(BASE, headers=bearer(token)).json()["source"] == "upload"
+
+
+def test_upload_allowed_after_cooldown(upload_api: UploadApi) -> None:
+    api = upload_api
+    user_id, token = api.user()
+
+    first = api.client.post(BASE, files=files(image_bytes()), headers=bearer(token))
+    assert first.status_code == 200, first.text
+    row = api.session.get(UserAvatar, user_id)
+    assert row is not None
+
+    row.updated_at = datetime.now(UTC) - timedelta(days=6)
+    api.session.commit()
+
+    second = api.client.post(
+        BASE,
+        files=files(image_bytes(size=(600, 900))),
+        headers=bearer(token),
+    )
+    assert second.status_code == 200, second.text
+
+
+def test_zero_cooldown_disables_rule(upload_api: UploadApi) -> None:
+    api = upload_api
+    _, token = api.user()
+    api.client.app.dependency_overrides[get_settings] = lambda: upload_settings(
+        api.tmp_path, cooldown_days=0
+    )
+
+    first = api.client.post(BASE, files=files(image_bytes()), headers=bearer(token))
+    assert first.status_code == 200, first.text
+    second = api.client.post(BASE, files=files(image_bytes(size=(600, 900))), headers=bearer(token))
+    assert second.status_code == 200, second.text
+
+
+def test_row_without_stored_photo_is_always_allowed(upload_api: UploadApi) -> None:
+    api = upload_api
+    user_id, token = api.user()
+    api.session.add(UserAvatar(user_id=user_id, source="preset", updated_at=datetime.now(UTC)))
+    api.session.commit()
+
+    response = api.client.post(BASE, files=files(image_bytes()), headers=bearer(token))
+
+    assert response.status_code == 200, response.text
+    row = api.session.get(UserAvatar, user_id)
+    assert row is not None
+    assert row.source == "upload"
+    assert row.storage_key is not None
 
 
 def test_moderation_errors_are_explicit() -> None:
