@@ -11,6 +11,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.api.v1.auth import get_current_session
+from app.core.config import Settings, get_settings
 from app.infrastructure.database.dependency import get_session
 from app.modules.identity.sessions import AuthenticatedSession
 from app.modules.venues.discovery import (
@@ -155,6 +156,7 @@ def list_bookable_venues(
     current: Annotated[AuthenticatedSession, Depends(get_current_session)],
     session: Annotated[Session, Depends(get_session)],
     storage: Annotated[PhotoStorage, Depends(get_photo_storage)],
+    settings: Annotated[Settings, Depends(get_settings)],
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=50)] = 20,
     city: Annotated[str | None, Query(max_length=120)] = None,
@@ -162,12 +164,16 @@ def list_bookable_venues(
     sport_id: Annotated[UUID | None, Query()] = None,
     covered: Annotated[bool | None, Query()] = None,
     max_distance_km: Annotated[int | None, Query(ge=1, le=100)] = None,
+    include_below_cut: Annotated[bool, Query()] = False,
 ) -> VenueCardListResponse:
     """Estabelecimentos ativos com quadra, agenda e filtros aplicados no servidor.
 
     ``max_distance_km`` exige região gravada do usuário; sem ela responde
     ``422 region_required``. Estabelecimentos sem coordenada são excluídos
-    quando o filtro de distância está ativo.
+    quando o filtro de distância está ativo. O corte de confiabilidade só
+    vale com ``JOGA_VENUE_TRUST_ENFORCEMENT_ENABLED`` ligada (ADR 0090 §5.4,
+    desligada por padrão); ``include_below_cut`` inclui os estabelecimentos
+    abaixo do corte quando o efeito está ativo, sem revelar o número.
     """
     service = _service(session, storage)
     try:
@@ -180,6 +186,8 @@ def list_bookable_venues(
             sport_id=sport_id,
             covered=covered,
             max_distance_km=max_distance_km,
+            include_below_cut=include_below_cut,
+            enforce_trust=settings.venue_trust_enforcement_enabled,
         )
     except Exception as exc:  # noqa: BLE001
         raise _handle(exc) from None
