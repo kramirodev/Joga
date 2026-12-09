@@ -52,7 +52,7 @@ arquivos de origem (arquivados) e o conflito fica registrado aqui.
 | C2 | `docs/ADR/0070-assinatura-*` × `docs/decisions/2026-11-28-catalogo-mensal-e-passe.md` | Tamanhos 20/40/60 × 20/40/70; semestral 40 × passe separado. | ABERTA | Preservar; exige ADR de catálogo. |
 | C3 | `docs/ADR/0070-assinatura-*` §8.1 + CDC art. 49 × `docs/decisions/2026-11-28-catalogo-mensal-e-passe.md` | Reembolso integral em 7 dias × reembolso proporcional ao não usado. | ABERTA | A própria decisão registra o conflito; parecer confirma que a regra proporcional é proposta. Não implementar sem parecer. |
 | C4 | ADR 0043 §2 × ADR 0070 × decisão de 28/11 | Passe: 10/20/30/50 a R$ 3,25 × passe de temporada R$ 42,50. | ABERTA | Três camadas; preservar e formalizar em ADR. |
-| C5 | `docs/architecture/DATA_MODEL.md:228` × ADR 0046 | Troféus em casuais × somente ranqueadas. | RESOLVIDA por 0046 | Manter a leitura da 0046; o texto técnico antigo fica no arquivo histórico. |
+| C5 | `docs/DATA_MODEL.md:228` × ADR 0046 | Troféus em casuais × somente ranqueadas. | RESOLVIDA por 0046 | Manter a leitura da 0046; o texto técnico antigo fica no arquivo histórico. |
 | C6 | ADR 0052 × ADR 0055 | Quadra pública com receita própria × gratuita. | RESOLVIDA por 0055 | 0052 é histórico; não orienta implementação. |
 | C7 | ADR 0038 × ADR 0039 | Desistência sem reembolso × política consolidada. | RESOLVIDA por 0039 | 0038 é histórico. |
 | C8 | `founder/facts.md` 28/11 × 29/11 | Cartão só 1x × passe em até 3x. | ABERTA | O próprio `facts.md` registra a substituição; preservar as duas datas. |

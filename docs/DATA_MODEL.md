@@ -4,7 +4,7 @@
 **Data:** 17 de novembro de 2026<br>
 **Fonte:** migrations Alembic em `backend/migrations/versions/` e modelos SQLAlchemy em `backend/app/modules/`.<br>
 **Head de migrations:** `y8b9c0d1e2f3` (cadeia linear, 67 revisões).<br>
-**Natureza:** este documento substitui a versão incremental das Fases 3–4. Ele descreve o schema **existente**, não o alvo. O alvo financeiro da ADR 0049 está na Fase 14E.
+**Natureza:** este documento substitui a versão incremental das Fases 3–4. Ele descreve o schema **existente**, não o alvo. O alvo financeiro da ADR 0049 está na Fase 14E. O modelo futuro de confiabilidade comercial da quadra ([ADR 0090](ADR/0090-indice-de-confiabilidade-comercial-da-quadra.md)) está na §14 e é **PLANNED**: nada dele existe no banco.
 
 > **Regra de leitura.** O banco é a fonte da verdade. Este resumo existe para orientar leitura e revisão; a definição exata de colunas, tipos e constraints está nos modelos e migrations. Não usar este documento para `alembic revision --autogenerate`.
 
@@ -86,6 +86,8 @@
 **Constraints relevantes:** CNPJ válido; chave Pix tipada; `payout_status` em `pending/active/blocked`; foto só pública após revisão; vínculo `organization_venues.venue_id` único e opcional.
 
 **Lacunas conhecidas:** não existe `venue_payment_accounts`; o repasse é armazenado em `organizations`. Não há ACL por quadra. A tabela de faixas é hoje usada como preço; a ADR 0049 exige que ela seja apenas exibição/conversão, com preço do espaço + taxa persistidos na reserva (Fase 14E).
+
+**PLANNED (ADR 0090):** não existe score de confiabilidade da quadra. O modelo futuro — eventos append-only por `venue_space_id` e conta derivada, com estabelecimento e organização calculados por agregação — está na §14 e **não** foi criado.
 
 ---
 
@@ -293,3 +295,84 @@ receivable + evidência + prazo, sem clawback) e execução real na 14B.
 - E-mail e senha (ADR 0050): `x7a8b9c0d1e2` (`user_emails`, `email_deliveries`, `subject_type`) e `y8b9c0d1e2f3` (`user_passwords`, `password_reset`, `password_changed`).
 
 O head atual é `y8b9c0d1e2f3`. A validação de `alembic upgrade head`, `downgrade base` e `alembic check` deve ser feita com PostgreSQL real antes de declarar o schema estável.
+
+---
+
+## 14. Modelo planejado — confiabilidade comercial da quadra (PLANNED)
+
+> **PLANNED.** Nada desta seção existe no banco, em migration ou em modelo
+> SQLAlchemy. A decisão está na [ADR 0090](ADR/0090-indice-de-confiabilidade-comercial-da-quadra.md)
+> (**PLANNED_CONFIRMED**: aprovada, não implementada). Esta seção registra o
+> alvo para leitura e revisão; **não** gerar migration a partir dela.
+
+### 14.1 Duas tabelas novas, ambas aditivas
+
+| Tabela | Papel | Natureza |
+|---|---|---|
+| `venue_trust_events` | Evento append-only que alimenta o índice, sempre ligado a uma quadra | **Fonte** |
+| `venue_trust_accounts` | Score atual por quadra, reconstruível dos eventos | **Derivada/cache** |
+
+Não há tabela-fonte por estabelecimento ou organização. Esses scores são
+**agregações calculadas** das quadras (média ponderada por eventos com
+*shrinkage* para a média da rede), não uma segunda fonte de verdade.
+
+### 14.2 `venue_trust_events` (PLANNED)
+
+| Coluna | Tipo/papel |
+|---|---|
+| `id` | UUID, PK |
+| `ref` | Texto determinístico, **único** (idempotência) |
+| `venue_space_id` | UUID, FK para `venue_spaces`, obrigatório |
+| `organization_id` | UUID, FK para `organizations`, para auditoria/agregação |
+| `booking_id` | UUID, FK opcional para `bookings` |
+| `event_type` | Um dos seis eventos da ADR 0090 §2.10 |
+| `base_delta` | Inteiro da tabela de pesos, antes do multiplicador |
+| `multiplier` | Numérico da reincidência aplicada |
+| `effective_delta` | Numérico final do evento |
+| `occurred_at` | `timestamptz` do fato no servidor |
+| `created_at` | `timestamptz` da gravação |
+| `reversed_at` | `timestamptz` nulo ou da reversão |
+| `reversal_of_event_id` | UUID do evento revertido, quando for reversão |
+| `reversal_reason` | Texto interno, sem PII |
+| `decided_by_operator_id` | UUID do operador, quando houver decisão humana |
+| `source` | `system` ou `support` |
+| `algorithm_version` | Versão da régua de cálculo |
+
+Regras: append-only; correção é novo evento; `ref` única por evento; nenhum
+nome, contato, CPF, texto de chat ou coordenada precisa; evento de jogador
+(no-show/cancelamento do jogador) nunca é gravado como evento da quadra.
+
+### 14.3 `venue_trust_accounts` (PLANNED)
+
+| Coluna | Tipo/papel |
+|---|---|
+| `venue_space_id` | UUID, PK, FK para `venue_spaces` |
+| `score` | Numérico 0–100 com piso 20 e teto 100 |
+| `qualifying_events` | Inteiro; eventos qualificáveis na janela de 180 dias |
+| `computed_at` | `timestamptz` do cálculo |
+| `algorithm_version` | Versão da régua |
+| `status` | `active` ou `insufficient_sample` |
+
+Regras: cache derivado, reconstruível a partir de `venue_trust_events`; nunca
+editado à mão; não autoriza repasse nem substitui o evento.
+
+### 14.4 Agregação derivada (PLANNED)
+
+- **Estabelecimento:** média ponderada por eventos das quadras do
+  estabelecimento, com *shrinkage* para a média da rede quando a amostra é
+  pequena; só é lido como score próprio com **3 quadras com eventos**.
+- **Organização:** a mesma operação um grau acima, sobre os estabelecimentos
+  com score próprio; só é lida como score próprio com **3 estabelecimentos**.
+- Abaixo da amostra mínima, o valor é apenas a média encolhida e não é
+  promovido a score autônomo.
+- Se houver cache de agregação, ele é descartável e versionado; a fonte
+  continua sendo `venue_trust_events`.
+
+### 14.5 O que **não** muda
+
+- `bookings`, `booking_events`, `booking_timers`, `venue_blackouts`,
+  `venue_releases` e `financial_disputes` permanecem como estão; a
+  implementação futura **lê** esses fatos, não altera o significado deles.
+- `trust_events`/`trust_accounts` são do **jogador** (ADR 0041) e não são
+  reutilizados para a quadra.
+- Sem backfill de score e sem migration nesta fase.
