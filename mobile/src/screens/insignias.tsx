@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Image, Pressable, View } from 'react-native';
+import { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { Image, Pressable, StyleSheet, View } from 'react-native';
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
 import { api, ApiError } from '../api/client';
 import type { Insignia } from '../api/types';
 import { useApp } from '../state/app';
+import { insigniaCopy } from '../state/insigniaCopy';
 import { useNav, useTheme } from '../state/context';
 import {
   applyEquippedSlot,
@@ -48,24 +50,46 @@ function isNotFound(error: unknown): boolean {
 /** Arte da insígnia com fallback local quando o `art_ref` não tem asset. */
 function InsigniaArt({ item, size }: { item: Insignia; size: number }) {
   const { palette } = useTheme();
+  const gradientId = `insignia-lock-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  const locked = !item.earned;
   return (
     <InsigniaMark
       artRef={item.art_ref}
       code={item.code}
       name={item.name}
       size={size}
-      locked={!item.earned}
+      locked={locked}
       fallback={
         <View
           style={{
             width: size,
             height: size,
             borderRadius: Math.round(size * 0.22),
-            backgroundColor: palette.surface3,
+            backgroundColor: locked ? undefined : palette.surface3,
+            overflow: 'hidden',
             alignItems: 'center',
             justifyContent: 'center',
           }}
         >
+          {locked ? (
+            <Svg
+              pointerEvents="none"
+              style={StyleSheet.absoluteFill}
+              width={size}
+              height={size}
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
+            >
+              <Defs>
+                <LinearGradient id={gradientId} x1="0" y1="0" x2="1" y2="1">
+                  <Stop offset="0" stopColor={palette.surface3} />
+                  <Stop offset="0.52" stopColor={palette.surface2} />
+                  <Stop offset="1" stopColor={palette.surface3} />
+                </LinearGradient>
+              </Defs>
+              <Rect width="100%" height="100%" fill={`url(#${gradientId})`} />
+            </Svg>
+          ) : null}
           <Icon
             name={item.earned ? 'medal' : 'lock'}
             size={Math.round(size * 0.42)}
@@ -173,6 +197,10 @@ export function InsigniasScreen() {
   );
   const slots = useMemo(() => insigniaSlots(items), [items]);
   const selectedBadgeId = useMemo(() => equipableBadgeId(selected), [selected]);
+  const selectedCopy = useMemo(
+    () => insigniaCopy(selected?.description, selected?.criteria),
+    [selected],
+  );
   const equippedSlot = selected?.equipped_slot ?? null;
   const earned = earnedInsigniaCount(items);
 
@@ -271,7 +299,7 @@ export function InsigniasScreen() {
         <Card tone="flat" padding={16}>
           <EmptyState
             title="Coleção indisponível"
-            text="O servidor não entregou o catálogo de insígnias agora. Nada é mostrado como conquistado sem a coleção."
+            text="As insígnias não puderam ser carregadas agora. Nada é mostrado como conquistado até a coleção carregar."
             actions={
               <Btn
                 tone="primary"
@@ -368,7 +396,7 @@ export function InsigniasScreen() {
             </View>
             <Txt variant="tiny" style={{ marginTop: 8 }}>
               Equipar outra insígnia no mesmo espaço substitui a atual; o espaço também pode ficar
-              livre. O servidor confirma cada troca e cada remoção.
+              livre.
             </Txt>
           </Card>
 
@@ -476,8 +504,8 @@ export function InsigniasScreen() {
           </View>
 
           <Txt variant="tiny">
-            Toque para ver o critério. Insígnias bloqueadas não podem ser equipadas até o servidor
-            registrar a conquista.
+            Toque para ver o critério. Insígnias bloqueadas não podem ser equipadas até serem
+            conquistadas.
           </Txt>
         </>
       ) : null}
@@ -510,22 +538,26 @@ export function InsigniasScreen() {
               ) : null}
             </View>
 
-            <View style={{ gap: 6 }}>
-              <Txt variant="h3">Sobre</Txt>
-              <Txt variant="sub">{selected.description}</Txt>
-            </View>
+            {selectedCopy.about ? (
+              <View style={{ gap: 6 }}>
+                <Txt variant="h3">Sobre</Txt>
+                <Txt variant="sub">{selectedCopy.about}</Txt>
+              </View>
+            ) : null}
 
-            <View
-              style={{
-                gap: 6,
-                padding: 14,
-                borderRadius: 12,
-                backgroundColor: palette.surface2,
-              }}
-            >
-              <Txt variant="label">Como conquistar</Txt>
-              <Txt variant="sub">{selected.criteria}</Txt>
-            </View>
+            {selectedCopy.criteria ? (
+              <View
+                style={{
+                  gap: 6,
+                  padding: 14,
+                  borderRadius: 12,
+                  backgroundColor: palette.surface2,
+                }}
+              >
+                <Txt variant="label">Como conquistar</Txt>
+                <Txt variant="sub">{selectedCopy.criteria}</Txt>
+              </View>
+            ) : null}
 
             {selected.earned ? (
               <View style={{ gap: 8 }}>
@@ -604,8 +636,8 @@ export function InsigniasScreen() {
                   </>
                 ) : (
                   <Notice tone="blue" icon="info">
-                    O servidor registrou a conquista, mas não enviou o identificador necessário para
-                    equipar. Esta tela não adivinha o id — atualize a coleção em instantes.
+                    Esta conquista ainda não pode ser equipada. Atualize a coleção em instantes e
+                    tente de novo.
                   </Notice>
                 )}
                 {selected.earned && equippedSlot !== null ? (
@@ -662,8 +694,7 @@ export function InsigniasScreen() {
               </View>
             ) : (
               <Notice tone="blue" icon="lock">
-                Esta insígnia ainda não foi conquistada. Ela só pode ser equipada depois que o
-                servidor emitir a conquista.
+                Esta insígnia ainda não foi conquistada, então não pode ser equipada.
               </Notice>
             )}
           </>
