@@ -4,7 +4,14 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { InsightsCard, InsightsOverviewResponse } from "../../types";
+import type {
+  InsightsCard,
+  InsightsFamilyDetail,
+  InsightsFamilyIndex,
+  InsightsFamilyMetric,
+  InsightsFamilySummary,
+  InsightsOverviewResponse,
+} from "../../types";
 import { AdminInsightsPage } from "./AdminInsightsPage";
 
 const card = (
@@ -59,6 +66,217 @@ function jsonResponse(body: unknown, status = 200): Response {
     status,
     headers: { "Content-Type": "application/json" },
   });
+}
+
+const FAMILY_PERIOD = {
+  from: "2026-11-08T00:00:00.000Z",
+  to: "2026-12-08T00:00:00.000Z",
+};
+const FAMILY_FILTER_URL = `from=${encodeURIComponent(FAMILY_PERIOD.from)}&to=${encodeURIComponent(
+  FAMILY_PERIOD.to,
+)}`;
+const ORGANIZATION_ID = "11111111-2222-4333-8444-555555555555";
+
+const familySummary = (
+  family: InsightsFamilySummary["family"],
+  label: string,
+  metricsTotal: number,
+  metricsAvailable: number,
+  overrides: Partial<InsightsFamilySummary> = {},
+): InsightsFamilySummary => ({
+  family,
+  label,
+  available: true,
+  reason: null,
+  source: "postgres",
+  definition: `Definição de ${label}.`,
+  metrics_total: metricsTotal,
+  metrics_available: metricsAvailable,
+  ...overrides,
+});
+
+const familyIndex: InsightsFamilyIndex = {
+  generated_at: "2026-12-08T12:00:00Z",
+  families: [
+    familySummary("liquidity", "Liquidez", 4, 3),
+    familySummary("reservations_finance", "Reservas e financeiro", 3, 3),
+    familySummary("users_retention", "Usuários e retenção", 2, 2),
+    familySummary("quality", "Qualidade", 2, 2),
+    familySummary("notifications", "Notificações", 2, 1),
+    familySummary("venues_b2b", "Quadras B2B", 2, 2),
+  ],
+};
+
+const familyMetric = (
+  key: string,
+  label: string,
+  value: number | null,
+  unit: string,
+  overrides: Partial<InsightsFamilyMetric> = {},
+): InsightsFamilyMetric => ({
+  key,
+  label,
+  value,
+  unit,
+  source: "postgres",
+  available: true,
+  definition: `Definição de ${label}.`,
+  reason: null,
+  ...overrides,
+});
+
+const liquidityDetail: InsightsFamilyDetail = {
+  family: "liquidity",
+  label: "Liquidez",
+  available: true,
+  reason: null,
+  source: "postgres",
+  definition: "Fila, lobbies e partidas no período.",
+  period: FAMILY_PERIOD,
+  generated_at: "2026-12-08T12:00:00Z",
+  filters: { organization_id: null },
+  metrics: [
+    familyMetric("queue_entries_created", "Entradas na fila", 120, "count"),
+    familyMetric("queue_matched_rate", "Taxa de match da fila", 64.2, "percent"),
+    familyMetric("queue_wait_p90_seconds", "Espera p90", 95, "seconds"),
+    familyMetric("occupancy_rate", "Ocupação das quadras", null, "percent", {
+      available: false,
+      reason: "definition_pending",
+    }),
+  ],
+  breakdown: {
+    dimension: "day",
+    rows: [
+      {
+        bucket: "2026-12-01",
+        label: null,
+        values: {
+          queue_entries_created: 40,
+          queue_matched_rate: 70,
+          queue_wait_p90_seconds: 80,
+          occupancy_rate: null,
+        },
+      },
+      {
+        bucket: "2026-12-02",
+        label: null,
+        values: {
+          queue_entries_created: 35,
+          queue_matched_rate: 62.5,
+          queue_wait_p90_seconds: 95,
+          occupancy_rate: null,
+        },
+      },
+    ],
+    total: 45,
+    limit: 20,
+    offset: 0,
+  },
+};
+
+const reservationsDetail: InsightsFamilyDetail = {
+  family: "reservations_finance",
+  label: "Reservas e financeiro",
+  available: true,
+  reason: null,
+  source: "postgres",
+  definition: "Reservas confirmadas, GMV, comissão e reembolsos no período.",
+  period: FAMILY_PERIOD,
+  generated_at: "2026-12-08T12:00:00Z",
+  filters: { organization_id: null },
+  metrics: [
+    familyMetric("confirmed_bookings", "Reservas confirmadas", 56, "count"),
+    familyMetric("gmv_cents", "GMV", 123456, "cents"),
+    familyMetric("joga_revenue_cents", "Comissão/receita realizada", 12345, "cents"),
+  ],
+  breakdown: {
+    dimension: "day",
+    rows: [
+      {
+        bucket: "2026-12-01",
+        label: null,
+        values: { confirmed_bookings: 20, gmv_cents: 45678, joga_revenue_cents: 4567 },
+      },
+    ],
+    total: 1,
+    limit: 20,
+    offset: 0,
+  },
+};
+
+const qualityUnavailableDetail: InsightsFamilyDetail = {
+  family: "quality",
+  label: "Qualidade",
+  available: false,
+  reason: "source_not_available",
+  source: "postgres",
+  definition: "No-show, disputas e denúncias no período.",
+  period: FAMILY_PERIOD,
+  generated_at: "2026-12-08T12:00:00Z",
+  filters: { organization_id: null },
+  metrics: [
+    familyMetric("no_show_rate", "No-show", null, "percent", {
+      available: false,
+      reason: "source_not_available",
+    }),
+    familyMetric("average_rating", "Avaliação média", null, "score", {
+      available: false,
+      reason: "source_not_available",
+    }),
+  ],
+  breakdown: {
+    dimension: "day",
+    rows: [],
+    total: 0,
+    limit: 20,
+    offset: 0,
+  },
+};
+
+function familyHandler(): (url: URL) => Response {
+  return (url) => {
+    if (url.pathname === "/api/v1/admin/insights/overview") return jsonResponse(overview);
+    if (url.pathname === "/api/v1/admin/insights/families") return jsonResponse(familyIndex);
+    if (url.pathname.startsWith("/api/v1/admin/insights/families/")) {
+      const family = decodeURIComponent(url.pathname.split("/").at(-1) ?? "");
+      const offset = Number(url.searchParams.get("offset") ?? "0");
+      const organizationId = url.searchParams.get("organization_id");
+      if (family === "reservations_finance") {
+        return jsonResponse({
+          ...reservationsDetail,
+          filters: { organization_id: organizationId },
+          breakdown: { ...reservationsDetail.breakdown, offset },
+        });
+      }
+      if (family === "quality") return jsonResponse(qualityUnavailableDetail);
+      if (family === "users_retention") {
+        return jsonResponse({
+          ...liquidityDetail,
+          family: "users_retention",
+          label: "Usuários e retenção",
+        });
+      }
+      if (family === "notifications") {
+        return jsonResponse({
+          ...liquidityDetail,
+          family: "notifications",
+          label: "Notificações",
+        });
+      }
+      if (family === "venues_b2b") {
+        return jsonResponse({
+          ...liquidityDetail,
+          family: "venues_b2b",
+          label: "Quadras B2B",
+        });
+      }
+      return jsonResponse({
+        ...liquidityDetail,
+        breakdown: { ...liquidityDetail.breakdown, offset },
+      });
+    }
+    return jsonResponse({ detail: { code: "not_found" } }, 404);
+  };
 }
 
 type FetchMock = ReturnType<typeof vi.fn>;
@@ -240,5 +458,191 @@ describe("AdminInsightsPage", () => {
     expect(
       calls(fetchMock).filter((url) => url.pathname === "/api/v1/admin/insights/overview"),
     ).toHaveLength(1);
+  });
+
+  it("lista as seis famílias e busca o índice uma única vez", async () => {
+    const user = userEvent.setup();
+    const fetchMock = stubFetch(familyHandler());
+    renderPage(`/admin/insights?${FAMILY_FILTER_URL}&family=liquidity`);
+
+    const tablist = await screen.findByRole(
+      "tablist",
+      { name: "Famílias de insights" },
+      { timeout: 5000 },
+    );
+    const tabs = within(tablist).getAllByRole("tab");
+    expect(tabs).toHaveLength(6);
+    expect(tabs.map((tab) => tab.textContent)).toEqual([
+      "Liquidez",
+      "Reservas e financeiro",
+      "Usuários e retenção",
+      "Qualidade",
+      "Notificações",
+      "Quadras B2B",
+    ]);
+
+    await screen.findByRole("heading", { name: "Entradas na fila" }, { timeout: 5000 });
+    await user.click(within(tablist).getByRole("tab", { name: "Qualidade" }));
+    await screen.findByRole("heading", { name: "Qualidade" }, { timeout: 5000 });
+
+    const indexCalls = calls(fetchMock).filter(
+      (url) => url.pathname === "/api/v1/admin/insights/families",
+    );
+    expect(indexCalls).toHaveLength(1);
+
+    const familyCall = calls(fetchMock)
+      .filter((url) => url.pathname === "/api/v1/admin/insights/families/liquidity")
+      .at(-1);
+    expect(familyCall?.searchParams.get("from")).toBe(FAMILY_PERIOD.from);
+    expect(familyCall?.searchParams.get("to")).toBe(FAMILY_PERIOD.to);
+  });
+
+  it("renderiza métricas disponíveis, fonte, definição e detalhamento paginado", async () => {
+    const user = userEvent.setup();
+    const fetchMock = stubFetch(familyHandler());
+    renderPage(`/admin/insights?${FAMILY_FILTER_URL}&family=liquidity`);
+
+    const heading = await screen.findByRole(
+      "heading",
+      { name: "Entradas na fila" },
+      { timeout: 5000 },
+    );
+    const article = heading.closest("article") as HTMLElement;
+    expect(within(article).getByText("120")).toBeInTheDocument();
+    expect(within(article).getByText(/PostgreSQL/)).toBeInTheDocument();
+    expect(within(article).getByText("Definição de Entradas na fila.")).toBeInTheDocument();
+    expect(screen.getByText("64,2%")).toBeInTheDocument();
+    const waitArticle = screen
+      .getByRole("heading", { name: "Espera p90" })
+      .closest("article") as HTMLElement;
+    expect(within(waitArticle).getByText("1 min 35 s")).toBeInTheDocument();
+
+    const table = screen.getByRole("table", { name: /Detalhamento por dia/ });
+    expect(within(table).getByRole("rowheader", { name: "01/12/2026" })).toBeInTheDocument();
+    expect(within(table).getByText("40")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Próxima" }));
+    await waitFor(() => {
+      const last = calls(fetchMock)
+        .filter((url) => url.pathname === "/api/v1/admin/insights/families/liquidity")
+        .at(-1);
+      expect(last?.searchParams.get("offset")).toBe("20");
+      expect(last?.searchParams.get("limit")).toBe("20");
+    });
+  });
+
+  it("explica a família indisponível sem exibir zero como dado real", async () => {
+    const unavailableIndex: InsightsFamilyIndex = {
+      ...familyIndex,
+      families: familyIndex.families.map((summary) =>
+        summary.family === "quality"
+          ? {
+              ...summary,
+              available: false,
+              reason: "source_not_available",
+              metrics_available: 0,
+            }
+          : summary,
+      ),
+    };
+    stubFetch((url) => {
+      if (url.pathname === "/api/v1/admin/insights/overview") return jsonResponse(overview);
+      if (url.pathname === "/api/v1/admin/insights/families") {
+        return jsonResponse(unavailableIndex);
+      }
+      if (url.pathname === "/api/v1/admin/insights/families/quality") {
+        return jsonResponse(qualityUnavailableDetail);
+      }
+      return jsonResponse({ detail: { code: "not_found" } }, 404);
+    });
+    renderPage(`/admin/insights?${FAMILY_FILTER_URL}&family=quality`);
+
+    await screen.findByRole("heading", { name: "Qualidade" }, { timeout: 5000 });
+    expect(
+      await screen.findByText("Família indisponível.", {}, { timeout: 5000 }),
+    ).toBeInTheDocument();
+    const panel = screen.getByRole("tabpanel");
+    expect(within(panel).getAllByText("Aguardando instrumentação")).toHaveLength(2);
+    expect(
+      within(panel).getAllByText("A fonte deste indicador ainda não está disponível.").length,
+    ).toBeGreaterThanOrEqual(2);
+
+    const noShow = within(panel)
+      .getByRole("heading", { name: "No-show" })
+      .closest("article") as HTMLElement;
+    expect(within(noShow).queryByText("0")).not.toBeInTheDocument();
+    expect(screen.getByText(/Nenhuma linha de detalhamento/)).toBeInTheDocument();
+  });
+
+  it("mostra o filtro de organização apenas nas famílias que o suportam", async () => {
+    const user = userEvent.setup();
+    const fetchMock = stubFetch(familyHandler());
+    renderPage(`/admin/insights?${FAMILY_FILTER_URL}&family=liquidity`);
+
+    await screen.findByRole("heading", { name: "Entradas na fila" }, { timeout: 5000 });
+    expect(screen.queryByLabelText("Organização (ID)")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: "Reservas e financeiro" }));
+    const organizationField = await screen.findByLabelText(
+      "Organização (ID)",
+      {},
+      { timeout: 5000 },
+    );
+    await user.type(organizationField, ORGANIZATION_ID);
+    await user.click(screen.getByRole("button", { name: "Buscar" }));
+
+    await waitFor(() => {
+      const location = new URLSearchParams(screen.getByTestId("location").textContent ?? "");
+      expect(location.get("family")).toBe("reservations_finance");
+      expect(location.get("organization_id")).toBe(ORGANIZATION_ID);
+      expect(location.get("from")).toBe(FAMILY_PERIOD.from);
+      expect(location.get("to")).toBe(FAMILY_PERIOD.to);
+    });
+
+    await waitFor(() => {
+      const last = calls(fetchMock)
+        .filter((url) => url.pathname === "/api/v1/admin/insights/families/reservations_finance")
+        .at(-1);
+      expect(last?.searchParams.get("organization_id")).toBe(ORGANIZATION_ID);
+    });
+
+    await user.click(screen.getByRole("tab", { name: "Qualidade" }));
+    await waitFor(() =>
+      expect(screen.queryByLabelText("Organização (ID)")).not.toBeInTheDocument(),
+    );
+    const location = new URLSearchParams(screen.getByTestId("location").textContent ?? "");
+    expect(location.get("family")).toBe("quality");
+    expect(location.get("organization_id")).toBeNull();
+  });
+
+  it("mantém os dados anteriores quando a atualização da família falha", async () => {
+    const user = userEvent.setup();
+    let familyCalls = 0;
+    stubFetch((url) => {
+      if (url.pathname === "/api/v1/admin/insights/overview") return jsonResponse(overview);
+      if (url.pathname === "/api/v1/admin/insights/families") return jsonResponse(familyIndex);
+      if (url.pathname.startsWith("/api/v1/admin/insights/families/")) {
+        familyCalls += 1;
+        if (familyCalls === 1) return jsonResponse(liquidityDetail);
+        return jsonResponse({ detail: { code: "request_failed" } }, 500);
+      }
+      return jsonResponse({ detail: { code: "not_found" } }, 404);
+    });
+    renderPage(`/admin/insights?${FAMILY_FILTER_URL}&family=liquidity`);
+
+    await screen.findByRole("heading", { name: "Entradas na fila" }, { timeout: 5000 });
+    const panel = screen.getByRole("tabpanel");
+    await user.click(within(panel).getByRole("button", { name: /Atualizar/ }));
+
+    expect(
+      await within(panel).findByText(
+        /O servidor encontrou um erro ao processar a operação/,
+        {},
+        { timeout: 5000 },
+      ),
+    ).toBeInTheDocument();
+    expect(within(panel).getByRole("heading", { name: "Entradas na fila" })).toBeInTheDocument();
+    expect(within(panel).getByText("120")).toBeInTheDocument();
+    expect(within(panel).getByRole("button", { name: "Tentar novamente" })).toBeInTheDocument();
   });
 });
