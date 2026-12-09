@@ -38,16 +38,16 @@ export const TUTORIAL_STEPS: readonly TutorialStep[] = [
   {
     id: 'queue-how',
     route: 'queue',
-    anchors: ['queue-overview'],
+    anchors: ['queue-summary', 'queue-overview'],
     title: 'Como a busca funciona',
     body: 'A busca procura lobbies que combinam com seus critérios: esporte, nível e distância.',
   },
   {
     id: 'queue-edit',
     route: 'queue',
-    anchors: ['queue-edit'],
+    anchors: ['queue-search-form', 'queue-edit'],
     title: 'Editar a busca',
-    body: 'Em Editar busca você escolhe esporte, nível e quadra. Confirme para começar.',
+    body: 'Escolha esporte, nível e quadra. Confirme no fim para começar.',
   },
   {
     id: 'social-lobbies',
