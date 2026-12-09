@@ -53,6 +53,7 @@ import {
 import { AddWindowSheet } from '../ui/AddWindowSheet';
 import { DateField } from '../ui/DateField';
 import { TimeField } from '../ui/TimeField';
+import { TutorialAnchor } from '../ui/tutorialAnchors';
 import {
   Badge,
   Btn,
@@ -401,7 +402,10 @@ function Home() {
               : 'Agenda · livre'
         }
         actions={
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 2 }}>
+          <TutorialAnchor
+            id="home-search"
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 2 }}
+          >
             <Btn
               small
               block={false}
@@ -429,7 +433,7 @@ function Home() {
                 Detalhes
               </Btn>
             ) : null}
-          </View>
+          </TutorialAnchor>
         }
       />
 
@@ -2278,17 +2282,21 @@ function ProfileMe() {
           <View style={{ flexDirection: 'row', gap: 8 }}>
             <IconBtn icon="eye" label="Ver como outro jogador" onPress={openPublicProfile} />
             <IconBtn icon="share" label="Compartilhar cartão" onPress={() => setShareOpen(true)} />
-            <IconBtn icon="gear" label="Configurações" go="settings" />
+            <TutorialAnchor id="profile-settings">
+              <IconBtn icon="gear" label="Configurações" go="settings" />
+            </TutorialAnchor>
           </View>
         }
       >
-        <ProfileCard
-          data={cardData}
-          variant="own"
-          themeId={cardThemeId}
-          onPressAvatar={() => setAvatarOpen(true)}
-          onPressBadges={() => nav.go('badges')}
-        />
+        <TutorialAnchor id="profile-card">
+          <ProfileCard
+            data={cardData}
+            variant="own"
+            themeId={cardThemeId}
+            onPressAvatar={() => setAvatarOpen(true)}
+            onPressBadges={() => nav.go('badges')}
+          />
+        </TutorialAnchor>
 
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12 }}>
           <Pressable

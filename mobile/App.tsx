@@ -20,6 +20,9 @@ import { fontScaleFactor } from './src/accessibility';
 import { authConfig } from './src/auth/config';
 import { AppProvider, useApp } from './src/state/app';
 import { queueMatchDestination } from './src/state/queueRouting';
+import { TUTORIAL_STEPS, TUTORIAL_VERSION, shouldAutoStartTutorial } from './src/state/tutorial';
+import { loadTutorialSeen, saveTutorialSeen } from './src/state/tutorialStorage';
+import { TutorialOverlay } from './src/ui/TutorialOverlay';
 import {
   createStackEntry,
   sameParams,
@@ -789,11 +792,20 @@ function SuspendedScreen() {
 function Shell() {
   const app = useApp();
   const signedIn = !!app.session;
+  const userId = app.session?.userId ?? null;
   const [tabStacks, setTabStacks] = useState<TabStacks>(() => createStacks(signedIn));
   const [tab, setTab] = useState<TabKey>('jogar');
   const [modal, setModal] = useState<{ id: string; onConfirm?: () => void } | null>(null);
   const [toast, setToast] = useState<{ message: string; id: number } | null>(null);
   const toastSeq = useRef(0);
+  const [tutorialRun, setTutorialRun] = useState<{ userId: string; index: number } | null>(null);
+  /** Chave lida por conta; `version: null` = nunca viu. */
+  const [tutorialSeenState, setTutorialSeenState] = useState<{
+    userId: string | null;
+    version: number | null;
+  }>({ userId: null, version: null });
+  /** Evita reabrir na mesma sessão mesmo se a gravação local falhar. */
+  const tutorialDoneRef = useRef(false);
   const showToast = useCallback((message: string) => {
     toastSeq.current += 1;
     setToast({ message, id: toastSeq.current });
@@ -822,6 +834,13 @@ function Shell() {
     () => stack[stack.length - 1] ?? FALLBACK_ENTRIES[signedIn ? 'home' : 'welcome'],
     [stack, signedIn],
   );
+  const tutorialIndex = tutorialRun?.userId === userId ? tutorialRun.index : null;
+  const tutorialSeen =
+    tutorialSeenState.userId === userId
+      ? userId === null
+        ? null
+        : tutorialSeenState.version
+      : undefined;
   const screen = REGISTRY[current.id] ?? REGISTRY.welcome;
   const showTabBar =
     !app.suspended &&
@@ -924,6 +943,117 @@ function Shell() {
     },
     [anim, reducedMotion],
   );
+
+  // Tutorial guiado: a chave é por conta. Logout limpa só a memória; a chave
+  // da conta continua no aparelho para não repetir ao entrar de novo.
+  useEffect(() => {
+    tutorialDoneRef.current = false;
+    if (!userId) {
+      return;
+    }
+    let active = true;
+    void loadTutorialSeen(userId).then((version) => {
+      if (!active) {
+        return;
+      }
+      setTutorialSeenState({ userId, version });
+      // Tour concluído em outra sessão não reabre; um tour em andamento
+      // iniciado pelo "Rever" continua válido.
+      if (version !== null && version >= TUTORIAL_VERSION) {
+        setTutorialRun((current) => (current && current.userId === userId ? null : current));
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [userId]);
+
+  /** Navegação do tour: reset determinístico na tab da tela do passo. */
+  const openTutorialRoute = useCallback(
+    (route: string) => {
+      if (current.id === route) {
+        return;
+      }
+      const nextTab = REGISTRY[route]?.tab ?? tab;
+      setTab(nextTab);
+      setTabStacks((previous) => ({
+        ...previous,
+        [nextTab]: [createStackEntry(route)],
+      }));
+      beginTransition('enter', 'tab');
+    },
+    [beginTransition, current.id, tab],
+  );
+
+  const finishTutorial = useCallback(() => {
+    if (!userId) {
+      return;
+    }
+    tutorialDoneRef.current = true;
+    setTutorialRun(null);
+    setTutorialSeenState({ userId, version: TUTORIAL_VERSION });
+    AccessibilityInfo.announceForAccessibility('Tutorial encerrado.');
+    void saveTutorialSeen(userId);
+  }, [userId]);
+
+  const startTutorial = useCallback(() => {
+    if (!userId) {
+      return;
+    }
+    tutorialDoneRef.current = false;
+    setTutorialRun({ userId, index: 0 });
+    openTutorialRoute(TUTORIAL_STEPS[0].route);
+  }, [openTutorialRoute, userId]);
+
+  const nextTutorialStep = useCallback(() => {
+    if (!userId || tutorialIndex === null) {
+      return;
+    }
+    const next = tutorialIndex + 1;
+    if (next >= TUTORIAL_STEPS.length) {
+      finishTutorial();
+      return;
+    }
+    openTutorialRoute(TUTORIAL_STEPS[next].route);
+    setTutorialRun({ userId, index: next });
+  }, [finishTutorial, openTutorialRoute, tutorialIndex, userId]);
+
+  useEffect(() => {
+    if (tutorialDoneRef.current || !userId) {
+      return;
+    }
+    if (
+      !shouldAutoStartTutorial({
+        ready: app.ready,
+        signedIn,
+        hydrated: app.hydrated,
+        route: current.id,
+        seenVersion: tutorialSeen,
+        active: tutorialIndex !== null,
+        blocked: app.suspended || app.updateRequired || modal !== null || !!app.matchedEntry,
+        transitioning: phase !== 'idle',
+      })
+    ) {
+      return;
+    }
+    // Adia um tick para a Home terminar de medir; o cleanup cancela se algo
+    // mudar (modal, partida encontrada, troca de conta) antes do disparo.
+    const timer = setTimeout(() => setTutorialRun({ userId, index: 0 }), 0);
+    return () => clearTimeout(timer);
+  }, [
+    app.hydrated,
+    app.matchedEntry,
+    app.ready,
+    app.suspended,
+    app.updateRequired,
+    current.id,
+    modal,
+    phase,
+    signedIn,
+    tutorialIndex,
+    tutorialSeen,
+    userId,
+  ]);
 
   const nav = useMemo<NavValue>(
     () => ({
@@ -1051,12 +1181,17 @@ function Shell() {
       toast: (message) => {
         showToast(message);
       },
+      startTutorial,
     }),
-    [current, tab, canGoBack, screen.tab, stack, beginTransition, showToast],
+    [current, tab, canGoBack, screen.tab, stack, beginTransition, showToast, startTutorial],
   );
 
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      // Durante o tutorial o voltar é consumido: a única saída é "Pular".
+      if (tutorialIndex !== null) {
+        return true;
+      }
       if (modal) {
         setModal(null);
         return true;
@@ -1068,7 +1203,7 @@ function Shell() {
       return false;
     });
     return () => subscription.remove();
-  }, [modal, canGoBack, nav]);
+  }, [modal, canGoBack, nav, tutorialIndex]);
 
   // Presença global: um heartbeat a cada 60 s e ao voltar do background.
   // Erros são ignorados (backend antigo pode não ter a rota).
@@ -1287,7 +1422,11 @@ function Shell() {
             paddingTop: statusInset,
           }}
         >
-          <View style={{ flex: 1, position: 'relative' }}>
+          <View
+            style={{ flex: 1, position: 'relative' }}
+            accessibilityElementsHidden={tutorialIndex !== null}
+            importantForAccessibility={tutorialIndex !== null ? 'no-hide-descendants' : 'auto'}
+          >
             <View style={{ flex: 1, overflow: 'hidden', backgroundColor: palette.bg }}>
               {app.updateRequired ? (
                 <UpdateRequiredScreen />
@@ -1338,6 +1477,19 @@ function Shell() {
               onHide={() =>
                 setToast((currentToast) => (currentToast?.id === toast.id ? null : currentToast))
               }
+            />
+          ) : null}
+          {tutorialIndex !== null ? (
+            <TutorialOverlay
+              step={TUTORIAL_STEPS[tutorialIndex] ?? TUTORIAL_STEPS[0]}
+              index={tutorialIndex}
+              total={TUTORIAL_STEPS.length}
+              statusInset={statusInset}
+              bottomInset={showTabBar ? 78 + insets.bottom : insets.bottom}
+              transitioning={phase !== 'idle'}
+              onNext={nextTutorialStep}
+              onFinish={finishTutorial}
+              onSkip={finishTutorial}
             />
           ) : null}
         </View>

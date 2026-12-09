@@ -33,6 +33,7 @@ import { Kicker, Muted, ScreenHero, SectionTitle } from '../ui/editorial';
 import { displayFamily } from '../ui/theme';
 import { Icon } from '../ui/icons';
 import { Text } from '../ui/text';
+import { TutorialAnchor } from '../ui/tutorialAnchors';
 import { InsigniasScreen } from './insignias';
 import type { ScreenDef } from './types';
 
@@ -262,7 +263,8 @@ function Season() {
           </View>
         </View>
 
-        <View
+        <TutorialAnchor
+          id="season-progress"
           style={{
             paddingTop: 16,
             borderTopWidth: 1,
@@ -328,7 +330,7 @@ function Season() {
               </Text>
             </Pressable>
           </View>
-        </View>
+        </TutorialAnchor>
       </View>
 
       {seasonPassUnavailable ? (

@@ -48,6 +48,7 @@ import { cents, dateOnly, shortDateTime } from '../ui/datetime';
 import { catalogStatusLabel, paymentMethodLabel } from '../ui/catalog';
 import { ScreenHero, SectionTitle } from '../ui/editorial';
 import { Icon } from '../ui/icons';
+import { TutorialAnchor } from '../ui/tutorialAnchors';
 import {
   BAND_LABELS,
   BAND_ORDER,
@@ -587,31 +588,33 @@ function Wallet() {
         </Btn>
       }
     >
-      <ScreenHero
-        art="wallet"
-        artWidth={200}
-        artHeight={175}
-        artRight={-20}
-        titleWidth="52%"
-        title={`${wallet ? wallet.balance : '—'} INGRESSOS`}
-        titleSize={40}
-        kicker="Carteira · saldo disponível"
-        subtitle="Prontos para as próximas partidas"
-        actions={
-          <Btn
-            small
-            block={false}
-            tone="primary"
-            onPress={() => {
-              if (!gate('catalog-checkout')) {
-                nav.go('pass');
-              }
-            }}
-          >
-            Ver passe
-          </Btn>
-        }
-      />
+      <TutorialAnchor id="wallet-balance">
+        <ScreenHero
+          art="wallet"
+          artWidth={200}
+          artHeight={175}
+          artRight={-20}
+          titleWidth="52%"
+          title={`${wallet ? wallet.balance : '—'} INGRESSOS`}
+          titleSize={40}
+          kicker="Carteira · saldo disponível"
+          subtitle="Prontos para as próximas partidas"
+          actions={
+            <Btn
+              small
+              block={false}
+              tone="primary"
+              onPress={() => {
+                if (!gate('catalog-checkout')) {
+                  nav.go('pass');
+                }
+              }}
+            >
+              Ver passe
+            </Btn>
+          }
+        />
+      </TutorialAnchor>
 
       <Card padding={16}>
         <View

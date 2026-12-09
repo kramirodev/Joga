@@ -81,6 +81,7 @@ import { PulseDot } from '../ui/PulseDot';
 import { AuthHead, ScreenHero, SectionTitle } from '../ui/editorial';
 import { Icon } from '../ui/icons';
 import { Text } from '../ui/text';
+import { TutorialAnchor } from '../ui/tutorialAnchors';
 
 type QueueStep = 1 | 2;
 type QueueView = 'overview' | 'edit';
@@ -888,43 +889,45 @@ export function QueueScreen() {
           </View>
         ) : null}
         <Animated.View style={{ opacity: listOpacity }}>
-          <Card tone="blue">
-            <CardHeader
-              variant="label"
-              icon={<PulseDot color={palette.limeDeep} size={7} active={queue.length > 0} />}
-              title="Buscas ativas"
-              badge={<Badge>{queue.length}</Badge>}
-            />
-            <Txt variant="h2" style={{ marginTop: 4 }}>
-              {queue.length} {queue.length === 1 ? 'busca ativa' : 'buscas ativas'}
-            </Txt>
-            {queue.length > 0 ? (
-              <View style={{ marginTop: 8, gap: 4 }}>
-                {queue.map((entry) => (
-                  <Txt key={entry.id} variant="tiny">
-                    {formatName(catalog, entry.format_id)} · {modeLabel(entryMode(entry))}
-                    {entryLevelDetail(entry)}
-                  </Txt>
-                ))}
-              </View>
-            ) : null}
-            {oldestQueue ? (
-              <Txt variant="tiny" style={{ marginTop: 4, fontVariant: ['tabular-nums'] }}>
-                Mais antiga: {elapsed(oldestQueue, now)}
+          <TutorialAnchor id="queue-overview">
+            <Card tone="blue">
+              <CardHeader
+                variant="label"
+                icon={<PulseDot color={palette.limeDeep} size={7} active={queue.length > 0} />}
+                title="Buscas ativas"
+                badge={<Badge>{queue.length}</Badge>}
+              />
+              <Txt variant="h2" style={{ marginTop: 4 }}>
+                {queue.length} {queue.length === 1 ? 'busca ativa' : 'buscas ativas'}
               </Txt>
-            ) : null}
-            {matchedEntry ? (
-              <View style={{ marginTop: 10 }}>
-                <Txt variant="label">Partida encontrada</Txt>
-                <Txt variant="lead" weight="800">
-                  {formatName(catalog, matchedEntry.format_id)} ·{' '}
-                  {modeLabel(entryMode(matchedEntry))}
-                  {entryLevelDetail(matchedEntry)}
+              {queue.length > 0 ? (
+                <View style={{ marginTop: 8, gap: 4 }}>
+                  {queue.map((entry) => (
+                    <Txt key={entry.id} variant="tiny">
+                      {formatName(catalog, entry.format_id)} · {modeLabel(entryMode(entry))}
+                      {entryLevelDetail(entry)}
+                    </Txt>
+                  ))}
+                </View>
+              ) : null}
+              {oldestQueue ? (
+                <Txt variant="tiny" style={{ marginTop: 4, fontVariant: ['tabular-nums'] }}>
+                  Mais antiga: {elapsed(oldestQueue, now)}
                 </Txt>
-                <Txt variant="tiny">As outras buscas continuam aguardando.</Txt>
-              </View>
-            ) : null}
-          </Card>
+              ) : null}
+              {matchedEntry ? (
+                <View style={{ marginTop: 10 }}>
+                  <Txt variant="label">Partida encontrada</Txt>
+                  <Txt variant="lead" weight="800">
+                    {formatName(catalog, matchedEntry.format_id)} ·{' '}
+                    {modeLabel(entryMode(matchedEntry))}
+                    {entryLevelDetail(matchedEntry)}
+                  </Txt>
+                  <Txt variant="tiny">As outras buscas continuam aguardando.</Txt>
+                </View>
+              ) : null}
+            </Card>
+          </TutorialAnchor>
         </Animated.View>
         {queueNotice ? (
           <View style={{ gap: 8 }}>
@@ -936,9 +939,11 @@ export function QueueScreen() {
             </TextBtn>
           </View>
         ) : null}
-        <Btn tone="primary" icon="search" onPress={startEdit}>
-          Editar busca
-        </Btn>
+        <TutorialAnchor id="queue-edit">
+          <Btn tone="primary" icon="search" onPress={startEdit}>
+            Editar busca
+          </Btn>
+        </TutorialAnchor>
         <TextBtn onPress={() => nav.go('queue-search')}>Acompanhar busca</TextBtn>
       </Page>
     );
