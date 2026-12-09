@@ -2461,13 +2461,26 @@ function ResultReview() {
   );
 }
 
-function matchBadge(state: string) {
-  if (state === 'FINALIZED') return <Badge tone="green">FINALIZADA</Badge>;
-  if (state === 'DISPUTED' || state === 'RESULT_PENDING')
-    return <Badge tone="orange">EM ANÁLISE</Badge>;
-  if (state === 'CANCELLED' || state === 'EXPIRED' || state === 'VOIDED')
-    return <Badge>ENCERRADA</Badge>;
-  return <Badge tone="lime">CONFIRMADA</Badge>;
+/**
+ * A única ação que a partida pede agora (check-in, resultado ou honra). O
+ * resto do card é consulta: um botão por partida, sem fila de ações
+ * equivalentes.
+ */
+function nextMatchAction(match: MatchSummary): { label: string; go: string } | null {
+  if (match.state === 'PENDING_CONFIRMATION') {
+    return { label: 'Confirmar presença', go: 'lobby-t1' };
+  }
+  if (match.state === 'RESULT_PENDING' || match.state === 'DISPUTED') {
+    return { label: 'Relatar resultado', go: 'report-result' };
+  }
+  if (match.state === 'FINALIZED') {
+    const canHonor = honorWindowStatus(match) === 'open' && !honorRecordFor(match.id);
+    return canHonor ? { label: 'Honrar jogadores', go: 'honor' } : null;
+  }
+  if (match.state === 'CANCELLED' || match.state === 'EXPIRED' || match.state === 'VOIDED') {
+    return null;
+  }
+  return { label: 'Fazer check-in', go: 'checkin-pre' };
 }
 
 function Matches() {
@@ -2641,6 +2654,7 @@ function Matches() {
             const next = match.id === nextId;
             const participants = match.participants?.length ?? 0;
             const done = ['FINALIZED', 'CANCELLED', 'EXPIRED', 'VOIDED'].includes(match.state);
+            const action = nextMatchAction(match);
             return (
               <View key={match.id} style={{ gap: 4 }}>
                 <View
@@ -2728,85 +2742,43 @@ function Matches() {
                       {`${dateOnly(match.scheduled_start_at)} · ${stateLine(match.state)}`}
                     </Text>
                   </View>
-                  {!done ? (
-                    <View
-                      style={{
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 10,
-                      }}
-                    >
-                      {match.state === 'PENDING_CONFIRMATION' ? (
-                        <Btn
-                          small
-                          block={false}
-                          tone="primary"
-                          onPress={() => nav.go('lobby-t1', { matchId: match.id })}
-                        >
-                          Confirmar presença
-                        </Btn>
-                      ) : match.state === 'RESULT_PENDING' || match.state === 'DISPUTED' ? (
-                        <Btn
-                          small
-                          block={false}
-                          tone="primary"
-                          onPress={() => nav.go('report-result', { matchId: match.id })}
-                        >
-                          Relatar resultado
-                        </Btn>
-                      ) : (
-                        <Btn
-                          small
-                          block={false}
-                          tone="primary"
-                          onPress={() => nav.go('checkin-pre', { matchId: match.id })}
-                        >
-                          Fazer check-in
-                        </Btn>
-                      )}
-                      <Pressable
-                        onPress={() =>
-                          nav.go(match.state === 'FINALIZED' ? 'match-detail' : 'lobby-detail', {
-                            matchId: match.id,
-                          })
-                        }
-                        accessibilityRole="button"
-                        style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: action ? 'space-between' : 'flex-start',
+                      gap: 10,
+                    }}
+                  >
+                    {action ? (
+                      <Btn
+                        small
+                        block={false}
+                        tone="primary"
+                        onPress={() => nav.go(action.go, { matchId: match.id })}
                       >
-                        <Text
-                          style={{
-                            fontSize: 12.5,
-                            lineHeight: 17,
-                            fontWeight: '700',
-                            color: palette.muted,
-                          }}
-                        >
-                          Ver detalhes →
-                        </Text>
-                      </Pressable>
-                    </View>
-                  ) : (
+                        {action.label}
+                      </Btn>
+                    ) : null}
                     <Pressable
-                      onPress={() => nav.go('match-detail', { matchId: match.id })}
+                      onPress={() =>
+                        nav.go(done ? 'match-detail' : 'lobby-detail', { matchId: match.id })
+                      }
                       accessibilityRole="button"
-                      style={({ pressed }) => ({
-                        opacity: pressed ? 0.6 : 1,
-                        alignSelf: 'flex-start',
-                      })}
+                      style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
                     >
                       <Text
                         style={{
                           fontSize: 12.5,
                           lineHeight: 17,
                           fontWeight: '700',
-                          color: palette.ink,
+                          color: done ? palette.ink : palette.muted,
                         }}
                       >
-                        Resumo →
+                        {done ? 'Resumo →' : 'Ver detalhes →'}
                       </Text>
                     </Pressable>
-                  )}
+                  </View>
                 </View>
               </View>
             );
@@ -2829,85 +2801,11 @@ function Matches() {
           }
         />
       )}
-      <Pressable
-        onPress={() => nav.go('match-history')}
-        accessibilityRole="button"
-        style={({ pressed }) => ({
-          opacity: pressed ? 0.6 : 1,
-          alignSelf: 'flex-start',
-          paddingVertical: 6,
-        })}
-      >
-        <Text style={{ fontSize: 13, lineHeight: 18, fontWeight: '700', color: palette.muted }}>
-          Ver histórico completo →
-        </Text>
-      </Pressable>
-    </Page>
-  );
-}
-
-function MatchHistory() {
-  const nav = useNav();
-  const { palette } = useTheme();
-  const { matches } = useApp();
-  const rows = matches
-    .filter((match) => ['FINALIZED', 'CANCELLED', 'EXPIRED', 'VOIDED'].includes(match.state))
-    .map((match) => ({
-      id: match.id,
-      date: dateOnly(match.scheduled_start_at),
-      state: match.state,
-    }));
-  return (
-    <Page brandHeader title="Histórico">
-      <ChipRow>
-        <Chip on>Todas</Chip>
-        <Chip>Futebol 5x5</Chip>
-        <Chip>Vôlei 6x6</Chip>
-        <Chip>Ranqueada</Chip>
-      </ChipRow>
-      {rows.length ? (
-        <CardList>
-          {rows.map((row, index) => (
-            <ListRow
-              key={row.id}
-              last={index === rows.length - 1}
-              onPress={() => nav.go('match-detail', { matchId: row.id })}
-            >
-              <View style={{ flex: 1 }}>
-                <Row between>
-                  <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
-                    Partida
-                  </Text>
-                  <Txt variant="tiny">{row.date}</Txt>
-                </Row>
-                <Txt variant="tiny">
-                  {row.state === 'FINALIZED'
-                    ? 'Finalizada'
-                    : row.state === 'CANCELLED'
-                      ? 'Cancelada'
-                      : row.state === 'EXPIRED'
-                        ? 'Expirada'
-                        : 'Anulada'}
-                </Txt>
-              </View>
-              {matchBadge(row.state)}
-            </ListRow>
-          ))}
-        </CardList>
-      ) : (
-        <EmptyState
-          title="Nenhuma partida no histórico"
-          text="Partidas concluídas, canceladas ou expiradas aparecem aqui."
-          actions={
-            <Btn tone="primary" icon="search" onPress={() => nav.go('queue', { mode: 'casual' })}>
-              Buscar partida
-            </Btn>
-          }
-        />
-      )}
-      <Notice tone="blue" icon="info">
-        A divisão é recalculada na virada da temporada. O histórico permanece.
-      </Notice>
+      {tab === 'Histórico' ? (
+        <Notice tone="blue" icon="info">
+          A divisão é recalculada na virada da temporada. O histórico permanece.
+        </Notice>
+      ) : null}
     </Page>
   );
 }
@@ -2958,13 +2856,24 @@ function MatchDetail() {
   const checkedIn = participants.filter((item) => item.status === 'checked_in').length;
   const honorStatus = honorWindowStatus(match);
   const honorDone = !!honorRecordFor(match?.id);
+  // Volta de fato à lista: desempilha quando há pilha e usa a raiz de Partidas
+  // em deep link, sem depender de uma rota de histórico.
+  const backToMatches = () => {
+    if (nav.canGoBack) {
+      nav.back();
+      return;
+    }
+    nav.reset('matches');
+  };
   return (
     <Page
       brandHeader
       rightNode={<IconBtn icon="share" label="Compartilhar" modal="share" />}
       footer={
         <View style={{ gap: 12 }}>
-          <Btn onPress={() => nav.go('match-history')}>Voltar às partidas</Btn>
+          <Btn tone="ghost" onPress={backToMatches}>
+            Voltar às partidas
+          </Btn>
           <View
             style={{
               flexDirection: 'row',
@@ -3602,7 +3511,6 @@ export const venueScreens: ScreenDef[] = [
   { id: 'dispute', tab: 'jogar', hidden: true, render: () => <Dispute /> },
   { id: 'result-review', tab: 'jogar', render: () => <ResultReview /> },
   { id: 'matches', tab: 'partidas', render: () => <Matches /> },
-  { id: 'match-history', tab: 'partidas', render: () => <MatchHistory /> },
   { id: 'match-detail', tab: 'partidas', immersive: true, render: () => <MatchDetail /> },
   { id: 'honor', tab: 'partidas', immersive: true, render: () => <HonorScreen /> },
   { id: 'booking-history', tab: 'perfil', render: () => <BookingHistory /> },
