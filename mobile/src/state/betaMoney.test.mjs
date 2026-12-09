@@ -7,6 +7,11 @@ import {
   BETA_MONEY_MODAL_ID,
   BETA_MONEY_NOTICE,
   BETA_MONEY_ROUTES,
+  BETA_SUBSCRIPTION_BADGE,
+  BETA_SUBSCRIPTION_CTA,
+  BETA_SUBSCRIPTION_DETAIL,
+  BETA_SUBSCRIPTION_NOTICE,
+  BETA_SUBSCRIPTION_TITLE,
   betaMoneyBlocked,
   betaMoneyBlockedRoute,
 } from './betaMoney.ts';
@@ -45,4 +50,17 @@ test('modal da beta tem id, texto principal e linha de créditos', () => {
   assert.match(BETA_MONEY_NOTICE, /funções com dinheiro estão desabilitadas/i);
   assert.match(BETA_MONEY_NOTICE, /por enquanto/i);
   assert.match(BETA_MONEY_DETAIL, /ingressos e créditos continuam válidos/i);
+});
+
+test('assinatura mensal tem estado próprio de beta, sem "indisponível" genérico', () => {
+  assert.equal(BETA_SUBSCRIPTION_BADGE, 'EM BREVE');
+  assert.match(BETA_SUBSCRIPTION_TITLE, /em breve/i);
+  assert.match(BETA_SUBSCRIPTION_NOTICE, /depois do beta/i);
+  assert.match(BETA_SUBSCRIPTION_DETAIL, /bloqueada nesta versão/i);
+  assert.match(BETA_SUBSCRIPTION_DETAIL, /ingressos e o crédito antigo continuam valendo/i);
+  assert.equal(BETA_SUBSCRIPTION_CTA, 'Entender');
+  assert.doesNotMatch(BETA_SUBSCRIPTION_NOTICE, /indispon/i);
+  assert.doesNotMatch(BETA_SUBSCRIPTION_DETAIL, /indispon/i);
+  assert.equal(betaMoneyBlockedRoute('pass'), true);
+  assert.equal(betaMoneyBlockedRoute('checkout-pass'), true);
 });

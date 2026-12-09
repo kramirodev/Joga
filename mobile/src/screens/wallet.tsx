@@ -11,6 +11,14 @@ import type {
   TicketLot,
 } from '../api/types';
 import { useApp } from '../state/app';
+import {
+  BETA_SUBSCRIPTION_BADGE,
+  BETA_SUBSCRIPTION_CTA,
+  BETA_SUBSCRIPTION_DETAIL,
+  BETA_SUBSCRIPTION_NOTICE,
+  BETA_SUBSCRIPTION_TITLE,
+  betaMoneyBlockedRoute,
+} from '../state/betaMoney';
 import { useNav, useTheme } from '../state/context';
 import { PaymentPix, paymentState } from '../ui/PaymentPix';
 import { useBetaMoneyGate } from '../ui/betaMoney';
@@ -61,31 +69,27 @@ import type { ScreenDef } from './types';
 import { CatalogSubscriptionScreen } from './catalog';
 
 const TICKET_SALES_DISCONTINUED_TEXT =
-  'Os pacotes de ingressos foram substituídos pela assinatura. Escolha um plano para receber a franquia de cada ciclo.';
+  'Os pacotes de ingressos foram substituídos pela assinatura mensal. Ela chega depois do beta; seu crédito antigo continua válido.';
 
-const SUBSCRIPTION_DISABLED_TEXT =
-  'A compra e a assinatura estão indisponíveis nesta versão do JOGA. Seus ingressos e o crédito legado continuam válidos.';
+const SUBSCRIPTION_DISABLED_TEXT = `${BETA_SUBSCRIPTION_NOTICE} ${BETA_SUBSCRIPTION_DETAIL}`;
 
 function SubscriptionUnavailableState({ text }: { text: string }) {
-  const nav = useNav();
   const gate = useBetaMoneyGate();
   return (
     <Page brandHeader title="Ingressos">
       <StateScreen
         icon="wallet"
-        title="Assinatura indisponível"
+        title={BETA_SUBSCRIPTION_TITLE}
         text={text}
         actions={
           <>
             <Btn
               tone="primary"
               onPress={() => {
-                if (!gate('pass-subscribe')) {
-                  nav.go('pass');
-                }
+                gate('pass-subscribe');
               }}
             >
-              Ver planos
+              {BETA_SUBSCRIPTION_CTA}
             </Btn>
             <Btn tone="ghost" back>
               Voltar
@@ -176,8 +180,12 @@ function LegacySubscriptionCard({
     <Card tone={subscriptionActive ? 'lime' : 'surface'}>
       <Row between>
         <Txt variant="h3">Assinatura</Txt>
-        <Badge tone={subscriptionActive ? 'lime' : pass ? 'orange' : 'default'}>
-          {passStatusLabel(pass?.status)}
+        <Badge tone={subscriptionActive ? 'lime' : pass || passFailure ? 'orange' : 'default'}>
+          {pass
+            ? passStatusLabel(pass.status)
+            : passFailure
+              ? 'NÃO CARREGOU'
+              : BETA_SUBSCRIPTION_BADGE}
         </Badge>
       </Row>
       {pass ? (
@@ -212,7 +220,7 @@ function LegacySubscriptionCard({
               });
             }}
           >
-            {pass.status === 'pending' ? 'Continuar pagamento' : 'Gerenciar assinatura'}
+            {pass.status === 'pending' ? BETA_SUBSCRIPTION_CTA : 'Gerenciar assinatura'}
           </Btn>
         </>
       ) : passFailure ? (
@@ -228,17 +236,15 @@ function LegacySubscriptionCard({
       ) : (
         <>
           <Txt variant="tiny" style={{ marginTop: 4 }}>
-            Você ainda não tem assinatura. A franquia é entregue no ciclo e não acumula.
+            A assinatura mensal chega depois do beta. A franquia é entregue no ciclo e não acumula.
           </Txt>
           <Btn
-            tone="primary"
+            tone="ghost"
             onPress={() => {
-              if (!gate('pass-subscribe')) {
-                nav.go('pass');
-              }
+              gate('pass-subscribe');
             }}
           >
-            Ver planos
+            {BETA_SUBSCRIPTION_CTA}
           </Btn>
         </>
       )}
@@ -261,7 +267,7 @@ function CatalogSubscriptionCard({ catalog }: { catalog: BillingCatalog }) {
         <Row between>
           <Txt variant="h3">Assinatura</Txt>
           <Badge tone={active ? 'lime' : current ? 'orange' : 'default'}>
-            {catalogStatusLabel(current?.status)}
+            {current ? catalogStatusLabel(current.status) : BETA_SUBSCRIPTION_BADGE}
           </Badge>
         </Row>
         {current ? (
@@ -284,23 +290,24 @@ function CatalogSubscriptionCard({ catalog }: { catalog: BillingCatalog }) {
                 nav.go('catalog-manage', { kind: 'subscription', id: current.id });
               }}
             >
-              {active ? 'Gerenciar assinatura' : 'Continuar pagamento'}
+              {active ? 'Gerenciar assinatura' : BETA_SUBSCRIPTION_CTA}
             </Btn>
           </>
         ) : (
           <>
             <Txt variant="tiny" style={{ marginTop: 4 }}>
-              Escolha um plano mensal. A franquia cai todo mês e não acumula.
+              {BETA_SUBSCRIPTION_NOTICE}
+            </Txt>
+            <Txt variant="tiny" style={{ marginTop: 3 }}>
+              {BETA_SUBSCRIPTION_DETAIL}
             </Txt>
             <Btn
-              tone="primary"
+              tone="ghost"
               onPress={() => {
-                if (!gate('catalog-checkout')) {
-                  nav.go('pass');
-                }
+                gate('catalog-checkout');
               }}
             >
-              Ver planos
+              {BETA_SUBSCRIPTION_CTA}
             </Btn>
           </>
         )}
@@ -338,7 +345,7 @@ function CatalogSubscriptionCard({ catalog }: { catalog: BillingCatalog }) {
                 </Text>
               </View>
               <Txt variant="tiny" color="soft">
-                mensal
+                {BETA_SUBSCRIPTION_BADGE}
               </Txt>
             </ListRow>
           ))}
@@ -558,6 +565,7 @@ function Wallet() {
       brandHeader
       footer={
         <Btn
+          tone={pass ? 'primary' : 'ghost'}
           onPress={() => {
             if (gate(pass ? 'pass-manage' : 'pass-subscribe')) {
               return;
@@ -565,7 +573,7 @@ function Wallet() {
             nav.go(pass ? 'pass-manage' : 'pass');
           }}
         >
-          {pass ? 'Gerenciar Passe da Temporada' : 'Assinar Passe da Temporada'}
+          {pass ? 'Gerenciar assinatura' : 'Assinatura em breve'}
         </Btn>
       }
     >
@@ -617,20 +625,20 @@ function Wallet() {
                 color: palette.limeDeep,
               }}
             >
-              {`Passe Temporada ${pass?.plan_code ? pass.plan_code.slice(-2) : '04'}`}
+              {`Assinatura mensal${pass?.plan_label ? ` · ${pass.plan_label}` : ''}`}
             </Text>
             <Text style={{ fontSize: 14.5, lineHeight: 20, fontWeight: '800', color: palette.ink }}>
-              {pass ? `Status: ${pass.status}` : 'Status: Plano Grátis'}
+              {pass ? `Status: ${passStatusLabel(pass.status)}` : 'Em breve no beta'}
             </Text>
             <Text style={{ fontSize: 12.5, lineHeight: 17, color: palette.muted }}>
               {pass
                 ? `${pass.tickets_per_month} ingressos por mês · ${pass.deliveries.length} entregas`
-                : 'Assine para liberar a faixa completa e bônus'}
+                : BETA_SUBSCRIPTION_NOTICE}
             </Text>
           </View>
           <Pressable
             onPress={() => {
-              if (!gate('catalog-checkout')) {
+              if (!gate(pass ? 'pass-manage' : 'pass-subscribe')) {
                 nav.go('pass');
               }
             }}
@@ -645,7 +653,7 @@ function Wallet() {
             })}
           >
             <Text style={{ fontSize: 12, lineHeight: 15, fontWeight: '800', color: palette.onInk }}>
-              Ver planos
+              {pass ? 'Gerenciar' : BETA_SUBSCRIPTION_CTA}
             </Text>
           </Pressable>
         </View>
@@ -664,7 +672,7 @@ function Wallet() {
         <Card>
           <Row between>
             <Txt variant="h3">Assinatura</Txt>
-            <Badge tone="orange">INDISPONÍVEL</Badge>
+            <Badge tone="orange">NÃO CARREGOU</Badge>
           </Row>
           <Txt variant="tiny" style={{ marginTop: 4 }}>
             Não foi possível carregar os planos agora. Seu saldo e o crédito legado não foram
@@ -1058,18 +1066,16 @@ function InsufficientTickets() {
       <StateScreen
         icon="wallet"
         title="Ingressos insuficientes"
-        text={`Você precisa de ${needed} ingressos e tem ${availableLabel}. Os pacotes foram substituídos pela assinatura: escolha um plano para receber a franquia de cada ciclo. Seu crédito legado continua válido.`}
+        text={`Você precisa de ${needed} ingressos e tem ${availableLabel}. ${BETA_SUBSCRIPTION_NOTICE} ${BETA_SUBSCRIPTION_DETAIL}`}
         actions={
           <>
             <Btn
               tone="primary"
               onPress={() => {
-                if (!gate('pass-subscribe')) {
-                  nav.go('pass');
-                }
+                gate('pass-subscribe');
               }}
             >
-              Ver planos
+              {BETA_SUBSCRIPTION_CTA}
             </Btn>
             <Btn tone="ghost" back>
               Voltar
@@ -1084,6 +1090,7 @@ function InsufficientTickets() {
 function LegacyPass() {
   const { palette } = useTheme();
   const nav = useNav();
+  const gate = useBetaMoneyGate();
   const { pass, passPlans, loadPass } = useApp();
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
@@ -1150,6 +1157,9 @@ function LegacyPass() {
           Cobrança única por ciclo. A franquia cai mês a mês e expira no fim de cada ciclo.
         </Txt>
       </Card>
+      <Notice tone="blue" icon="lock">
+        {BETA_SUBSCRIPTION_NOTICE} {BETA_SUBSCRIPTION_DETAIL}
+      </Notice>
       {pass ? (
         <Card tone={pass.status === 'active' ? 'lime' : 'surface'}>
           <Row between>
@@ -1175,14 +1185,19 @@ function LegacyPass() {
       ) : null}
       <Row between>
         <Txt variant="h3">Planos</Txt>
-        <Txt variant="tiny">{plans.length} opções</Txt>
+        <Badge>{BETA_SUBSCRIPTION_BADGE}</Badge>
       </Row>
       <CardList>
         {plans.map((plan, index) => (
           <ListRow
             key={plan.code}
             last={index === plans.length - 1}
-            onPress={() => nav.go('checkout-pass', { planCode: plan.code })}
+            onPress={() => {
+              if (gate('pass-subscribe')) {
+                return;
+              }
+              nav.go('checkout-pass', { planCode: plan.code });
+            }}
           >
             <View style={{ flex: 1 }}>
               <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
@@ -1340,6 +1355,7 @@ function CheckoutPass() {
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [acceptingTerms, setAcceptingTerms] = useState(false);
   const created = useRef(false);
+  const blocked = betaMoneyBlockedRoute('checkout-pass');
 
   useEffect(() => {
     let active = true;
@@ -1368,6 +1384,9 @@ function CheckoutPass() {
   }, []);
 
   useEffect(() => {
+    if (blocked) {
+      return;
+    }
     if (!session || !emailReady || !email || !termsReady) {
       return;
     }
@@ -1458,7 +1477,19 @@ function CheckoutPass() {
         setCreating(false);
       }
     })();
-  }, [attempt, email, emailReady, nav, plan, planCode, session, terms, termsAccepted, termsReady]);
+  }, [
+    attempt,
+    blocked,
+    email,
+    emailReady,
+    nav,
+    plan,
+    planCode,
+    session,
+    terms,
+    termsAccepted,
+    termsReady,
+  ]);
 
   useEffect(() => {
     if (!subscription || !session) {
@@ -1553,6 +1584,10 @@ function CheckoutPass() {
       setAcceptingTerms(false);
     }
   };
+
+  if (blocked) {
+    return <SubscriptionUnavailableState text={SUBSCRIPTION_DISABLED_TEXT} />;
+  }
 
   if (errorCode === 'ticket_purchase_disabled') {
     return <SubscriptionUnavailableState text={SUBSCRIPTION_DISABLED_TEXT} />;
