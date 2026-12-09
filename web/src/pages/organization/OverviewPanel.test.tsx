@@ -4,7 +4,14 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { Booking, Organization, Venue } from "../../types";
+import type {
+  Booking,
+  CommissionResponse,
+  Organization,
+  OrganizationFinancialSummary,
+  Venue,
+} from "../../types";
+import { queryKeys } from "../../lib/query";
 import { OverviewPanel } from "./OverviewPanel";
 
 const organization: Organization = {
@@ -141,7 +148,6 @@ function stubApi({
         totals: {
           bookings: 1,
           venue_price_cents: 40000,
-          joga_fee_cents: 8000,
           total_cents: 48000,
         },
         limit: 1,
@@ -160,7 +166,6 @@ function stubApi({
         failed_cents: failedCents,
         disputed_cents: 5000,
         venue_price_cents: 40000,
-        joga_fee_cents: 8000,
         payments: 1,
         refunds: 0,
       });
@@ -171,10 +176,14 @@ function stubApi({
   return fetchMock;
 }
 
-function renderOverview(props: Partial<Parameters<typeof OverviewPanel>[0]> = {}) {
+function renderOverview(
+  props: Partial<Parameters<typeof OverviewPanel>[0]> = {},
+  seed?: (client: QueryClient) => void,
+) {
   const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
+  seed?.(queryClient);
   const onOpenTab = vi.fn();
   const onVerify = vi.fn();
   render(
@@ -226,8 +235,10 @@ describe("OverviewPanel — visão geral da organização", () => {
     stubApi();
     renderOverview();
 
-    expect(await screen.findByText(/Atualizado às \d{2}:\d{2}/)).toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveAttribute("aria-live", "polite");
+    expect((await screen.findAllByText(/Atualizado às \d{2}:\d{2}/)).length).toBeGreaterThan(0);
+    for (const status of screen.getAllByRole("status")) {
+      expect(status).toHaveAttribute("aria-live", "polite");
+    }
   });
 
   it("não inventa horário de atualização quando nenhuma consulta responde", async () => {
@@ -279,6 +290,84 @@ describe("OverviewPanel — visão geral da organização", () => {
     await user.click(pending);
     expect(onOpenTab).toHaveBeenCalledWith("financial", { receivableStatus: "PENDING" });
     expect(within(pending).getByText("Ver datas de liberação")).toBeInTheDocument();
+  });
+
+  it("abre as próximas reservas já filtradas por período e status", async () => {
+    stubApi();
+    const { onOpenTab } = renderOverview();
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole("button", { name: "Ver todas" }));
+
+    expect(onOpenTab).toHaveBeenCalledWith("bookings", {
+      status: "CONFIRMED",
+      from: expect.any(String),
+      to: expect.any(String),
+    });
+  });
+
+  it("usa o frescor da consulta de cada bloco, não o maior carimbo global", async () => {
+    const at = (hour: number, minute: number) => new Date(2020, 0, 1, hour, minute).getTime();
+    const summaryData: OrganizationFinancialSummary = {
+      charged_cents: 48000,
+      paid_cents: 48000,
+      refunded_cents: 0,
+      pending_cents: 0,
+      released_cents: 12000,
+      pending_release_cents: 40000,
+      reversed_cents: 0,
+      failed_cents: 0,
+      disputed_cents: 5000,
+      venue_price_cents: 40000,
+      payments: 1,
+      refunds: 0,
+    };
+    const commissionData: CommissionResponse = {
+      rows: [],
+      totals: {
+        bookings: 1,
+        venue_price_cents: 40000,
+        total_cents: 48000,
+      },
+      limit: 1,
+      offset: 0,
+    };
+    stubApi();
+    renderOverview({}, (client) => {
+      const now = new Date();
+      const monthFrom = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0).toISOString();
+      const monthTo = new Date(
+        now.getFullYear(),
+        now.getMonth() + 1,
+        0,
+        23,
+        59,
+        59,
+        999,
+      ).toISOString();
+      client.setQueryData(queryKeys.financialSummary("org-1"), summaryData, {
+        updatedAt: at(9, 2),
+      });
+      client.setQueryData(
+        [...queryKeys.commission("org-1", monthFrom, monthTo), 1],
+        commissionData,
+        { updatedAt: at(9, 0) },
+      );
+    });
+
+    await screen.findByText("2 solicitações aguardando resposta");
+
+    const kpis = document.querySelector(".overview-kpis") as HTMLElement;
+    // O KPI agrega três consultas: vale o carimbo mais antigo (comissão, 09:00),
+    // nunca o mais novo delas (resumo, 09:02).
+    expect(within(kpis).getByText("Atualizado às 09:00")).toBeInTheDocument();
+    expect(within(kpis).queryByText("Atualizado às 09:02")).not.toBeInTheDocument();
+
+    const summaryHeading = screen.getByRole("heading", { name: "Resumo financeiro da quadra" });
+    const summaryActions = summaryHeading
+      .closest(".section-heading")
+      ?.querySelector(".section-heading__actions") as HTMLElement;
+    expect(within(summaryActions).getByText("Atualizado às 09:02")).toBeInTheDocument();
   });
 
   it("mostra traço no KPI quando a consulta falha sem derrubar a página", async () => {
@@ -344,5 +433,46 @@ describe("OverviewPanel — visão geral da organização", () => {
 
     await user.click(await screen.findByRole("button", { name: "Ver contestações" }));
     expect(onOpenTab).toHaveBeenCalledWith("financial", { disputeStatus: "OPEN" });
+  });
+
+  it("no celular mostra a fila de atenção antes do resumo", async () => {
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn((query: string) => ({
+        matches: true,
+        media: query,
+        onchange: null,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    );
+    stubApi();
+    renderOverview();
+
+    expect(await screen.findByText("2 solicitações aguardando resposta")).toBeInTheDocument();
+
+    const attention = document.querySelector(".overview-attention");
+    const kpis = document.querySelector(".overview-kpis");
+    expect(attention).not.toBeNull();
+    expect(kpis).not.toBeNull();
+    expect(
+      attention!.compareDocumentPosition(kpis!) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("no desktop mantém o resumo antes da fila de atenção", async () => {
+    stubApi();
+    renderOverview();
+
+    expect(await screen.findByText("2 solicitações aguardando resposta")).toBeInTheDocument();
+
+    const attention = document.querySelector(".overview-attention");
+    const kpis = document.querySelector(".overview-kpis");
+    expect(
+      kpis!.compareDocumentPosition(attention!) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 });

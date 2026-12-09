@@ -281,8 +281,6 @@ export interface OrganizationFinancialSummary {
   disputed_cents: number;
   /** Valor do fornecedor. Nunca é receita do JOGA. */
   venue_price_cents: number;
-  /** Comissão de intermediação do JOGA. */
-  joga_fee_cents: number;
   payments: number;
   refunds: number;
 }
@@ -309,6 +307,11 @@ export interface Receivable {
   receipt_reference: string | null;
   dispute_deadline: string;
   reason: string | null;
+  /**
+   * Fuso do estabelecimento da reserva. O backend ainda não envia este campo em
+   * toda resposta; quando presente, todas as datas do repasse são exibidas nele.
+   */
+  timezone?: string | null;
 }
 
 export interface ReceivableListResponse {
@@ -398,6 +401,8 @@ export interface FinancialDispute {
   created_by: string | null;
   created_at: string;
   updated_at: string;
+  /** Fuso do estabelecimento; opcional enquanto o backend não o envia. */
+  timezone?: string | null;
 }
 
 export interface FinancialDisputeListResponse {
@@ -420,7 +425,6 @@ export interface CommissionRow {
 export interface CommissionTotals {
   bookings: number;
   venue_price_cents: number;
-  joga_fee_cents: number;
   total_cents: number;
 }
 
@@ -1108,6 +1112,35 @@ export interface FinanceEventFilters {
 export interface FinanceExportFile {
   blob: Blob;
   filename: string;
+}
+
+/**
+ * Evento de negócio do read model administrativo (`/admin/events`).
+ * O servidor já remove PII; `properties` carrega apenas códigos estáveis.
+ */
+export interface ActivityEvent {
+  id: string;
+  source: string;
+  type: string;
+  occurred_at: string;
+  summary: string;
+  entity_ids: string[];
+  properties: Record<string, unknown>;
+}
+
+export interface ActivityEventListResponse {
+  events: ActivityEvent[];
+  next_cursor: string | null;
+}
+
+export interface ActivityEventFilters {
+  source?: string;
+  type?: string;
+  from?: string;
+  to?: string;
+  entityId?: string;
+  cursor?: string;
+  limit?: number;
 }
 
 /** Fonte de um cartão do painel de inteligência. */

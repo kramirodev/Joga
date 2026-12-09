@@ -1,11 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 
 import { ToastProvider } from "../../components/ui/Toast";
 import { formatMoney } from "../../lib/format";
+import { queryKeys } from "../../lib/query";
 import type {
   BookingFinancialResponse,
   CommissionResponse,
@@ -53,7 +54,6 @@ const summary: OrganizationFinancialSummary = {
   failed_cents: 500,
   disputed_cents: 0,
   venue_price_cents: 40000,
-  joga_fee_cents: 8000,
   payments: 1,
   refunds: 0,
 };
@@ -129,7 +129,6 @@ const commission: CommissionResponse = {
   totals: {
     bookings: 1,
     venue_price_cents: 40000,
-    joga_fee_cents: 8000,
     total_cents: 48000,
   },
   limit: 50,
@@ -191,18 +190,26 @@ function stubApi(
     commission?: CommissionResponse;
     disputes?: FinancialDispute[];
     receivablesError?: { status: number; code: string };
+    receivablesErrorAfterFirst?: boolean;
+    receivablesDelay?: () => Promise<void> | null;
   } = {},
 ) {
+  let receivablesCalls = 0;
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
     if (url.includes("/financial/summary")) {
       return jsonResponse(options.summary ?? summary);
     }
     if (url.includes("/financial/receivables")) {
-      if (options.receivablesError) {
+      receivablesCalls += 1;
+      const delay = options.receivablesDelay?.();
+      if (delay) await delay;
+      const shouldFail =
+        options.receivablesError && (!options.receivablesErrorAfterFirst || receivablesCalls > 1);
+      if (shouldFail) {
         return jsonResponse(
-          { detail: { code: options.receivablesError.code } },
-          options.receivablesError.status,
+          { detail: { code: options.receivablesError!.code } },
+          options.receivablesError!.status,
           "req-auth-1",
         );
       }
@@ -234,10 +241,18 @@ function stubApi(
   return fetchMock;
 }
 
-function renderPanel(org: Organization = organization, initialEntry = "/organizations/org-1") {
+function renderPanel(
+  org: Organization = organization,
+  initialEntry = "/organizations/org-1",
+  seed?: (client: QueryClient) => void,
+) {
   const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    defaultOptions: {
+      queries: { retry: false, staleTime: Infinity },
+      mutations: { retry: false },
+    },
   });
+  seed?.(queryClient);
   const view = render(
     <QueryClientProvider client={queryClient}>
       <ToastProvider>
@@ -251,21 +266,22 @@ function renderPanel(org: Organization = organization, initialEntry = "/organiza
 }
 
 describe("FinancialPanel — ledger em reais", () => {
-  it("separa o valor do espaço da comissão do JOGA sem expor a taxa", async () => {
+  it("mostra o valor do espaço sem expor comissão ou margem do JOGA", async () => {
     stubApi();
     renderPanel();
 
     expect(
       await screen.findByRole("heading", { name: "Valor do espaço no mês" }),
     ).toBeInTheDocument();
-    expect(
-      screen.getByRole("heading", { name: "Comissão de intermediação do JOGA" }),
-    ).toBeInTheDocument();
     expect(screen.getAllByText("Valor do espaço").length).toBeGreaterThan(0);
     expect(screen.getAllByText(money(40000)).length).toBeGreaterThan(0);
     expect(screen.queryByText("Cobrança total")).not.toBeInTheDocument();
     expect(screen.queryByText(money(8000))).not.toBeInTheDocument();
-    expect(screen.getByText(/não é receita do JOGA/i)).toBeInTheDocument();
+    // O fornecedor não vê a receita/margem interna da plataforma; o payload da
+    // organização nem carrega mais `joga_fee_cents`.
+    expect(screen.queryByText(/comissão/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/margem/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/joga_fee_cents/i)).not.toBeInTheDocument();
   });
 
   it("mostra o resumo, com o mês explícito, antes de configurar o repasse", async () => {
@@ -278,7 +294,7 @@ describe("FinancialPanel — ledger em reais", () => {
     expect(screen.getByText(/Confirmado em .+/)).toBeInTheDocument();
     expect(screen.getByText("Repasses a liberar")).toBeInTheDocument();
     expect(screen.queryByText("A receber")).not.toBeInTheDocument();
-    expect(await screen.findByText(/Atualizado às \d{2}:\d{2}/)).toBeInTheDocument();
+    expect((await screen.findAllByText(/Atualizado às \d{2}:\d{2}/)).length).toBeGreaterThan(0);
   });
 
   it("mostra comprovante simulado e prazo de contestação no repasse", async () => {
@@ -428,5 +444,146 @@ describe("FinancialPanel — ledger em reais", () => {
         ),
       ).toBe(true),
     );
+  });
+
+  it("mantém os repasses e mostra um único aviso quando a consulta falha", async () => {
+    stubApi({
+      receivablesError: { status: 500, code: "boom" },
+      receivablesErrorAfterFirst: true,
+    });
+    const user = userEvent.setup();
+    renderPanel();
+
+    expect(
+      await screen.findByText("simulated:release-2 (comprovante simulado)"),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Repassados" }));
+
+    await waitFor(() => expect(screen.getAllByRole("alert")).toHaveLength(1));
+    // A lista anterior continua na tela em vez de virar uma tela vazia.
+    expect(screen.getByText("simulated:release-2 (comprovante simulado)")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Tentar novamente" })).toBeInTheDocument();
+    expect(screen.getAllByRole("navigation", { name: "Paginação" })).toHaveLength(3);
+  });
+
+  it("anuncia a atualização local sem apagar a lista durante o refetch", async () => {
+    let blockNext = false;
+    let release: (() => void) | undefined;
+    stubApi({
+      receivablesDelay: () => {
+        if (!blockNext) return null;
+        blockNext = false;
+        return new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      },
+    });
+    const { queryClient } = renderPanel();
+
+    expect(
+      await screen.findByText("simulated:release-2 (comprovante simulado)"),
+    ).toBeInTheDocument();
+
+    blockNext = true;
+    let pending: Promise<void> = Promise.resolve();
+    act(() => {
+      pending = queryClient.refetchQueries({ queryKey: queryKeys.receivables("org-1") });
+    });
+
+    expect(await screen.findByText("Atualizando…")).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Repasses ao fornecedor" })).toHaveAttribute(
+      "aria-busy",
+      "true",
+    );
+    expect(screen.getByText("simulated:release-2 (comprovante simulado)")).toBeInTheDocument();
+
+    await act(async () => {
+      release?.();
+      await pending;
+    });
+  });
+
+  it("mostra o frescor da consulta de cada bloco, não o maior carimbo global", async () => {
+    const at = (hour: number, minute: number) => new Date(2020, 0, 1, hour, minute).getTime();
+    const now = new Date();
+    const monthFrom = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0).toISOString();
+    const monthTo = new Date(
+      now.getFullYear(),
+      now.getMonth() + 1,
+      0,
+      23,
+      59,
+      59,
+      999,
+    ).toISOString();
+
+    renderPanel(organization, "/organizations/org-1", (client) => {
+      client.setQueryData(queryKeys.financialSummary("org-1"), summary, {
+        updatedAt: at(9, 2),
+      });
+      client.setQueryData([...queryKeys.commission("org-1", monthFrom, monthTo), 1], commission, {
+        updatedAt: at(9, 0),
+      });
+      client.setQueryData(
+        [...queryKeys.receivables("org-1"), null, 50, 0],
+        { receivables: [pendingReceivable, releasedReceivable], total: 2, limit: 50, offset: 0 },
+        { updatedAt: at(9, 1) },
+      );
+      client.setQueryData(
+        [...queryKeys.statement("org-1"), 50, 0],
+        { entries: [statementEntry, releaseEntry], total: 2, limit: 50, offset: 0 },
+        { updatedAt: at(9, 3) },
+      );
+      client.setQueryData(
+        [...queryKeys.disputes("org-1"), null, 50, 0],
+        { disputes: [dispute], total: 1, limit: 50, offset: 0 },
+        { updatedAt: at(9, 4) },
+      );
+    });
+
+    const sectionActions = (name: string) => {
+      const heading = screen.getByRole("heading", { name });
+      return heading
+        .closest(".section-heading")
+        ?.querySelector(".section-heading__actions") as HTMLElement;
+    };
+
+    // O cabeçalho cobre summary + comissão: vale o mais antigo (09:00), e não a
+    // lista de contestações, que é a resposta mais recente da tela (09:04).
+    const headerActions = sectionActions("Financeiro");
+    expect(within(headerActions).getByText("Atualizado às 09:00")).toBeInTheDocument();
+    expect(within(headerActions).queryByText("Atualizado às 09:04")).not.toBeInTheDocument();
+
+    expect(
+      within(sectionActions("Repasses ao fornecedor")).getByText("Atualizado às 09:01"),
+    ).toBeInTheDocument();
+    expect(
+      within(sectionActions("Extrato do fornecedor")).getByText("Atualizado às 09:03"),
+    ).toBeInTheDocument();
+    expect(
+      within(sectionActions("Contestações")).getByText("Atualizado às 09:04"),
+    ).toBeInTheDocument();
+  });
+
+  it("exibe as datas do repasse no fuso informado pelo payload", async () => {
+    const tokyo = "Asia/Tokyo";
+    stubApi({
+      receivables: [
+        {
+          ...pendingReceivable,
+          timezone: tokyo,
+          starts_at: "2026-12-17T01:30:00Z",
+          ends_at: "2026-12-17T02:30:00Z",
+          eligible_at: "2026-12-17T03:30:00Z",
+        },
+      ],
+    });
+    renderPanel();
+
+    // 01:30Z é 10:30 do dia 17 em Tóquio; em UTC ou no fuso do navegador o
+    // horário/data exibidos seriam outros.
+    expect(await screen.findByText(/17 de dez\. de 2026.*10:30/)).toBeInTheDocument();
+    expect(screen.getByText(/17\/12\/2026.*12:30/)).toBeInTheDocument();
   });
 });

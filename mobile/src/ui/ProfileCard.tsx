@@ -160,6 +160,7 @@ export function ProfileCard({
       avatarUrl={data.avatarUrl}
       identity={data.visual}
       catalog={data.catalog}
+      emblemTier={data.qualifier ?? data.tier}
     />
   ) : (
     <IdentityBadge

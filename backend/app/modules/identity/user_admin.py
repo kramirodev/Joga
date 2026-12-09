@@ -307,6 +307,53 @@ def change_email(
     return old_email, normalized
 
 
+def set_password(
+    session: Session,
+    *,
+    user_id: uuid.UUID,
+    password: str,
+    passwords: PasswordService,
+    actor_user_id: uuid.UUID,
+) -> None:
+    """Define a senha diretamente pelo admin, sem código de e-mail.
+
+    O usuário-alvo continua podendo trocar a senha depois pelo fluxo normal.
+    A auditoria registra apenas que as sessões foram revogadas.
+    """
+
+    user = session.get(User, user_id)
+    if user is None:
+        raise AdminUserNotFound
+    credential = _primary_email(session, user_id)
+    if credential is None:
+        raise InvalidAdminUser
+    passwords.validate(password, credential.email_normalized)
+
+    moment = utcnow()
+    stored = session.get(UserPassword, user_id)
+    if stored is None:
+        session.add(
+            UserPassword(
+                user_id=user_id,
+                password_hash=passwords.hash(password),
+                password_changed_at=moment,
+            )
+        )
+    else:
+        stored.password_hash = passwords.hash(password)
+        stored.password_changed_at = moment
+        stored.compromised_at = None
+    session.flush()
+    record_audit(
+        session,
+        actor_user_id=actor_user_id,
+        action="admin.user.password_set",
+        resource_type="user",
+        resource_id=user_id,
+        details={"sessions_revoked": True},
+    )
+
+
 def request_password_reset(
     session: Session,
     *,
@@ -450,5 +497,6 @@ __all__ = [
     "require_reason",
     "revoke_sessions",
     "search_users",
+    "set_password",
     "suspend_user",
 ]

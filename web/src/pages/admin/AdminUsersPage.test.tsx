@@ -42,6 +42,7 @@ interface StubOptions {
   audit?: AdminAuditEvent[];
   listError?: { status: number; code: string };
   emailConflict?: boolean;
+  passwordError?: { status: number; code: string };
 }
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -135,7 +136,13 @@ function stubApi(options: StubOptions = {}): FetchMock {
       return jsonResponse(options.detail ?? detail);
     }
 
-    if (path === "/api/v1/admin/users/user-1/password-reset" && method === "POST") {
+    if (path === "/api/v1/admin/users/user-1/password" && method === "PUT") {
+      if (options.passwordError) {
+        return jsonResponse(
+          { detail: { code: options.passwordError.code } },
+          options.passwordError.status,
+        );
+      }
       return new Response(null, { status: 204 });
     }
 
@@ -411,27 +418,119 @@ describe("AdminUsersPage", () => {
     expect(screen.getByLabelText("Novo e-mail")).toBeInTheDocument();
   });
 
-  it("envia redefinição e informa que o código foi para o e-mail da conta", async () => {
+  it("define a nova senha pelo painel, com mostrar/ocultar e body correto", async () => {
     const fetchMock = stubApi();
     const user = userEvent.setup();
     renderPage();
 
     await openDetail(user);
-    await user.click(screen.getByRole("button", { name: "Redefinir senha" }));
-    await fillReason(user, "Senha esquecida");
-    await user.click(screen.getByRole("button", { name: "Enviar código de redefinição" }));
+    expect(screen.queryByRole("button", { name: "Redefinir senha" })).not.toBeInTheDocument();
 
-    expect(await screen.findByText("Código enviado para o e-mail da conta")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Definir nova senha" }));
+    const dialog = await screen.findByRole("dialog", { name: "Definir nova senha" });
+    const passwordInput = within(dialog).getByLabelText("Nova senha");
+    const confirmationInput = within(dialog).getByLabelText("Confirmar nova senha");
+    expect(passwordInput).toHaveFocus();
+    expect(passwordInput).toHaveAttribute("type", "password");
+
+    await user.click(within(dialog).getByRole("checkbox", { name: /Mostrar senhas/ }));
+    expect(passwordInput).toHaveAttribute("type", "text");
+    expect(confirmationInput).toHaveAttribute("type", "text");
+
+    await user.type(passwordInput, "nova-senha-123");
+    await user.type(confirmationInput, "nova-senha-123");
+    await user.click(within(dialog).getByRole("button", { name: "Definir senha" }));
+
+    expect(await screen.findByText("Senha definida")).toBeInTheDocument();
     expect(
       screen.getByText(
-        "As sessões foram revogadas e o código de redefinição foi enviado para o e-mail da conta.",
+        "As sessões do usuário foram encerradas. Avise a pessoa para trocá-la no app.",
       ),
     ).toBeInTheDocument();
-    const call = await waitForCall(fetchMock, "POST", "/api/v1/admin/users/user-1/password-reset");
-    expect(call.body).toEqual({ reason: "Senha esquecida" });
-    expect(screen.queryByText(/senha temporária/i)).not.toBeInTheDocument();
+
+    const call = await waitForCall(fetchMock, "PUT", "/api/v1/admin/users/user-1/password");
+    expect(call.body).toEqual({ password: "nova-senha-123" });
+    expect(calls(fetchMock).some((item) => item.path.endsWith("/password-reset"))).toBe(false);
+    expect(screen.queryByText("nova-senha-123")).not.toBeInTheDocument();
     expect(window.localStorage.length).toBe(0);
     expect(window.sessionStorage.length).toBe(0);
+  });
+
+  it("valida senha curta e confirmação diferente antes de chamar a API", async () => {
+    const fetchMock = stubApi();
+    const user = userEvent.setup();
+    renderPage();
+
+    await openDetail(user);
+    await user.click(screen.getByRole("button", { name: "Definir nova senha" }));
+    const dialog = await screen.findByRole("dialog", { name: "Definir nova senha" });
+
+    await user.type(within(dialog).getByLabelText("Nova senha"), "curta");
+    await user.type(within(dialog).getByLabelText("Confirmar nova senha"), "outra");
+    await user.click(within(dialog).getByRole("button", { name: "Definir senha" }));
+
+    expect(screen.getByText("A senha deve ter pelo menos 10 caracteres.")).toBeInTheDocument();
+    expect(screen.getByText("As senhas não coincidem.")).toBeInTheDocument();
+    expect(
+      calls(fetchMock).some(
+        (item) => item.method === "PUT" && item.path === "/api/v1/admin/users/user-1/password",
+      ),
+    ).toBe(false);
+    expect(screen.getByRole("dialog", { name: "Definir nova senha" })).toBeInTheDocument();
+  });
+
+  it("mantém o diálogo aberto e explica weak_password", async () => {
+    stubApi({ passwordError: { status: 400, code: "weak_password" } });
+    const user = userEvent.setup();
+    renderPage();
+
+    await openDetail(user);
+    await user.click(screen.getByRole("button", { name: "Definir nova senha" }));
+    const dialog = await screen.findByRole("dialog", { name: "Definir nova senha" });
+    await user.type(within(dialog).getByLabelText("Nova senha"), "senha-comum-123");
+    await user.type(within(dialog).getByLabelText("Confirmar nova senha"), "senha-comum-123");
+    await user.click(within(dialog).getByRole("button", { name: "Definir senha" }));
+
+    expect(
+      await screen.findByText(
+        "A senha não atende à política: use de 10 a 128 caracteres, evite senhas comuns e não repita o e-mail.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Nova senha")).toBeInTheDocument();
+  });
+
+  it("traduz usuário ausente ao definir a senha", async () => {
+    stubApi({ passwordError: { status: 404, code: "user_not_found" } });
+    const user = userEvent.setup();
+    renderPage();
+
+    await openDetail(user);
+    await user.click(screen.getByRole("button", { name: "Definir nova senha" }));
+    const dialog = await screen.findByRole("dialog", { name: "Definir nova senha" });
+    await user.type(within(dialog).getByLabelText("Nova senha"), "nova-senha-123");
+    await user.type(within(dialog).getByLabelText("Confirmar nova senha"), "nova-senha-123");
+    await user.click(within(dialog).getByRole("button", { name: "Definir senha" }));
+
+    expect(
+      await screen.findByText("Usuário não encontrado. Ele pode ter sido removido."),
+    ).toBeInTheDocument();
+  });
+
+  it("traduz falta de permissão ao definir a senha", async () => {
+    stubApi({ passwordError: { status: 403, code: "forbidden" } });
+    const user = userEvent.setup();
+    renderPage();
+
+    await openDetail(user);
+    await user.click(screen.getByRole("button", { name: "Definir nova senha" }));
+    const dialog = await screen.findByRole("dialog", { name: "Definir nova senha" });
+    await user.type(within(dialog).getByLabelText("Nova senha"), "nova-senha-123");
+    await user.type(within(dialog).getByLabelText("Confirmar nova senha"), "nova-senha-123");
+    await user.click(within(dialog).getByRole("button", { name: "Definir senha" }));
+
+    expect(
+      await screen.findByText("Sua conta não tem permissão para definir esta senha."),
+    ).toBeInTheDocument();
   });
 
   it("abre a suspensão em Cancelar e devolve o foco ao fechar", async () => {

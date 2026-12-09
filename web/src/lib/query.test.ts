@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { ApiError } from "./api";
-import { latestUpdateAt, queryClient } from "./query";
+import { latestUpdateAt, oldestUpdateAt, queryClient } from "./query";
 
 function retryDecision(failureCount: number, error: Error): boolean {
   const retry = queryClient.getDefaultOptions().queries?.retry;
@@ -31,5 +31,18 @@ describe("frescor agregado", () => {
   it("devolve 0 quando nenhuma consulta concluiu", () => {
     expect(latestUpdateAt()).toBe(0);
     expect(latestUpdateAt(0, 0)).toBe(0);
+  });
+});
+
+describe("frescor de um bloco com várias consultas", () => {
+  it("usa o carimbo mais antigo das consultas visíveis", () => {
+    expect(oldestUpdateAt(100, 250, 120)).toBe(100);
+    expect(oldestUpdateAt(250, 100, 120)).toBe(100);
+  });
+
+  it("não inventa horário enquanto alguma consulta não respondeu", () => {
+    expect(oldestUpdateAt()).toBe(0);
+    expect(oldestUpdateAt(0, 250)).toBe(0);
+    expect(oldestUpdateAt(250, 0)).toBe(0);
   });
 });

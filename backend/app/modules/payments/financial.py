@@ -270,15 +270,33 @@ class FinancialService:
         self,
         organization_id: uuid.UUID,
         *,
+        occurred_from: datetime | None = None,
+        occurred_to: datetime | None = None,
         limit: int = 50,
         offset: int = 0,
     ) -> list[StatementRow]:
         return project_statement(
-            self.session, organization_id=organization_id, limit=limit, offset=offset
+            self.session,
+            organization_id=organization_id,
+            occurred_from=occurred_from,
+            occurred_to=occurred_to,
+            limit=limit,
+            offset=offset,
         )
 
-    def count_statement(self, organization_id: uuid.UUID) -> int:
-        return project_count_statement(self.session, organization_id=organization_id)
+    def count_statement(
+        self,
+        organization_id: uuid.UUID,
+        *,
+        occurred_from: datetime | None = None,
+        occurred_to: datetime | None = None,
+    ) -> int:
+        return project_count_statement(
+            self.session,
+            organization_id=organization_id,
+            occurred_from=occurred_from,
+            occurred_to=occurred_to,
+        )
 
     def release_totals(self, organization_id: uuid.UUID) -> dict[str, int]:
         rows = self.session.execute(

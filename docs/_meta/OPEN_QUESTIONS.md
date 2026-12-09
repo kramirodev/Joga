@@ -52,7 +52,7 @@ arquivos de origem (arquivados) e o conflito fica registrado aqui.
 | C2 | `docs/ADR/0070-assinatura-*` × `docs/decisions/2026-11-28-catalogo-mensal-e-passe.md` | Tamanhos 20/40/60 × 20/40/70; semestral 40 × passe separado. | ABERTA | Preservar; exige ADR de catálogo. |
 | C3 | `docs/ADR/0070-assinatura-*` §8.1 + CDC art. 49 × `docs/decisions/2026-11-28-catalogo-mensal-e-passe.md` | Reembolso integral em 7 dias × reembolso proporcional ao não usado. | ABERTA | A própria decisão registra o conflito; parecer confirma que a regra proporcional é proposta. Não implementar sem parecer. |
 | C4 | ADR 0043 §2 × ADR 0070 × decisão de 28/11 | Passe: 10/20/30/50 a R$ 3,25 × passe de temporada R$ 42,50. | ABERTA | Três camadas; preservar e formalizar em ADR. |
-| C5 | `docs/architecture/DATA_MODEL.md:228` × ADR 0046 | Troféus em casuais × somente ranqueadas. | RESOLVIDA por 0046 | Manter a leitura da 0046; o texto técnico antigo fica no arquivo histórico. |
+| C5 | `docs/DATA_MODEL.md:228` × ADR 0046 | Troféus em casuais × somente ranqueadas. | RESOLVIDA por 0046 | Manter a leitura da 0046; o texto técnico antigo fica no arquivo histórico. |
 | C6 | ADR 0052 × ADR 0055 | Quadra pública com receita própria × gratuita. | RESOLVIDA por 0055 | 0052 é histórico; não orienta implementação. |
 | C7 | ADR 0038 × ADR 0039 | Desistência sem reembolso × política consolidada. | RESOLVIDA por 0039 | 0038 é histórico. |
 | C8 | `founder/facts.md` 28/11 × 29/11 | Cartão só 1x × passe em até 3x. | ABERTA | O próprio `facts.md` registra a substituição; preservar as duas datas. |
@@ -61,6 +61,7 @@ arquivos de origem (arquivados) e o conflito fica registrado aqui.
 | C11 | `prototypes/redesign/docs/14_SISTEMA_VISUAL_ATUAL.md` §8 × `docs/brand/DESIGN_SYSTEM.md` (06/12/2026) | Doc 14 proíbe verde de sucesso; o design system novo define `success #166534`, `warning #92400E`, `error #B91C1C`. | **DECIDIDA pelo dono em 06/12/2026** | Para as 47 telas do protótipo, vence o protótipo (sem verde de sucesso). Para telas **sem protótipo**, vence `docs/brand/DESIGN_SYSTEM.md`, inclusive as cores semânticas. Registrar a distinção no ticket da tela. |
 | C12 | `docs/product/ELOS_E_INSIGNIAS.md` (07/12/2026) × `backend/app/modules/ratings/engine.py` (`DIVISIONS`) e `mobile/src/ui/datetime.ts` (`divisionLabel`) | Nomenclatura das divisões: o doc aprovado fixa Iniciado, Competidor, Campeão, Coroado, Lenda e o estado "Em colocação"; o código expõe `BRONZE/SILVER/GOLD/PLATINUM/DIAMOND/PROVISIONAL` e o app rotula Bronze, Prata, Ouro, Platina, Diamante, Provisório. | ABERTA | Atual: código. Futuro: nomes do doc. A troca exige release coordenada — valores de `division`/`next_division`, `divisionLabel()`, docs e arte. Não implementar sem essa release. |
 | C13 | `backend/app/modules/season/service.py:42-47` (branch `feat/backend-finance-events-v1`, `0fe12d4`) × `docs/ESPECIFICACAO_DADOS_FINANCEIROS.md:55`/`:134` | Teto diário de XP: o código aplica `DAILY_XP_CAP = 1_000` fixo, com dia em `America/Sao_Paulo`; a spec prevê `season_rules.daily_xp_cap`, tabela/campo ainda `PLANNED`. | ABERTA | Atual: 1.000 fixo. Futuro: `season_rules.daily_xp_cap`. O valor é provisório; o dono decide o número e a regra por temporada. Não criar o campo sem essa decisão. |
+| C14 | `docs/ADR/0082-chaves-de-lobby-e-criacao-gratuita-de-lobby-fechado.md` §2.4/§10 (07–08/12/2026) × `backend/app/modules/lobby_keys/models.py`, `backend/app/modules/lobby_keys/service.py` e `backend/app/modules/closed_lobbies/service.py` (`main`, `3c97a1e`) | Documentação atrasada: a ADR 0082 ainda diz "nada desta ADR está implementado" e mantém o gate `private_lobby` da ADR 0081, mas o código já tem `lobby_keys`, eventos e reserva/consumo/devolução na criação `AUTO`/`APPROVAL`. | ABERTA | Atual: código. Futuro: atualizar a ADR 0082 (status e §10) e o `PENDENCIAS.md`, sem mudar comportamento de produto. Ver a nota C14 para os três achados operacionais. |
 
 ### Nota C13 — teto diário de XP
 
@@ -84,6 +85,37 @@ arquivos de origem (arquivados) e o conflito fica registrado aqui.
   `metadata schema_version=1` já está implementado em
   `backend/app/modules/finance/events.py:79`/`:81`, com as chaves obrigatórias
   de `xp.capped` em `:87`; eventos legados sem a chave continuam legíveis.
+
+### Nota C14 — ADR 0082 atrasada × chaves de lobby no código
+
+- **Atual (código, `main`):** a tabela `lobby_keys`, os eventos append-only e o
+  ciclo `AVAILABLE → HELD → CONSUMED`/`released` existem em
+  `backend/app/modules/lobby_keys/`; o lobby fechado reserva a chave na criação
+  em `AUTO`/`APPROVAL` e a devolve no cancelamento antes do consumo. O gate
+  `private_lobby` da ADR 0081 não é mais o que decide a criação.
+- **Futuro (doc):** a ADR 0082 §10 ainda afirma que "nada desta ADR está
+  implementado" e que o gate `private_lobby` continua valendo. É documentação
+  atrasada, não uma regra vigente. Atualizar a ADR e o `PENDENCIAS.md` sem
+  mudar o comportamento atual.
+- **Achado (a) — lobby fechado não cria `matches`:** a confirmação grava
+  `lobby.status = "CONFIRMED"` e, na quadra privada, uma `Booking`
+  (`closed_lobbies/service.py:1589`/`:2353`), mas nenhum `Match`. Só o worker
+  de matchmaking cria `matches`; logo, fluxos pós-partida (resultado, elo,
+  insígnia por partida) não correm para lobby fechado.
+- **Achado (b) — lobby público `CONFIRMED` pode ser cancelado e a chave
+  consumida não volta:** `cancel` só bloqueia `CONFIRMED` quando há
+  `booking_id` (`closed_lobbies/service.py:750-751`); em quadra pública
+  `booking_id` é `None`, o cancelamento responde 200 e `release_for_lobby` só
+  devolve chave `HELD`. A ADR 0082 §2.4 e a questão aberta 5 (§9) deixam o
+  destino pós-consumo como **PROPOSED**, mas o código já responde: a chave
+  consumida não retorna.
+- **Achado (c) — elos sem subdivisões:** `DIVISIONS` em
+  `backend/app/modules/ratings/engine.py:27` expõe só
+  `BRONZE..DIAMOND` (com `PROVISIONAL` para quem ainda não se colocou), sem
+  subdivisões por faixa. Coerente com C12 para o vocabulário do código.
+- **Como foi observado:** `backend/scripts/verify_owner_flows.py` exercita esses
+  caminhos em banco `*_verify` e imprime a matriz PASS/FAIL (ver
+  `backend/scripts/README.md`).
 
 ### Observação sobre ADR 0075/0076
 

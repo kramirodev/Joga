@@ -51,6 +51,11 @@ const AdminInsightsPage = lazy(() =>
     default: module.AdminInsightsPage,
   })),
 );
+const AdminEventsPage = lazy(() =>
+  import("./pages/admin/AdminEventsPage").then((module) => ({
+    default: module.AdminEventsPage,
+  })),
+);
 const AdminObservabilityPage = lazy(() =>
   import("./pages/admin/AdminObservabilityPage").then((module) => ({
     default: module.AdminObservabilityPage,
@@ -149,6 +154,8 @@ export default function App() {
                     <Route path="/admin/finance" element={<AdminFinancePage />} />
                     {/* Inteligência: agregação de produto; o servidor aplica require_platform_admin. */}
                     <Route path="/admin/insights" element={<AdminInsightsPage />} />
+                    {/* Central de eventos de negócio; o servidor aplica require_platform_admin. */}
+                    <Route path="/admin/events" element={<AdminEventsPage />} />
                     <Route path="/admin/observability" element={<AdminObservabilityPage />} />
                     <Route
                       path="/admin/observability/events"

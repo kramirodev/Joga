@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 
 import { useAuth } from "../lib/auth-context";
@@ -39,6 +39,7 @@ function areaCopy(pathname: string): {
     else if (pathname.startsWith("/admin/observability")) trail.push("Monitoramento");
     else if (pathname.startsWith("/admin/finance")) trail.push("Financeiro da plataforma");
     else if (pathname.startsWith("/admin/insights")) trail.push("Inteligência");
+    else if (pathname.startsWith("/admin/events")) trail.push("Eventos");
     else if (pathname.startsWith("/admin/venues/")) {
       trail.push("Quadras", "Detalhe da quadra");
     } else if (pathname.startsWith("/admin/venues")) trail.push("Quadras");
@@ -154,25 +155,37 @@ export function AppHeader() {
   const bookingsActive = organizationTab === "bookings";
   const financialActive = organizationTab === "financial";
 
+  function revealNavLink(link: HTMLElement | null) {
+    const nav = navRef.current;
+    if (!nav || !link) return;
+    if (nav.scrollWidth <= nav.clientWidth) return;
+    const navRect = nav.getBoundingClientRect();
+    const linkRect = link.getBoundingClientRect();
+    if (linkRect.left >= navRect.left && linkRect.right <= navRect.right) return;
+    nav.scrollLeft += linkRect.left - navRect.left - (navRect.width - linkRect.width) / 2;
+  }
+
   // Na barra horizontal do mobile o link ativo pode começar fora da área
   // visível; centraliza-o para a navegação não esconder onde o operador está.
   useEffect(() => {
     const nav = navRef.current;
     if (!nav) return;
     const centerActive = () => {
-      if (nav.scrollWidth <= nav.clientWidth) return;
-      const active = nav.querySelector<HTMLElement>(".app-nav__link.is-active");
-      if (!active) return;
-      const navRect = nav.getBoundingClientRect();
-      const activeRect = active.getBoundingClientRect();
-      if (activeRect.left >= navRect.left && activeRect.right <= navRect.right) return;
-      nav.scrollLeft += activeRect.left - navRect.left - (navRect.width - activeRect.width) / 2;
+      revealNavLink(nav.querySelector<HTMLElement>(".app-nav__link.is-active"));
     };
     centerActive();
     // A fonte de ícones chega depois da primeira pintura e muda a largura dos
     // links; recentraliza quando as fontes terminam de carregar.
     void document.fonts?.ready.then(centerActive);
   }, [location.pathname, location.search]);
+
+  // Tab/Shift+Tab e as setas movem o foco entre os links; o alvo focado também
+  // precisa ficar inteiro na faixa rolável.
+  function handleNavFocus(event: FocusEvent<HTMLElement>) {
+    const target = event.target;
+    if (!(target instanceof HTMLElement)) return;
+    revealNavLink(target.closest<HTMLElement>(".app-nav__link"));
+  }
 
   useEffect(() => {
     previousPending.current = null;
@@ -212,6 +225,7 @@ export function AppHeader() {
             aria-label="Navegação principal"
             ref={navRef}
             onKeyDown={handleNavKeyDown}
+            onFocus={handleNavFocus}
           >
             <div className="app-nav__group">
               <span className="app-nav__group-label">Operação</span>
@@ -320,6 +334,15 @@ export function AppHeader() {
                     >
                       <Icon name="insights" />
                       <span>Inteligência</span>
+                    </NavLink>
+                    <NavLink
+                      to="/admin/events"
+                      className={({ isActive }) =>
+                        isActive ? "app-nav__link is-active" : "app-nav__link"
+                      }
+                    >
+                      <Icon name="history" />
+                      <span>Eventos</span>
                     </NavLink>
                     <NavLink
                       to="/admin/observability"
