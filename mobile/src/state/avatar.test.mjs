@@ -2,8 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  AVATAR_PERSON_BACKGROUND,
+  AVATAR_PERSON_ICON,
   avatarCacheVersion,
   avatarCooldownDays,
+  avatarDisplayMode,
   avatarErrorCopy,
   avatarErrorIsRecoverable,
   avatarFileExtension,
@@ -35,6 +38,16 @@ test('avatar relativo vira absoluto no origin da API', () => {
   assert.equal(avatarUri('https://cdn.example/x.png', origin), 'https://cdn.example/x.png');
   assert.equal(avatarUri(null, origin), null);
   assert.equal(avatarUri('', origin), null);
+});
+
+test('avatar tem dois estados: foto ou pessoa no disco vermelho da marca', () => {
+  assert.equal(avatarDisplayMode('https://cdn.example/avatar.jpg'), 'photo');
+  assert.equal(avatarDisplayMode('/api/v1/me/avatar/content'), 'photo');
+  assert.equal(avatarDisplayMode(null), 'person');
+  assert.equal(avatarDisplayMode(undefined), 'person');
+  assert.equal(avatarDisplayMode('   '), 'person');
+  assert.equal(AVATAR_PERSON_ICON, 'user');
+  assert.equal(AVATAR_PERSON_BACKGROUND, '#C62828');
 });
 
 test('presença ausente é offline (backend antigo)', () => {

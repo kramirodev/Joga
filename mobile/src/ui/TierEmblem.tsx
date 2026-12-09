@@ -1,9 +1,7 @@
 import { Image, View } from 'react-native';
 
-import type { VisualCatalog, VisualIdentity } from '../api/types';
+import type { VisualIdentity } from '../api/types';
 import { PlayerAvatar } from './PlayerAvatar';
-import { IdentityBadge } from './IdentityBadge';
-import type { Palette } from './theme';
 import { tierMetalColors } from './theme';
 import { ELO_ART, eloKeyForTier } from './tierArt';
 
@@ -75,16 +73,12 @@ export function TierEmblem({
   tier,
   size,
   identity,
-  palette,
   avatarUrl,
-  catalog,
 }: {
   tier: string | null | undefined;
   size: number;
   identity: Partial<VisualIdentity> | null | undefined;
-  palette: Palette;
   avatarUrl?: string | null;
-  catalog?: VisualCatalog;
 }) {
   const metal = TIER_EMBLEMS[tierKeyOf(tier)];
   // Moldura de Views (sem arte PNG) recebe um ícone menor que o disco, sem
@@ -126,11 +120,7 @@ export function TierEmblem({
             overflow: 'hidden',
           }}
         >
-          {avatarUrl ? (
-            <PlayerAvatar size={inner} avatarUrl={avatarUrl} identity={identity} />
-          ) : (
-            <IdentityBadge size={inner} identity={identity} palette={palette} catalog={catalog} />
-          )}
+          <PlayerAvatar size={inner} avatarUrl={avatarUrl} identity={identity} />
         </View>
       </View>
     );
@@ -171,16 +161,7 @@ export function TierEmblem({
             justifyContent: 'center',
           }}
         >
-          {avatarUrl ? (
-            <PlayerAvatar size={badgeSize} avatarUrl={avatarUrl} identity={identity} />
-          ) : (
-            <IdentityBadge
-              size={badgeSize}
-              identity={identity}
-              palette={palette}
-              catalog={catalog}
-            />
-          )}
+          <PlayerAvatar size={badgeSize} avatarUrl={avatarUrl} identity={identity} />
         </View>
         {/* Brilho sólido no canto superior esquerdo do metal. */}
         <View

@@ -341,7 +341,7 @@ export function AvatarSheet({
       visible={visible}
       onClose={close}
       title="Foto do perfil"
-      subtitle="Escolha o ícone do catálogo ou envie uma foto sua."
+      subtitle="Envie uma foto. Sem foto, seu perfil usa o ícone padrão de jogador."
       accessibilityLabel="Foto do perfil"
       footer={
         <TextBtn onPress={close} disabled={!!busy}>
@@ -384,25 +384,8 @@ export function AvatarSheet({
             ? 'Prévia do recorte 1:1'
             : hasPhoto
               ? 'Foto atual do perfil'
-              : 'Usando o ícone do catálogo'}
+              : 'Sem foto · usando o ícone padrão'}
         </Txt>
-      </View>
-
-      <View style={{ gap: 6 }}>
-        <Txt variant="h3">Usar ícone do catálogo</Txt>
-        <Txt variant="tiny">
-          Abre o editor de ícone, moldura, destaque e selo. A foto enviada aparece no lugar do ícone
-          no perfil e nas listas.
-        </Txt>
-        <Btn
-          tone="ghost"
-          onPress={() => {
-            close();
-            nav.go('identity-editor');
-          }}
-        >
-          Abrir editor de ícone
-        </Btn>
       </View>
 
       <View style={{ gap: 8 }}>

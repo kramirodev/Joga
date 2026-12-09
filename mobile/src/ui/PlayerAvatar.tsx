@@ -5,14 +5,15 @@ import type { VisualCatalog, VisualIdentity } from '../api/types';
 import { API_ORIGIN } from '../api/client';
 import { useApp } from '../state/app';
 import { useTheme } from '../state/context';
-import { avatarUri } from '../state/avatar';
+import { avatarDisplayMode, avatarUri } from '../state/avatar';
 import { fetchAvatarDataUri } from './avatarImage';
 import { IdentityBadge, identityFrameColor } from './IdentityBadge';
 import { EMBLEM_ART, emblemKeyForTier } from './tierArt';
 
 /**
- * Avatar de jogador: foto enviada, autenticada, com fallback para o ícone do
- * catálogo. Nunca quebra a tela se o conteúdo 404/401 ou a URL faltar.
+ * Avatar de jogador em dois estados: foto enviada ou o ícone padrão de pessoa
+ * no disco vermelho da marca. Nunca quebra a tela se o conteúdo 404/401 ou a
+ * URL faltar.
  *
  * A rota de conteúdo exige `Authorization`. Se o `Image` nativo não entregar a
  * foto (cabeçalho descartado no Fresco de alguns builds de desenvolvimento), a
@@ -29,7 +30,6 @@ export function PlayerAvatar({
   identity,
   size = 36,
   catalog,
-  showBadge = false,
   borderWidth = 0,
   emblemTier,
 }: {
@@ -37,9 +37,8 @@ export function PlayerAvatar({
   identity?: Partial<VisualIdentity> | null;
   size?: number;
   catalog?: VisualCatalog;
-  showBadge?: boolean;
   borderWidth?: number;
-  /** Moldura/elo do perfil: vale para a foto e para o fallback de identidade. */
+  /** Moldura/elo do perfil: vale para a foto e para o ícone padrão. */
   emblemTier?: string | null;
 }) {
   const { session } = useApp();
@@ -72,7 +71,7 @@ export function PlayerAvatar({
       return;
     }
     if (dataUri) {
-      // O data URI também não carregou: cai no ícone do catálogo.
+      // O data URI também não carregou: cai no ícone padrão de pessoa.
       setLoad({ uri, dataUri: null, failed: true });
       return;
     }
@@ -99,7 +98,8 @@ export function PlayerAvatar({
       });
   };
 
-  if (uri && token && !failed) {
+  const mode = avatarDisplayMode(uri && token && !failed ? avatarUrl : null);
+  if (mode === 'photo' && uri && token) {
     const sourceUri = uri;
     const photo = (innerSize: number) => (
       <View
@@ -177,7 +177,6 @@ export function PlayerAvatar({
         identity={identity}
         catalog={catalog}
         palette={palette}
-        showBadge={showBadge}
         emblemTier={emblemTier}
       />
     </View>
