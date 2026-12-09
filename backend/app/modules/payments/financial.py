@@ -22,12 +22,14 @@ from app.modules.identity.audit import record_audit
 from app.modules.identity.clock import utcnow
 from app.modules.payments.models import FinancialDispute, VenueRelease
 from app.modules.payments.statement import (
+    StatementPage,
     StatementRow,
 )
 from app.modules.payments.statement import (
     count_statement as project_count_statement,
 )
 from app.modules.payments.statement import statement as project_statement
+from app.modules.payments.statement import statement_page as project_statement_page
 
 DISPUTE_DECISIONS = frozenset({"ACCEPTED", "REJECTED"})
 
@@ -266,6 +268,28 @@ class FinancialService:
             or 0
         )
 
+    def statement_page(
+        self,
+        organization_id: uuid.UUID,
+        *,
+        occurred_from: datetime | None = None,
+        occurred_to: datetime | None = None,
+        limit: int = 50,
+        offset: int = 0,
+        after_id: uuid.UUID | None = None,
+        before_id: uuid.UUID | None = None,
+    ) -> StatementPage:
+        return project_statement_page(
+            self.session,
+            organization_id=organization_id,
+            occurred_from=occurred_from,
+            occurred_to=occurred_to,
+            limit=limit,
+            offset=offset,
+            after_id=after_id,
+            before_id=before_id,
+        )
+
     def statement(
         self,
         organization_id: uuid.UUID,
@@ -274,6 +298,8 @@ class FinancialService:
         occurred_to: datetime | None = None,
         limit: int = 50,
         offset: int = 0,
+        after_id: uuid.UUID | None = None,
+        before_id: uuid.UUID | None = None,
     ) -> list[StatementRow]:
         return project_statement(
             self.session,
@@ -282,6 +308,8 @@ class FinancialService:
             occurred_to=occurred_to,
             limit=limit,
             offset=offset,
+            after_id=after_id,
+            before_id=before_id,
         )
 
     def count_statement(
