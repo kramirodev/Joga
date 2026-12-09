@@ -1649,6 +1649,14 @@ export type BootstrapQueueSummary = {
 
 export type BootstrapNotificationSummary = { unread_count: number };
 
+/** Bloco de privacidade: o atalho e/ou `data` decidem se a conta pode ser apagada. */
+export type BootstrapPrivacySummary = { can_delete_account: boolean | null };
+
+export type BootstrapPrivacyBlock = BootstrapBlock<BootstrapPrivacySummary> & {
+  /** Atalho do contrato; quando booleano, vence o `data`. */
+  can_delete_account?: boolean | null;
+};
+
 export type BootstrapView = {
   schema_version: 1;
   generated_at: string;
@@ -1660,4 +1668,6 @@ export type BootstrapView = {
   season_pass: BootstrapBlock<BootstrapSeasonPassSummary>;
   queue: BootstrapBlock<BootstrapQueueSummary>;
   notifications: BootstrapBlock<BootstrapNotificationSummary>;
+  /** Opcional: backend antigo não manda; ausente = não restrito. */
+  privacy?: BootstrapPrivacyBlock | null;
 };

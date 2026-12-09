@@ -66,6 +66,7 @@ function emailError(error: unknown): EmailErrorInfo {
     invalid_receipt: 'A verificação expirou. Recomece o fluxo.',
     invalid_email_login: 'E-mail ou senha inválidos.',
     invalid_credentials: 'E-mail ou senha inválidos.',
+    account_restricted: 'Sua conta tem uma restrição ativa. Fale com o suporte.',
     invalid_password: 'Senha inválida.',
     invalid_current_password: 'Senha atual inválida.',
     password_too_short: 'A senha é curta demais.',

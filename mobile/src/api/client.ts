@@ -95,6 +95,7 @@ import { File } from 'expo-file-system';
 import { APP_BUILD, APP_VERSION, CLIENT_NAME, CLIENT_PLATFORM } from './version';
 import { isExplicitSessionRevocation } from './refreshPolicy';
 import { retryTokenAfterRefresh } from './tokenRetry';
+import { getInstallationId } from '../installation';
 import { cache } from '../cache';
 import { recordRequest } from '../perf/metrics';
 import { avatarFormData } from '../state/avatar';
@@ -411,36 +412,53 @@ export function newIdempotencyKey(): string {
   return key();
 }
 
+/**
+ * Id opaco da instalação para as chamadas de auth. É um atrito antiabuso, não
+ * identidade: se o Keychain/Keystore falhar, a chamada segue sem o header.
+ */
+async function installationHeaders(): Promise<Record<string, string> | undefined> {
+  try {
+    const installationId = await getInstallationId();
+    return installationId ? { 'X-Installation-Id': installationId } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export const api = {
   auth: {
-    requestChallenge(phone: string, purpose: 'registration' | 'login') {
+    async requestChallenge(phone: string, purpose: 'registration' | 'login') {
       return call<Challenge>('/auth/phone/challenges', {
         method: 'POST',
         body: { phone, purpose },
+        headers: await installationHeaders(),
       });
     },
-    verifyChallenge(challengeId: string, code: string) {
+    async verifyChallenge(challengeId: string, code: string) {
       return call<{ challenge_id: string; purpose: string }>(
         `/auth/phone/challenges/${encodeURIComponent(challengeId)}/verify`,
-        { method: 'POST', body: { code } },
+        { method: 'POST', body: { code }, headers: await installationHeaders() },
       );
     },
-    register(challengeId: string, device?: { name: string; platform: string }) {
+    async register(challengeId: string, device?: { name: string; platform: string }) {
       return call<Tokens>('/auth/registration', {
         method: 'POST',
         body: { challenge_id: challengeId, ...(device ?? {}) },
+        headers: await installationHeaders(),
       });
     },
-    login(challengeId: string, device?: { name: string; platform: string }) {
+    async login(challengeId: string, device?: { name: string; platform: string }) {
       return call<Tokens>('/auth/login', {
         method: 'POST',
         body: { challenge_id: challengeId, ...(device ?? {}) },
+        headers: await installationHeaders(),
       });
     },
-    refresh(refreshToken: string) {
+    async refresh(refreshToken: string) {
       return call<Tokens>('/auth/refresh', {
         method: 'POST',
         body: { refresh_token: refreshToken },
+        headers: await installationHeaders(),
       });
     },
     me(token: string, keepSession = false) {
@@ -452,19 +470,21 @@ export const api = {
     logoutAll(token: string) {
       return call<void>('/auth/logout-all', { method: 'POST', token });
     },
-    emailRequestCode(email: string, purpose: 'registration' | 'password_reset') {
+    async emailRequestCode(email: string, purpose: 'registration' | 'password_reset') {
       return call<Challenge>('/auth/email/code', {
         method: 'POST',
         body: { email, purpose },
+        headers: await installationHeaders(),
       });
     },
-    emailVerify(challengeId: string, code: string) {
+    async emailVerify(challengeId: string, code: string) {
       return call<EmailVerification>('/auth/email/verify', {
         method: 'POST',
         body: { challenge_id: challengeId, code },
+        headers: await installationHeaders(),
       });
     },
-    emailRegister(
+    async emailRegister(
       challengeId: string,
       email: string,
       password: string,
@@ -486,10 +506,10 @@ export const api = {
           ...(code ? { referral_code: code } : {}),
           ...(installationId ? { installation_id: installationId } : {}),
         },
-        headers: installationId ? { 'X-Installation-Id': installationId } : undefined,
+        headers: await installationHeaders(),
       });
     },
-    emailPasswordLogin(
+    async emailPasswordLogin(
       email: string,
       password: string,
       device?: { name: string; platform: string },
@@ -501,9 +521,10 @@ export const api = {
           password,
           ...(device ? { device_name: device.name, platform: device.platform } : {}),
         },
+        headers: await installationHeaders(),
       });
     },
-    passwordReset(challengeId: string, email: string, newPassword: string) {
+    async passwordReset(challengeId: string, email: string, newPassword: string) {
       return call<{ status: string }>('/auth/email/password/reset', {
         method: 'POST',
         body: {
@@ -511,6 +532,7 @@ export const api = {
           email,
           new_password: newPassword,
         },
+        headers: await installationHeaders(),
       });
     },
     changePassword(token: string, currentPassword: string, newPassword: string) {
@@ -575,10 +597,13 @@ export const api = {
         },
       );
     },
-    passkeyAuthenticationOptions() {
-      return call<PasskeyOptions>('/auth/passkeys/authentication/options', { method: 'POST' });
+    async passkeyAuthenticationOptions() {
+      return call<PasskeyOptions>('/auth/passkeys/authentication/options', {
+        method: 'POST',
+        headers: await installationHeaders(),
+      });
     },
-    passkeyAuthenticationVerify(
+    async passkeyAuthenticationVerify(
       challengeId: string,
       credential: Record<string, unknown>,
       device?: { name: string; platform: string },
@@ -590,6 +615,7 @@ export const api = {
           credential,
           ...(device ? { device_name: device.name, platform: device.platform } : {}),
         },
+        headers: await installationHeaders(),
       });
     },
     passkeys(token: string) {
@@ -608,6 +634,21 @@ export const api = {
       return call<void>(`/auth/devices/${encodeURIComponent(deviceId)}`, {
         method: 'DELETE',
         token,
+      });
+    },
+  },
+
+  // Direitos do titular. O export devolve o próprio conteúdo; o delete exige
+  // a confirmação literal e revoga as sessões no sucesso.
+  privacy: {
+    export(token: string) {
+      return call<Record<string, unknown>>('/me/privacy/export', { token });
+    },
+    delete(token: string, confirmation: string) {
+      return call<{ status: string }>('/me/privacy/delete', {
+        method: 'POST',
+        token,
+        body: { confirm: confirmation },
       });
     },
   },

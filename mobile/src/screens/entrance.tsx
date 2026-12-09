@@ -61,6 +61,7 @@ function errorText(error: unknown): string {
       invalid_receipt: 'Verificação expirada. Recomece o cadastro.',
       phone_already_registered: 'Este telefone já tem conta.',
       account_not_found: 'Conta não encontrada.',
+      account_restricted: 'Sua conta tem uma restrição ativa. Fale com o suporte.',
       invalid_email: 'Informe um e-mail válido.',
       invalid_email_login: 'Esta credencial não serve para entrar.',
       invalid_email_change: 'Código inválido ou expirado.',

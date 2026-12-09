@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Platform, Pressable, View } from 'react-native';
+import { AccessibilityInfo, Platform, Pressable, Share, View } from 'react-native';
 
 import { api, ApiError } from '../api/client';
 import type { CpfStatus, Device, Passkey } from '../api/types';
@@ -8,6 +8,13 @@ import { createPasskey, passkeyAvailable } from '../passkey';
 import { useApp } from '../state/app';
 import { useNav, useTheme } from '../state/context';
 import { profileTagLabel } from '../state/profileState';
+import {
+  canDeleteAccount,
+  isDeleteConfirmation,
+  privacyDeleteMessage,
+  privacyExportMessage,
+  privacyExportSummaryText,
+} from '../state/privacy';
 import { Icon } from '../ui/icons';
 import {
   Badge,
@@ -89,15 +96,9 @@ function Settings() {
     },
     {
       icon: 'download' as const,
-      title: 'LGPD',
-      sub: 'Exportar dados e excluir conta',
-      go: 'lgpd-export',
-    },
-    {
-      icon: 'trash' as const,
-      title: 'Excluir conta',
-      sub: 'Consequências, prazo e confirmação',
-      go: 'lgpd-delete',
+      title: 'Privacidade e dados',
+      sub: 'Exportar e apagar seus dados',
+      go: 'privacy-data',
     },
     {
       icon: 'info' as const,
@@ -917,6 +918,183 @@ function LgpdDelete() {
   );
 }
 
+function PrivacyData() {
+  const nav = useNav();
+  const { palette } = useTheme();
+  const { session, privacy, signOut } = useApp();
+  const canDelete = canDeleteAccount(privacy);
+  const [exporting, setExporting] = useState(false);
+  const [exportData, setExportData] = useState<unknown>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const [sharing, setSharing] = useState(false);
+  const [confirmation, setConfirmation] = useState('');
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const exact = isDeleteConfirmation(confirmation);
+
+  const runExport = async () => {
+    if (!session || exporting) {
+      return;
+    }
+    setExporting(true);
+    setExportError(null);
+    try {
+      const data = await api.privacy.export(session.accessToken);
+      setExportData(data);
+      AccessibilityInfo.announceForAccessibility('Exportação pronta para compartilhar.');
+    } catch (error) {
+      setExportError(privacyExportMessage(error instanceof ApiError ? error.code : null));
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const shareExport = async () => {
+    if (exportData == null || sharing) {
+      return;
+    }
+    setSharing(true);
+    const json = JSON.stringify(exportData, null, 2);
+    try {
+      const FileSystem = await import('expo-file-system/legacy');
+      if (FileSystem.cacheDirectory) {
+        const uri = `${FileSystem.cacheDirectory}joga-meus-dados.json`;
+        await FileSystem.writeAsStringAsync(uri, json, {
+          encoding: FileSystem.EncodingType.UTF8,
+        });
+        const Sharing = await import('expo-sharing');
+        if (await Sharing.isAvailableAsync()) {
+          await Sharing.shareAsync(uri, {
+            mimeType: 'application/json',
+            dialogTitle: 'Compartilhar meus dados',
+            UTI: 'public.json',
+          });
+          return;
+        }
+      }
+      await Share.share({ message: json, title: 'Meus dados no JOGA' });
+    } catch {
+      nav.toast('Não foi possível compartilhar agora.');
+    } finally {
+      setSharing(false);
+    }
+  };
+
+  const removeAccount = async () => {
+    if (!session || deleting || !exact) {
+      return;
+    }
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      await api.privacy.delete(session.accessToken, confirmation);
+      await signOut();
+      nav.toast('Sua conta foi apagada.');
+    } catch (error) {
+      setDeleteError(privacyDeleteMessage(error instanceof ApiError ? error.code : null));
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  return (
+    <Page brandHeader title="Privacidade e dados">
+      <Card>
+        <Txt variant="h3">Exportar meus dados</Txt>
+        <Txt variant="tiny" style={{ marginTop: 6 }}>
+          Você recebe uma cópia dos seus dados em JSON. Compartilhe apenas com quem confia.
+        </Txt>
+        <View style={{ marginTop: 12 }}>
+          <Btn tone="primary" icon="download" onPress={runExport} disabled={exporting}>
+            {exporting ? 'Preparando…' : 'Preparar exportação'}
+          </Btn>
+        </View>
+        {exportError ? (
+          <View style={{ marginTop: 10 }}>
+            <Notice tone="orange" icon="alert">
+              {exportError}
+            </Notice>
+          </View>
+        ) : null}
+        {exportData != null ? (
+          <View
+            style={{
+              marginTop: 14,
+              paddingTop: 12,
+              borderTopWidth: 1,
+              borderTopColor: palette.line,
+              gap: 8,
+            }}
+          >
+            <Text style={{ fontSize: 13, lineHeight: 18, fontWeight: '800', color: palette.ink }}>
+              Resumo da exportação
+            </Text>
+            <Text
+              style={{
+                fontSize: 12.5,
+                lineHeight: 19,
+                color: palette.muted,
+                fontVariant: ['tabular-nums'],
+              }}
+            >
+              {privacyExportSummaryText(exportData)}
+            </Text>
+            <Btn tone="ghost" icon="share" onPress={shareExport} disabled={sharing}>
+              {sharing ? 'Abrindo…' : 'Compartilhar JSON'}
+            </Btn>
+          </View>
+        ) : null}
+      </Card>
+
+      <Card tone={canDelete ? 'red' : 'flat'} style={{ gap: 10 }}>
+        <Txt variant="h3">Apagar meus dados</Txt>
+        <Txt variant="tiny">
+          Serão apagados nome, e-mail, telefone, bio e preferências. Partidas, resultados,
+          financeiro e registros de moderação permanecem pelo prazo legal.
+        </Txt>
+        <Txt variant="tiny">
+          A ação encerra sua sessão e não pode ser desfeita. O acesso à conta também é revogado.
+        </Txt>
+        {canDelete ? (
+          <>
+            <Field label="Digite APAGAR para confirmar">
+              <Input
+                value={confirmation}
+                onChangeText={setConfirmation}
+                placeholder="APAGAR"
+                maxLength={6}
+                autoCapitalize="characters"
+                autoCorrect={false}
+              />
+            </Field>
+            {deleteError ? (
+              <Notice tone="orange" icon="alert">
+                {deleteError}
+              </Notice>
+            ) : null}
+            <Btn tone="danger" onPress={removeAccount} disabled={!exact || deleting}>
+              {deleting ? 'Apagando…' : 'Apagar meus dados'}
+            </Btn>
+          </>
+        ) : (
+          <>
+            <Notice tone="orange" icon="shield">
+              Sua conta tem uma restrição ativa. Fale com o suporte para tratar da exclusão.
+            </Notice>
+            <Btn tone="ghost" go="support">
+              Falar com o suporte
+            </Btn>
+          </>
+        )}
+      </Card>
+
+      <Notice tone="blue" icon="shield">
+        A exportação é gratuita. A restrição de conta não impede você de baixar seus dados.
+      </Notice>
+    </Page>
+  );
+}
+
 function TermsPrivacy() {
   const nav = useNav();
   const { palette } = useTheme();
@@ -1014,6 +1192,12 @@ function Support() {
       title: 'Rever o tutorial',
       sub: 'Passo a passo das telas principais',
       replay: true,
+    },
+    {
+      icon: 'lock' as const,
+      title: 'Privacidade e dados',
+      sub: 'Exportar e apagar seus dados',
+      go: 'privacy-data',
     },
     {
       icon: 'clock' as const,
@@ -1382,6 +1566,7 @@ export const systemScreens: ScreenDef[] = [
   { id: 'security', tab: 'perfil', render: () => <Security /> },
   { id: 'devices', tab: 'perfil', render: () => <Devices /> },
   { id: 'privacy', tab: 'perfil', render: () => <Privacy /> },
+  { id: 'privacy-data', tab: 'perfil', render: () => <PrivacyData /> },
   { id: 'cpf', tab: 'perfil', render: () => <Cpf /> },
   { id: 'lgpd-export', tab: 'perfil', render: () => <LgpdExport /> },
   { id: 'lgpd-delete', tab: 'perfil', render: () => <LgpdDelete /> },
