@@ -6,6 +6,7 @@ import {
   View,
   type LayoutChangeEvent,
 } from 'react-native';
+import Svg, { Defs, LinearGradient, Rect as SvgRect, Stop } from 'react-native-svg';
 
 import { useTheme } from '../state/context';
 import type { TutorialStep } from '../state/tutorial';
@@ -20,11 +21,15 @@ import {
   subscribeTutorialAnchors,
 } from './tutorialAnchors';
 
-/** Respiro entre o alvo e o furo/anel do spotlight. */
+/** Respiro entre o alvo e o furo do spotlight. */
 const SPOTLIGHT_PAD = 6;
+/** Largura do degradê que suaviza a borda do furo. */
+const HOLE_FEATHER = 26;
 /** Margem do cartão em relação às bordas do overlay. */
 const CARD_EDGE = 12;
-const DIM_COLOR = 'rgba(23,25,27,.52)';
+const DIM_RGB = '#17191B';
+const DIM_OPACITY = 0.52;
+const DIM_COLOR = `rgba(23,25,27,${DIM_OPACITY})`;
 
 /**
  * Overlay do tutorial guiado.
@@ -171,6 +176,24 @@ export function TutorialOverlay({
   }
 
   const isLast = index >= total - 1;
+  const dimWidth = layout.width || windowWidth;
+  const dimHeight = layout.height || windowHeight;
+  const holeTop = visibleHole?.top ?? 0;
+  const holeBottom = visibleHole?.bottom ?? 0;
+  const holeLeft = visibleHole?.left ?? 0;
+  const holeRight = visibleHole?.right ?? 0;
+  const topHeight = Math.max(0, holeTop);
+  const bottomHeight = Math.max(0, dimHeight - holeBottom);
+  const leftWidth = Math.max(0, holeLeft);
+  const rightWidth = Math.max(0, dimWidth - holeRight);
+  const sideHeight = Math.max(0, holeBottom - holeTop);
+  const topSolid =
+    topHeight > 0 ? Math.min(1, Math.max(0, (topHeight - HOLE_FEATHER) / topHeight)) : 0;
+  const bottomSolid = bottomHeight > 0 ? Math.min(1, Math.max(0, HOLE_FEATHER / bottomHeight)) : 0;
+  const leftSolid =
+    leftWidth > 0 ? Math.min(1, Math.max(0, (leftWidth - HOLE_FEATHER) / leftWidth)) : 0;
+  const rightSolid = rightWidth > 0 ? Math.min(1, Math.max(0, HOLE_FEATHER / rightWidth)) : 0;
+
   const onLayout = (event: LayoutChangeEvent) => {
     const { width, height } = event.nativeEvent.layout;
     const next = { width: Math.round(width), height: Math.round(height) };
@@ -197,44 +220,66 @@ export function TutorialOverlay({
         style={StyleSheet.absoluteFill}
       >
         {visibleHole ? (
-          <>
-            <View style={[styles.dim, { top: 0, left: 0, right: 0, height: visibleHole.top }]} />
-            <View style={[styles.dim, { top: visibleHole.bottom, left: 0, right: 0, bottom: 0 }]} />
-            <View
-              style={[
-                styles.dim,
-                {
-                  top: visibleHole.top,
-                  left: 0,
-                  width: visibleHole.left,
-                  height: visibleHole.bottom - visibleHole.top,
-                },
-              ]}
-            />
-            <View
-              style={[
-                styles.dim,
-                {
-                  top: visibleHole.top,
-                  left: visibleHole.right,
-                  right: 0,
-                  height: visibleHole.bottom - visibleHole.top,
-                },
-              ]}
-            />
-            <View
-              style={[
-                styles.ring,
-                {
-                  top: visibleHole.top,
-                  left: visibleHole.left,
-                  width: Math.max(0, visibleHole.right - visibleHole.left),
-                  height: Math.max(0, visibleHole.bottom - visibleHole.top),
-                  borderColor: palette.lime,
-                },
-              ]}
-            />
-          </>
+          <Svg width={dimWidth} height={dimHeight} style={StyleSheet.absoluteFill}>
+            <Defs>
+              <LinearGradient id="tutorial-dim-top" x1="0" y1="0" x2="0" y2="1">
+                <Stop offset={0} stopColor={DIM_RGB} stopOpacity={DIM_OPACITY} />
+                <Stop offset={topSolid} stopColor={DIM_RGB} stopOpacity={DIM_OPACITY} />
+                <Stop offset={1} stopColor={DIM_RGB} stopOpacity={0} />
+              </LinearGradient>
+              <LinearGradient id="tutorial-dim-bottom" x1="0" y1="0" x2="0" y2="1">
+                <Stop offset={0} stopColor={DIM_RGB} stopOpacity={0} />
+                <Stop offset={bottomSolid} stopColor={DIM_RGB} stopOpacity={DIM_OPACITY} />
+                <Stop offset={1} stopColor={DIM_RGB} stopOpacity={DIM_OPACITY} />
+              </LinearGradient>
+              <LinearGradient id="tutorial-dim-left" x1="0" y1="0" x2="1" y2="0">
+                <Stop offset={0} stopColor={DIM_RGB} stopOpacity={DIM_OPACITY} />
+                <Stop offset={leftSolid} stopColor={DIM_RGB} stopOpacity={DIM_OPACITY} />
+                <Stop offset={1} stopColor={DIM_RGB} stopOpacity={0} />
+              </LinearGradient>
+              <LinearGradient id="tutorial-dim-right" x1="0" y1="0" x2="1" y2="0">
+                <Stop offset={0} stopColor={DIM_RGB} stopOpacity={0} />
+                <Stop offset={rightSolid} stopColor={DIM_RGB} stopOpacity={DIM_OPACITY} />
+                <Stop offset={1} stopColor={DIM_RGB} stopOpacity={DIM_OPACITY} />
+              </LinearGradient>
+            </Defs>
+            {topHeight > 0 ? (
+              <SvgRect
+                x={0}
+                y={0}
+                width={dimWidth}
+                height={topHeight}
+                fill="url(#tutorial-dim-top)"
+              />
+            ) : null}
+            {bottomHeight > 0 ? (
+              <SvgRect
+                x={0}
+                y={holeBottom}
+                width={dimWidth}
+                height={bottomHeight}
+                fill="url(#tutorial-dim-bottom)"
+              />
+            ) : null}
+            {leftWidth > 0 && sideHeight > 0 ? (
+              <SvgRect
+                x={0}
+                y={holeTop}
+                width={leftWidth}
+                height={sideHeight}
+                fill="url(#tutorial-dim-left)"
+              />
+            ) : null}
+            {rightWidth > 0 && sideHeight > 0 ? (
+              <SvgRect
+                x={holeRight}
+                y={holeTop}
+                width={rightWidth}
+                height={sideHeight}
+                fill="url(#tutorial-dim-right)"
+              />
+            ) : null}
+          </Svg>
         ) : (
           <View style={[styles.dim, StyleSheet.absoluteFill]} />
         )}
@@ -266,16 +311,12 @@ export function TutorialOverlay({
           </Text>
           <Text style={{ fontSize: 14, lineHeight: 20, color: palette.muted }}>{step.body}</Text>
           <View style={styles.actions}>
-            <TextBtn onPress={onSkip} accessibilityLabel="Pular tutorial">
-              Pular tutorial
-            </TextBtn>
-            <View style={{ flex: 1 }} />
-            <Btn
-              tone="primary"
-              block={false}
-              disabled={transitioning}
-              onPress={isLast ? onFinish : onNext}
-            >
+            <View style={styles.skipWrap}>
+              <TextBtn onPress={onSkip} accessibilityLabel="Pular tutorial">
+                Pular tutorial
+              </TextBtn>
+            </View>
+            <Btn tone="primary" disabled={transitioning} onPress={isLast ? onFinish : onNext}>
               {isLast ? 'Concluir' : 'Próximo'}
             </Btn>
           </View>
@@ -289,11 +330,6 @@ const styles = StyleSheet.create({
   dim: {
     position: 'absolute',
     backgroundColor: DIM_COLOR,
-  },
-  ring: {
-    position: 'absolute',
-    borderWidth: 2,
-    borderRadius: 14,
   },
   cardWrap: {
     position: 'absolute',
@@ -313,9 +349,10 @@ const styles = StyleSheet.create({
     elevation: 10,
   },
   actions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
     marginTop: 4,
+    gap: 2,
+  },
+  skipWrap: {
+    alignItems: 'center',
   },
 });
