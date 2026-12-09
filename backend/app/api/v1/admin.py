@@ -23,6 +23,7 @@ from app.api.v1.email_auth import (
     get_email_delivery_service,
     get_password_service,
 )
+from app.api.v1.privacy import get_privacy_service
 from app.api.v1.request_context import request_ip_hash
 from app.core.config import Settings, get_settings
 from app.core.text import (
@@ -95,6 +96,7 @@ from app.modules.pricing.suggest import (
     build_suggestion,
     override_band_tickets,
 )
+from app.modules.privacy.service import PrivacyService
 from app.modules.profile.models import Sport, SportFormat
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -973,6 +975,7 @@ def suspend_admin_user(
     admin: Annotated[AuthenticatedSession, Depends(require_platform_admin)],
     session: Annotated[Session, Depends(get_session)],
     sessions: Annotated[SessionService, Depends(get_session_service)],
+    privacy: Annotated[PrivacyService, Depends(get_privacy_service)],
 ) -> AdminUserResponse:
     try:
         item = suspend_user(
@@ -982,6 +985,7 @@ def suspend_admin_user(
             sessions=sessions,
             actor_user_id=admin.user_id,
             reason=clean_reason(payload.reason),
+            privacy=privacy,
         )
         session.commit()
     except Exception as exc:  # noqa: BLE001
@@ -996,6 +1000,7 @@ def reactivate_admin_user(
     payload: AdminReasonRequest,
     admin: Annotated[AuthenticatedSession, Depends(require_platform_admin)],
     session: Annotated[Session, Depends(get_session)],
+    privacy: Annotated[PrivacyService, Depends(get_privacy_service)],
 ) -> AdminUserResponse:
     try:
         item = reactivate_user(
@@ -1003,6 +1008,7 @@ def reactivate_admin_user(
             user_id=user_id,
             actor_user_id=admin.user_id,
             reason=clean_reason(payload.reason),
+            privacy=privacy,
         )
         session.commit()
     except Exception as exc:  # noqa: BLE001

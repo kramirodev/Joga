@@ -27,6 +27,7 @@ from app.modules.identity.otp import ChallengePurpose
 from app.modules.identity.passwords import PasswordService
 from app.modules.identity.sessions import SessionService
 from app.modules.identity.tags import next_available_tag
+from app.modules.privacy.service import PrivacyService
 from app.modules.profile.cpf import mask_cpf
 from app.modules.profile.models import UserProfile
 
@@ -393,6 +394,7 @@ def suspend_user(
     sessions: SessionService,
     actor_user_id: uuid.UUID,
     reason: str | None,
+    privacy: PrivacyService | None = None,
 ) -> AdminUserView:
     cleaned_reason = require_reason(reason)
     user = session.get(User, user_id)
@@ -401,6 +403,7 @@ def suspend_user(
     user.status = "suspended"
     user.suspended_until = ensure_utc(until) if until is not None else None
     sessions.revoke_all(user_id, reason="admin_suspend")
+    restrictions_created = privacy.create_restriction_targets(user_id) if privacy is not None else 0
     session.flush()
     record_audit(
         session,
@@ -409,7 +412,10 @@ def suspend_user(
         resource_type="user",
         resource_id=user_id,
         reason=cleaned_reason,
-        details={"until": user.suspended_until.isoformat() if user.suspended_until else None},
+        details={
+            "until": user.suspended_until.isoformat() if user.suspended_until else None,
+            "restrictions_created": restrictions_created,
+        },
     )
     return _view(session, user)
 
@@ -420,13 +426,17 @@ def reactivate_user(
     user_id: uuid.UUID,
     actor_user_id: uuid.UUID,
     reason: str | None,
+    privacy: PrivacyService | None = None,
 ) -> AdminUserView:
     cleaned_reason = require_reason(reason)
     user = session.get(User, user_id)
     if user is None:
         raise AdminUserNotFound
+    if user.status == "deleted":
+        raise InvalidAdminUser
     user.status = "active"
     user.suspended_until = None
+    restrictions_revoked = privacy.revoke_restriction_targets(user_id) if privacy is not None else 0
     session.flush()
     record_audit(
         session,
@@ -435,7 +445,7 @@ def reactivate_user(
         resource_type="user",
         resource_id=user_id,
         reason=cleaned_reason,
-        details={},
+        details={"restrictions_revoked": restrictions_revoked},
     )
     return _view(session, user)
 

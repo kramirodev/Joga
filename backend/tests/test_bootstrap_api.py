@@ -11,12 +11,16 @@ from fastapi.testclient import TestClient
 from sqlalchemy import event
 from sqlalchemy.orm import Session
 
+from app.core.config import DEFAULT_PHONE_HASH_SECRET
 from app.infrastructure.database.dependency import get_session
 from app.modules.identity.clock import utcnow
 from app.modules.lobby_keys.service import grant as grant_lobby_key
 from app.modules.matchmaking.models import QueueEntry
 from app.modules.notifications.service import NotificationService
+from app.modules.privacy.models import UserInstallationSignal
+from app.modules.privacy.service import PrivacyService
 from app.modules.profile.models import SportFormat, UserRegion, UserSportProfile
+from app.modules.referrals.service import hash_installation
 from app.modules.season.models import Badge, PlayerBadge
 from app.modules.season.service import active_season, progress_for
 from app.modules.tickets.service import grant as grant_ticket
@@ -170,6 +174,7 @@ def test_bootstrap_returns_complete_shape(api: TestClient, db_session: Session) 
         "season_pass",
         "queue",
         "notifications",
+        "privacy",
     }
 
     assert body["profile"]["available"] is True
@@ -220,6 +225,9 @@ def test_bootstrap_returns_complete_shape(api: TestClient, db_session: Session) 
 
     assert body["notifications"]["available"] is True
     assert body["notifications"]["data"]["unread_count"] == 1
+    assert body["privacy"]["available"] is True
+    assert body["privacy"]["data"] == {"can_delete_account": True}
+    assert body["privacy"]["can_delete_account"] is True
     assert response.headers["Cache-Control"] == "no-store"
 
 
@@ -354,3 +362,33 @@ def test_bootstrap_collapses_http_round_trips_and_keeps_queries_bounded(
     assert bootstrap_queries <= individual_queries, (
         f"bootstrap={bootstrap_queries} queries; endpoints individuais={individual_queries} queries"
     )
+
+
+def test_bootstrap_hides_delete_for_restricted_account(
+    api: TestClient,
+    db_session: Session,
+) -> None:
+    user_id = make_user(db_session)
+    token = make_token(db_session, user_id)
+    installation_hash = hash_installation(
+        "device-restricted",
+        DEFAULT_PHONE_HASH_SECRET,
+    )
+    db_session.add(
+        UserInstallationSignal(
+            user_id=user_id,
+            installation_hash=installation_hash,
+        )
+    )
+    db_session.flush()
+    PrivacyService(
+        db_session,
+        secret=DEFAULT_PHONE_HASH_SECRET,
+    ).create_restriction_targets(user_id)
+    db_session.commit()
+
+    response = api.get("/api/v1/me/bootstrap", headers=bearer(token))
+
+    assert response.status_code == 200, response.text
+    assert response.json()["privacy"]["data"]["can_delete_account"] is False
+    assert response.json()["privacy"]["can_delete_account"] is False

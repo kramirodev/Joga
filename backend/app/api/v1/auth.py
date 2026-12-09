@@ -98,6 +98,7 @@ from app.modules.identity.sessions import (
     SessionService,
 )
 from app.modules.identity.sms import RecordingSmsSender, SmsSender
+from app.modules.privacy.service import AccountRestricted, PrivacyService
 from app.modules.ratelimit.service import RateLimitExceeded, enforce
 from app.modules.referrals import service as referral_service
 from app.modules.referrals.service import (
@@ -275,7 +276,14 @@ def get_account_service(
     session: Annotated[Session, Depends(get_session)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> AccountService:
-    return AccountService(session, settings.otp_receipt_ttl_seconds)
+    return AccountService(
+        session,
+        settings.otp_receipt_ttl_seconds,
+        privacy=PrivacyService(
+            session,
+            secret=settings.phone_hash_secret.get_secret_value(),
+        ),
+    )
 
 
 def get_session_service(
@@ -722,8 +730,20 @@ def register_with_phone(
         settings=settings,
         installation_id=installation_id,
     )
+    install_source = installation_id or payload.installation_id
+    privacy_install_hash = (
+        hash_installation(install_source, settings.phone_hash_secret.get_secret_value())
+        if install_source
+        else None
+    )
     try:
-        user = accounts.register(payload.challenge_id)
+        user = accounts.register(
+            payload.challenge_id,
+            installation_hash=privacy_install_hash,
+        )
+    except AccountRestricted:
+        session.rollback()
+        raise _error(status.HTTP_403_FORBIDDEN, "account_restricted") from None
     except InvalidReceipt:
         raise _error(status.HTTP_400_BAD_REQUEST, "invalid_receipt") from None
     except AccountPhoneAlreadyRegistered:
@@ -776,13 +796,33 @@ def register_with_phone(
 def login_with_phone(
     payload: ReceiptRequest,
     session: Annotated[Session, Depends(get_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
     accounts: Annotated[AccountService, Depends(get_account_service)],
     sessions: Annotated[SessionService, Depends(get_session_service)],
     devices: Annotated[DeviceService, Depends(get_device_service)],
+    installation_id: Annotated[
+        str | None,
+        Header(alias="X-Installation-Id", max_length=128),
+    ] = None,
 ) -> TokenResponse:
     """Consome um recibo de login e cria uma sessão para a conta existente."""
+    install_source = installation_id or payload.installation_id
+    installation_hash = (
+        hash_installation(
+            install_source,
+            settings.phone_hash_secret.get_secret_value(),
+        )
+        if install_source
+        else None
+    )
     try:
-        user = accounts.login(payload.challenge_id)
+        user = accounts.login(
+            payload.challenge_id,
+            installation_hash=installation_hash,
+        )
+    except AccountRestricted:
+        session.rollback()
+        raise _error(status.HTTP_403_FORBIDDEN, "account_restricted") from None
     except InvalidReceipt:
         raise _error(status.HTTP_400_BAD_REQUEST, "invalid_receipt") from None
     except AccountNotFound:
@@ -1185,20 +1225,43 @@ def passkey_authentication_options(
 def passkey_authentication_verify(
     payload: PasskeyAuthenticationVerifyRequest,
     session: Annotated[Session, Depends(get_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
     service: Annotated[PasskeyService, Depends(get_passkey_service)],
     sessions: Annotated[SessionService, Depends(get_session_service)],
     devices: Annotated[DeviceService, Depends(get_device_service)],
+    installation_id: Annotated[
+        str | None,
+        Header(alias="X-Installation-Id", max_length=128),
+    ] = None,
 ) -> TokenResponse:
     """Verifica a asserção e emite uma sessão para a conta da credencial."""
+    installation_hash = (
+        hash_installation(
+            installation_id,
+            settings.phone_hash_secret.get_secret_value(),
+        )
+        if installation_id
+        else None
+    )
+    privacy = PrivacyService(
+        session,
+        secret=settings.phone_hash_secret.get_secret_value(),
+    )
     try:
+        privacy.assert_installation_not_restricted(installation_hash)
         authenticated = service.finish_authentication(
             payload.challenge_id,
             payload.credential,
         )
+    except AccountRestricted:
+        session.rollback()
+        raise _error(status.HTTP_403_FORBIDDEN, "account_restricted") from None
+    except PasskeyUserNotFound:
+        session.rollback()
+        raise _error(status.HTTP_403_FORBIDDEN, "account_restricted") from None
     except (
         InvalidPasskeyChallenge,
         PasskeyVerificationFailed,
-        PasskeyUserNotFound,
         PasskeyNotFound,
     ):
         record_security_event(
@@ -1229,6 +1292,7 @@ def passkey_authentication_verify(
             www_authenticate=True,
         )
 
+    privacy.record_installation(user.id, installation_hash)
     tokens = _issue_session(
         sessions,
         devices,

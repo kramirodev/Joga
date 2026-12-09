@@ -19,6 +19,7 @@ TEST_DATABASE_URL = os.environ.get("JOGA_TEST_DATABASE_URL")
 SCHEMA = "venue_trust_migration_test"
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 PREVIOUS_REVISION = "c3d4e5f6a7b8"
+VENUE_TRUST_REVISION = "d4e5f6a7b8c9"
 
 pytestmark = pytest.mark.skipif(
     not TEST_DATABASE_URL,
@@ -66,6 +67,18 @@ def _tables(connection: Connection) -> set[str]:
     }
 
 
+def _all_tables(connection: Connection) -> set[str]:
+    """Todas as tabelas do schema isolado, para comparar o delta da migração."""
+
+    return {
+        str(row.table_name)
+        for row in connection.execute(
+            text("SELECT table_name FROM information_schema.tables WHERE table_schema = :schema"),
+            {"schema": SCHEMA},
+        )
+    }
+
+
 def _columns(connection: Connection, table: str) -> dict[str, str]:
     return {
         str(row.column_name): str(row.data_type)
@@ -102,15 +115,13 @@ def test_upgrade_is_additive_and_downgrade_is_reversible(
     connection.commit()
 
     assert _tables(connection) == set()
-    legacy_tables = connection.scalar(
-        text("SELECT count(*) FROM information_schema.tables WHERE table_schema = :schema"),
-        {"schema": SCHEMA},
-    )
+    legacy_tables = _all_tables(connection)
 
-    command.upgrade(config, "head")
+    command.upgrade(config, VENUE_TRUST_REVISION)
     connection.commit()
 
     assert _tables(connection) == {"venue_trust_events", "venue_trust_accounts"}
+    assert _all_tables(connection) - {"venue_trust_events", "venue_trust_accounts"} == legacy_tables
 
     event_columns = _columns(connection, "venue_trust_events")
     assert {"ref", "occurred_at", "event_type", "effective_delta", "details"} <= set(event_columns)
@@ -136,24 +147,19 @@ def test_upgrade_is_additive_and_downgrade_is_reversible(
     assert default_score is not None and "70" in str(default_score)
 
     # Nenhuma tabela existente muda de significado; a migração não grava score.
-    assert (
-        connection.scalar(
-            text("SELECT count(*) FROM information_schema.tables WHERE table_schema = :schema"),
-            {"schema": SCHEMA},
-        )
-        == int(legacy_tables) + 2
-    )
+    assert _all_tables(connection) == legacy_tables | {
+        "venue_trust_events",
+        "venue_trust_accounts",
+    }
     assert connection.scalar(text("SELECT count(*) FROM venue_trust_accounts")) == 0
 
     command.downgrade(config, PREVIOUS_REVISION)
     connection.commit()
 
     assert _tables(connection) == set()
-    assert connection.scalar(
-        text("SELECT count(*) FROM information_schema.tables WHERE table_schema = :schema"),
-        {"schema": SCHEMA},
-    ) == int(legacy_tables)
+    assert _all_tables(connection) == legacy_tables
 
+    # A cadeia completa continua válida depois da reversão da migração isolada.
     command.upgrade(config, "head")
     connection.commit()
     command.check(config)

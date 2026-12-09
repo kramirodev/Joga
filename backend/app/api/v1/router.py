@@ -7,6 +7,7 @@ from app.api.v1.admin_events import router as admin_events_router
 from app.api.v1.admin_finance import router as admin_finance_router
 from app.api.v1.admin_insights import router as admin_insights_router
 from app.api.v1.admin_observability import router as admin_observability_router
+from app.api.v1.admin_privacy import router as admin_privacy_router
 from app.api.v1.admin_venue_trust import router as admin_venue_trust_router
 from app.api.v1.admin_venues import router as admin_venues_router
 from app.api.v1.app_config import router as app_config_router
@@ -37,6 +38,7 @@ from app.api.v1.passes import router as passes_router
 from app.api.v1.payments import router as payments_router
 from app.api.v1.presence import router as presence_router
 from app.api.v1.pricing import router as pricing_router
+from app.api.v1.privacy import router as privacy_router
 from app.api.v1.profile import router as profile_router
 from app.api.v1.progress import router as progress_router
 from app.api.v1.ratings import router as ratings_router
@@ -61,6 +63,7 @@ api_router.include_router(email_auth_router)
 api_router.include_router(legal_router)
 api_router.include_router(catalog_router)
 api_router.include_router(profile_router)
+api_router.include_router(privacy_router)
 api_router.include_router(bootstrap_router)
 api_router.include_router(users_router)
 api_router.include_router(admin_router)
@@ -68,6 +71,7 @@ api_router.include_router(admin_events_router)
 api_router.include_router(admin_finance_router)
 api_router.include_router(admin_insights_router)
 api_router.include_router(admin_observability_router)
+api_router.include_router(admin_privacy_router)
 api_router.include_router(admin_venue_trust_router)
 api_router.include_router(admin_venues_router)
 api_router.include_router(matchmaking_router)

@@ -11,7 +11,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.api.v1.auth import get_challenge_service, get_sms_sender
-from app.core.config import DEFAULT_PHONE_HASH_SECRET
+from app.core.config import DEFAULT_PHONE_HASH_SECRET, DEFAULT_TOKEN_HASH_SECRET
 from app.infrastructure.database.dependency import get_session
 from app.modules.identity.events import (
     AUTH_LOGIN_COMPLETED,
@@ -24,7 +24,12 @@ from app.modules.identity.events import (
 from app.modules.identity.models import PhoneChallenge, SecurityEvent, User, UserPhone
 from app.modules.identity.models import Session as SessionRecord
 from app.modules.identity.otp import OtpPolicy, PhoneChallengeService
+from app.modules.identity.phone import hash_phone
+from app.modules.identity.sessions import SessionService
 from app.modules.identity.sms import RecordingSmsSender
+from app.modules.privacy.models import UserInstallationSignal
+from app.modules.privacy.service import PrivacyService
+from app.modules.referrals.service import hash_installation
 
 PHONE = "+5511987654321"
 OTHER_PHONE = "+5511911112222"
@@ -358,3 +363,147 @@ def test_validation_errors_have_stable_shape(api: TestClient) -> None:
     assert detail["message"] == "Dados inválidos"
     assert any(field["field"] == "body.phone" for field in detail["fields"])
     assert all(set(field) == {"field", "code", "message"} for field in detail["fields"])
+
+
+def _ban_user_with_signal(
+    session: Session,
+    user_id: UUID,
+    *,
+    installation_id: str | None = None,
+) -> None:
+    if installation_id is not None:
+        session.add(
+            UserInstallationSignal(
+                user_id=user_id,
+                installation_hash=hash_installation(
+                    installation_id,
+                    DEFAULT_PHONE_HASH_SECRET,
+                ),
+            )
+        )
+        session.flush()
+    PrivacyService(
+        session,
+        secret=DEFAULT_PHONE_HASH_SECRET,
+    ).ban_user(
+        user_id,
+        reason="teste de política",
+        note=None,
+        expires_at=None,
+        sessions=SessionService(session, DEFAULT_TOKEN_HASH_SECRET),
+        actor_user_id=user_id,
+    )
+    session.commit()
+
+
+def test_registration_blocked_by_phone_restriction(
+    api: TestClient,
+    db_session: Session,
+    sms_sender: RecordingSmsSender,
+) -> None:
+    banned = User(status="active")
+    db_session.add(banned)
+    db_session.flush()
+    db_session.add(
+        UserPhone(
+            user_id=banned.id,
+            phone_hash=hash_phone(PHONE, DEFAULT_PHONE_HASH_SECRET),
+            is_primary=True,
+        )
+    )
+    db_session.flush()
+    _ban_user_with_signal(db_session, banned.id)
+
+    receipt = receipt_for(api, sms_sender, PHONE, "registration")
+    response = register(api, receipt)
+
+    assert response.status_code == 403, response.text
+    assert response.json() == {"detail": {"code": "account_restricted"}}
+
+
+def test_registration_blocked_by_installation_restriction(
+    api: TestClient,
+    db_session: Session,
+    sms_sender: RecordingSmsSender,
+) -> None:
+    banned = User(status="active")
+    db_session.add(banned)
+    db_session.flush()
+    _ban_user_with_signal(db_session, banned.id, installation_id="device-banned")
+
+    receipt = receipt_for(api, sms_sender, OTHER_PHONE, "registration")
+    response = api.post(
+        "/api/v1/auth/registration",
+        json={"challenge_id": receipt},
+        headers={"X-Installation-Id": "device-banned"},
+    )
+
+    assert response.status_code == 403, response.text
+    assert response.json() == {"detail": {"code": "account_restricted"}}
+
+
+def test_login_blocked_for_suspended_account(
+    api: TestClient,
+    db_session: Session,
+    sms_sender: RecordingSmsSender,
+) -> None:
+    receipt = receipt_for(api, sms_sender, PHONE, "registration")
+    registered = register(api, receipt).json()
+    user_id = UUID(registered["user"]["id"])
+    user = db_session.get(User, user_id)
+    assert user is not None
+    user.status = "suspended"
+    db_session.commit()
+
+    login_receipt = receipt_for(api, sms_sender, PHONE, "login")
+    response = login(api, login_receipt)
+
+    assert response.status_code == 403, response.text
+    assert response.json() == {"detail": {"code": "account_restricted"}}
+
+
+def test_login_blocked_by_installation_restriction(
+    api: TestClient,
+    db_session: Session,
+    sms_sender: RecordingSmsSender,
+) -> None:
+    receipt = receipt_for(api, sms_sender, PHONE, "registration")
+    assert register(api, receipt).status_code == 201
+    banned = User(status="active")
+    db_session.add(banned)
+    db_session.flush()
+    _ban_user_with_signal(db_session, banned.id, installation_id="device-banned")
+
+    login_receipt = receipt_for(api, sms_sender, PHONE, "login")
+    response = api.post(
+        "/api/v1/auth/login",
+        json={"challenge_id": login_receipt},
+        headers={"X-Installation-Id": "device-banned"},
+    )
+
+    assert response.status_code == 403, response.text
+    assert response.json() == {"detail": {"code": "account_restricted"}}
+
+
+def test_login_records_installation_signal(
+    api: TestClient,
+    db_session: Session,
+    sms_sender: RecordingSmsSender,
+) -> None:
+    receipt = receipt_for(api, sms_sender, PHONE, "registration")
+    response = api.post(
+        "/api/v1/auth/registration",
+        json={"challenge_id": receipt},
+        headers={"X-Installation-Id": "device-known"},
+    )
+    assert response.status_code == 201, response.text
+    user_id = UUID(response.json()["user"]["id"])
+
+    signal = db_session.scalar(
+        select(UserInstallationSignal).where(UserInstallationSignal.user_id == user_id)
+    )
+    assert signal is not None
+    assert signal.installation_hash == hash_installation(
+        "device-known",
+        DEFAULT_PHONE_HASH_SECRET,
+    )

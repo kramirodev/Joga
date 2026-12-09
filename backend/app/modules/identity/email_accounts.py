@@ -28,6 +28,7 @@ from app.modules.identity.models import PhoneChallenge, User, UserPassword
 from app.modules.identity.otp import ChallengePurpose
 from app.modules.identity.passwords import PasswordService
 from app.modules.identity.tags import next_available_tag
+from app.modules.privacy.service import AccountRestricted, PrivacyService
 from app.modules.profile.models import UserProfile
 
 
@@ -88,6 +89,7 @@ class EmailAccountService:
         *,
         receipt_ttl_seconds: int = 600,
         change_cooldown_hours: int = 24,
+        privacy: PrivacyService | None = None,
     ) -> None:
         if receipt_ttl_seconds <= 0:
             raise ValueError("receipt_ttl_seconds deve ser positivo")
@@ -102,6 +104,7 @@ class EmailAccountService:
         self._secret = secret
         self._receipt_ttl = timedelta(seconds=receipt_ttl_seconds)
         self._change_cooldown = timedelta(hours=change_cooldown_hours)
+        self._privacy = privacy
 
     def register(
         self,
@@ -110,6 +113,7 @@ class EmailAccountService:
         password: str,
         *,
         display_name: str | None = None,
+        installation_hash: str | None = None,
         now: datetime | None = None,
     ) -> EmailAccountUser:
         """Consome o recibo de verificação e cria conta + perfil + senha."""
@@ -119,6 +123,12 @@ class EmailAccountService:
 
         challenge = self._load_receipt(challenge_id, ChallengePurpose.email_verification, moment)
         self._bind(challenge, normalized)
+
+        if self._privacy is not None:
+            self._privacy.assert_registration_allowed(
+                email_hash=hash_email(normalized, self._secret),
+                installation_hash=installation_hash,
+            )
 
         existing = self._active_credential(normalized)
         if existing is not None:
@@ -159,6 +169,12 @@ class EmailAccountService:
             )
         )
         challenge.receipt_used_at = moment
+        if self._privacy is not None:
+            self._privacy.record_installation(
+                user.id,
+                installation_hash,
+                now=moment,
+            )
         self._session.flush()
         return EmailAccountUser(id=user.id, status=user.status)
 
@@ -167,14 +183,21 @@ class EmailAccountService:
         email: str,
         password: str,
         *,
+        installation_hash: str | None = None,
         now: datetime | None = None,
     ) -> EmailAccountUser:
         """Autentica e-mail + senha com resposta e custo uniformes.
 
         E-mail inexistente executa um verify descartável para não revelar a
-        existência da conta pelo tempo de resposta.
+        existência da conta pelo tempo de resposta. Instalação restrita falha
+        antes da senha; conta suspensa/apagada falha como ``account_restricted``
+        somente depois de a senha conferir.
         """
+        moment = ensure_utc(now or utcnow())
         normalized = normalize_email(email)
+        if self._privacy is not None:
+            self._privacy.assert_installation_not_restricted(installation_hash)
+
         credential = self._session.scalar(
             select(UserEmail).where(
                 UserEmail.email_normalized == normalized,
@@ -195,16 +218,25 @@ class EmailAccountService:
         if (
             not valid
             or user is None
-            or user.status != "active"
             or credential.verified_at is None
             or credential.undeliverable_at is not None
             or stored.compromised_at is not None
         ):
             raise InvalidCredentials("credenciais inválidas")
+        if user.status != "active":
+            raise AccountRestricted("conta não está ativa")
+        if self._privacy is not None:
+            self._privacy.assert_login_allowed(user, installation_hash=installation_hash)
 
         if self._passwords.needs_rehash(stored.password_hash):
             stored.password_hash = self._passwords.hash(password)
             self._session.flush()
+        if self._privacy is not None:
+            self._privacy.record_installation(
+                user.id,
+                installation_hash,
+                now=moment,
+            )
 
         return EmailAccountUser(id=user.id, status=user.status)
 

@@ -239,7 +239,6 @@ def test_login_is_generic_for_wrong_password_unknown_and_suspended(
     cases = [
         ("ativo@example.com", "senha-errada"),
         ("nao-existe@example.com", PASSWORD),
-        ("suspenso@example.com", PASSWORD),
         ("semverificado@example.com", PASSWORD),
     ]
     bodies = []
@@ -251,6 +250,13 @@ def test_login_is_generic_for_wrong_password_unknown_and_suspended(
         assert response.status_code == 401
         bodies.append(response.json())
     assert bodies.count({"detail": {"code": "invalid_credentials"}}) == len(cases)
+
+    restricted = email_api.post(
+        "/api/v1/auth/email/login",
+        json={"email": "suspenso@example.com", "password": PASSWORD},
+    )
+    assert restricted.status_code == 403
+    assert restricted.json() == {"detail": {"code": "account_restricted"}}
 
     ok = login_flow(email_api, "ativo@example.com", password=PASSWORD)
     assert ok["access_token"]
