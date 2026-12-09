@@ -39,6 +39,7 @@ import {
   type LobbyCreateFailure,
 } from '../state/lobbies';
 import { activeLobbyIdForInvite, lobbyInviteErrorCopy } from '../state/lobbyInvites';
+import { trailSummary } from '../state/trailSummary';
 import { BETA_COURT_MODAL_ID } from '../state/betaCourt';
 import { useActiveInterval } from '../state/useActiveInterval';
 import { IdentityBadge } from '../ui/IdentityBadge';
@@ -189,6 +190,7 @@ function Home() {
   const [fallbackKeyBalance, setFallbackKeyBalance] = useState<number | null>(null);
   const [keysUnavailable, setKeysUnavailable] = useState(false);
   const keyBalance = lobbyKeysBalance ?? fallbackKeyBalance;
+  const trail = trailSummary(track, progress?.level, track?.xp_total ?? progress?.xp_total);
   useActiveInterval(() => setNow(Date.now()), 60_000);
   useEntryPerf('home', !session || hydrated);
   useEffect(() => {
@@ -529,6 +531,41 @@ function Home() {
           </Text>
         </Card>
       )}
+
+      <Card padding={16} style={{ gap: 10 }}>
+        <Row between top gap={12}>
+          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+            <Text
+              style={{
+                fontSize: 11,
+                lineHeight: 15,
+                fontWeight: '800',
+                letterSpacing: 0.4,
+                textTransform: 'uppercase',
+                color: palette.limeDeep,
+              }}
+            >
+              Sua trilha
+            </Text>
+            <Text style={{ fontSize: 15, lineHeight: 21, fontWeight: '800', color: palette.ink }}>
+              {trail.level != null ? `Nível ${trail.level}` : 'Trilha da temporada'}
+            </Text>
+            <Text style={{ fontSize: 13, lineHeight: 18, color: palette.muted }}>
+              {trail.reward
+                ? `${trail.rewardAvailable ? 'Recompensa disponível' : 'Próxima recompensa'}: ${trail.reward}`
+                : trail.complete
+                  ? 'Temporada completa'
+                  : 'Veja sua próxima recompensa'}
+            </Text>
+          </View>
+          <Btn small block={false} onPress={() => nav.go('season-track')}>
+            Abrir trilha
+          </Btn>
+        </Row>
+        <TextBtn muted onPress={() => nav.reset('season')}>
+          Temporada e Passe →
+        </TextBtn>
+      </Card>
 
       <ScrollView
         horizontal
@@ -2094,6 +2131,7 @@ function ProfileMe() {
   const {
     profile,
     progress,
+    track,
     ratings,
     stats,
     clan,
@@ -2125,6 +2163,7 @@ function ProfileMe() {
     loadSeason().catch(() => undefined);
   }, [loadSeason]);
   const rating = formatId ? ratings[formatId] : undefined;
+  const trail = trailSummary(track, progress?.level, track?.xp_total ?? progress?.xp_total);
   const name = profile?.display_name ?? onboarding.displayName ?? 'Jogador';
   // O clã vem do estado global: já está disponível no primeiro frame em que o
   // perfil renderiza e não depende de uma segunda chamada ou de scroll.
@@ -2297,6 +2336,26 @@ function ProfileMe() {
             onPressBadges={() => nav.go('badges')}
           />
         </TutorialAnchor>
+
+        <Card
+          padding={14}
+          onPress={() => nav.go('season-track')}
+          accessibilityLabel="Abrir trilha da temporada"
+        >
+          <Row between gap={12}>
+            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+              <Text style={{ fontSize: 14, lineHeight: 19, fontWeight: '800', color: palette.ink }}>
+                Sua trilha
+              </Text>
+              <Text style={{ fontSize: 13, lineHeight: 18, color: palette.muted }}>
+                {trail.level != null
+                  ? `Nível ${trail.level}${trail.xp != null ? ` · ${number(trail.xp)} XP` : ''}`
+                  : 'Nível e recompensas da temporada'}
+              </Text>
+            </View>
+            <Text style={{ fontSize: 18, lineHeight: 20, color: palette.muted }}>→</Text>
+          </Row>
+        </Card>
 
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12 }}>
           <Pressable
