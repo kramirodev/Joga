@@ -1,6 +1,7 @@
 """Testes dos endpoints de perfil, disponibilidade, região e descoberta."""
 
 from collections.abc import Iterator
+from datetime import timedelta
 from uuid import UUID
 
 import pytest
@@ -10,8 +11,10 @@ from sqlalchemy.orm import Session
 from app.api.v1.profile import get_cep_resolver
 from app.core.config import DEFAULT_TOKEN_HASH_SECRET, get_settings
 from app.infrastructure.database.dependency import get_session
+from app.modules.identity.clock import utcnow
 from app.modules.identity.models import User
 from app.modules.identity.sessions import SessionService
+from app.modules.passes.models import PassSubscription
 from app.modules.profile.cep import (
     CepLocation,
     CepProviderUnavailable,
@@ -50,7 +53,7 @@ def api(client: TestClient, db_session: Session) -> TestClient:
     return client
 
 
-def make_user_with_tokens(session: Session) -> str:
+def make_user_and_tokens(session: Session) -> tuple[UUID, str]:
     user = User(status="active")
     session.add(user)
     session.flush()
@@ -62,7 +65,40 @@ def make_user_with_tokens(session: Session) -> str:
         refresh_idle_ttl_days=7,
     ).issue(user.id)
     session.commit()
-    return tokens.access_token
+    return user.id, tokens.access_token
+
+
+def make_user_with_tokens(session: Session) -> str:
+    return make_user_and_tokens(session)[1]
+
+
+def give_elite_pass(session: Session, user_id: UUID) -> None:
+    """Assinatura de tickets ativa: uma das origens do Passe de Elite."""
+
+    moment = utcnow()
+    session.add(
+        PassSubscription(
+            user_id=user_id,
+            plan_code="mensal_40",
+            tickets_per_month=40,
+            amount_cents=12_800,
+            cycle_months=1,
+            unit_price_cents=320,
+            installments=1,
+            status="active",
+            starts_at=moment - timedelta(days=1),
+            ends_at=moment + timedelta(days=30),
+            paid_at=moment - timedelta(days=1),
+        )
+    )
+    session.flush()
+
+
+def make_user_with_pass_and_tokens(session: Session) -> tuple[UUID, str]:
+    user_id, access = make_user_and_tokens(session)
+    give_elite_pass(session, user_id)
+    session.commit()
+    return user_id, access
 
 
 def seed_catalog(session: Session) -> tuple[SportFormat, SportFormat]:
@@ -279,7 +315,7 @@ def test_availability_accepts_multiple_windows_per_day(
 
 
 def test_region_by_cep_and_discovery(api: TestClient, db_session: Session) -> None:
-    access = make_user_with_tokens(db_session)
+    _, access = make_user_with_pass_and_tokens(db_session)
     db_session.add_all(
         [
             Venue(
@@ -354,7 +390,7 @@ def test_region_rejects_invalid_cep_and_provider_error(
     api: TestClient,
     db_session: Session,
 ) -> None:
-    access = make_user_with_tokens(db_session)
+    _, access = make_user_with_pass_and_tokens(db_session)
 
     invalid = api.put(
         "/api/v1/me/region",
@@ -373,6 +409,32 @@ def test_region_rejects_invalid_cep_and_provider_error(
     assert unavailable.json() == {"detail": {"code": "cep_unavailable"}}
 
 
+def test_region_by_cep_requires_elite_pass_before_provider_and_write(
+    api: TestClient,
+    db_session: Session,
+) -> None:
+    calls: list[str] = []
+
+    class CountingResolver(FakeCepResolver):
+        def resolve(self, cep: str) -> CepLocation:
+            calls.append(cep)
+            return super().resolve(cep)
+
+    api.app.dependency_overrides[get_cep_resolver] = lambda: CountingResolver()
+    user_id, access = make_user_and_tokens(db_session)
+
+    response = api.put(
+        "/api/v1/me/region",
+        headers=bearer(access),
+        json={"cep": "01001-000", "radius_km": 10},
+    )
+
+    assert response.status_code == 403, response.text
+    assert response.json() == {"detail": {"code": "pass_required"}}
+    assert calls == []
+    assert db_session.get(UserRegion, user_id) is None
+
+
 def test_discovery_requires_region(api: TestClient, db_session: Session) -> None:
     access = make_user_with_tokens(db_session)
 
@@ -386,7 +448,7 @@ def test_location_region_rounds_and_replaces_cep(
     api: TestClient,
     db_session: Session,
 ) -> None:
-    access = make_user_with_tokens(db_session)
+    _, access = make_user_with_pass_and_tokens(db_session)
     api.put(
         "/api/v1/me/region",
         headers=bearer(access),

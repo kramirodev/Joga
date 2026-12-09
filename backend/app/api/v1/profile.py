@@ -17,8 +17,10 @@ from app.core.config import Settings, get_settings
 from app.core.text import OptionalDisplayName, OptionalMultilineText
 from app.infrastructure.database.dependency import get_session
 from app.modules.avatar.public import avatar_url_for
+from app.modules.identity.clock import utcnow
 from app.modules.identity.models import User
 from app.modules.identity.sessions import AuthenticatedSession
+from app.modules.passes.service import active_pass_entitlement
 from app.modules.profile.cep import (
     BrasilApiCepResolver,
     CepNotFound,
@@ -469,6 +471,10 @@ def set_my_region_by_cep(
     session: Annotated[Session, Depends(get_session)],
     service: Annotated[ProfileService, Depends(get_profile_service)],
 ) -> ProfileResponse:
+    # CEP é benefício do Passe de Elite. A checagem também vale aqui para
+    # fechar o bypass do PUT direto, que resolve o CEP sem passar pelo GET.
+    if not active_pass_entitlement(session, current.user_id, utcnow()).active:
+        raise _error(status.HTTP_403_FORBIDDEN, "pass_required")
     try:
         snapshot = service.set_region_by_cep(
             current.user_id,
