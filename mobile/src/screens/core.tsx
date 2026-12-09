@@ -103,6 +103,7 @@ import {
 import { Text } from '../ui/text';
 import { tierLabel } from '../ui/TierEmblem';
 import { CardShareSheet, StoryShareCard } from '../ui/CardShareSheet';
+import { CardThemePicker } from '../ui/CardThemePicker';
 import { ProfileCard, type ProfileCardData } from '../ui/ProfileCard';
 import { PlayerAvatar } from '../ui/PlayerAvatar';
 import { AvatarSheet } from '../ui/AvatarSheet';
@@ -2107,10 +2108,8 @@ function ProfileMe() {
     hydrated,
     visualCatalog,
     avatar,
-    setAvatar,
   } = useApp();
   const [shareOpen, setShareOpen] = useState(false);
-  const [avatarOpen, setAvatarOpen] = useState(false);
   const captureTarget = useRef<ComponentRef<typeof View>>(null);
   const storyTarget = useRef<ComponentRef<typeof View>>(null);
   const formatId = primaryFormatId;
@@ -2293,7 +2292,8 @@ function ProfileMe() {
             data={cardData}
             variant="own"
             themeId={cardThemeId}
-            onPressAvatar={() => setAvatarOpen(true)}
+            onPress={() => nav.go('profile-edit')}
+            onPressLabel="Editar perfil"
             onPressBadges={() => nav.go('badges')}
           />
         </TutorialAnchor>
@@ -2439,12 +2439,6 @@ function ProfileMe() {
         captureTarget={captureTarget}
         storyTarget={storyTarget}
         onClose={() => setShareOpen(false)}
-      />
-      <AvatarSheet
-        visible={avatarOpen}
-        avatar={avatar}
-        onClose={() => setAvatarOpen(false)}
-        onChanged={setAvatar}
       />
     </>
   );
@@ -2783,13 +2777,14 @@ function ProfileOther() {
 function ProfileEdit() {
   const nav = useNav();
   const { palette } = useTheme();
-  const { profile, session, loadProfile, email, visual, visualCatalog, avatar, setAvatar } =
+  const { profile, session, loadProfile, email, visual, visualCatalog, avatar, setAvatar, badges } =
     useApp();
   const [name, setName] = useState(profile?.display_name ?? '');
   const [bio, setBio] = useState(profile?.bio ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [avatarOpen, setAvatarOpen] = useState(false);
+  const equippedBadges = badges.filter((badge) => badge.equipped_slot !== null).length;
   const save = async () => {
     setBusy(true);
     setError(null);
@@ -2836,6 +2831,32 @@ function ProfileEdit() {
             </Txt>
           </View>
         </Row>
+        <Card>
+          <Row between>
+            <Txt variant="h3">Insígnias</Txt>
+            <Badge>{`${equippedBadges} de 3`}</Badge>
+          </Row>
+          <Txt variant="tiny" style={{ marginTop: 4 }}>
+            Escolha até três para aparecer no card.
+          </Txt>
+          <View style={{ marginTop: 10 }}>
+            <Btn tone="ghost" icon="shield" onPress={() => nav.go('badges')}>
+              Editar insígnias
+            </Btn>
+          </View>
+        </Card>
+        <Card>
+          <Txt variant="h3">Card do perfil</Txt>
+          <Txt variant="tiny" style={{ marginTop: 4 }}>
+            Muda a arte e as cores do seu card e do compartilhável.
+          </Txt>
+          <View style={{ marginTop: 12 }}>
+            <CardThemePicker />
+          </View>
+          <Txt variant="tiny" style={{ marginTop: 8 }}>
+            A escolha do card é salva na hora.
+          </Txt>
+        </Card>
         <Field label="Nome de exibição">
           <Input value={name} onChangeText={setName} maxLength={60} placeholder="Seu nome" />
         </Field>

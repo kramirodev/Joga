@@ -3,6 +3,7 @@ import { Image, Pressable, View, useWindowDimensions } from 'react-native';
 import type { VisualCatalog, VisualIdentity } from '../api/types';
 import { useTheme } from '../state/context';
 import { eloFromProgress } from '../state/elo';
+import { canEditProfileCard } from '../state/profileEdit';
 import { Card } from './kit';
 import { Icon } from './icons';
 import { PlayerAvatar } from './PlayerAvatar';
@@ -100,6 +101,8 @@ export function ProfileCard({
   height,
   themeId,
   avatarLabel = 'Abrir perfil',
+  onPress,
+  onPressLabel,
   onPressAvatar,
   onPressBadges,
 }: {
@@ -111,12 +114,16 @@ export function ProfileCard({
   /** Tema do dono do cartão; ausente cai no tema de quem está vendo. */
   themeId?: string | null;
   avatarLabel?: string;
+  /** Toque no card inteiro; só a variante `own` aceita edição. */
+  onPress?: () => void;
+  onPressLabel?: string;
   /** Toque no emblema; a imagem compartilhável não recebe ação. */
   onPressAvatar?: () => void;
   /** Toque em "Ver todas"; só a aba do próprio perfil passa a ação. */
   onPressBadges?: () => void;
 }) {
   const { cardThemeId, palette: appPalette, dark: appDark } = useTheme();
+  const editable = canEditProfileCard(variant);
   // `themeId` vem do dono do cartão (perfil observado ou compartilhável):
   // `null`/ausente cai no padrão, nunca no card de quem está olhando.
   const requestedCard = themeId === undefined ? cardThemeId : (themeId ?? DEFAULT_CARD_THEME_ID);
@@ -194,6 +201,8 @@ export function ProfileCard({
   return (
     <Card
       padding={0}
+      onPress={editable ? onPress : undefined}
+      accessibilityLabel={editable && onPress ? onPressLabel : undefined}
       style={{
         width: imageMode ? cardWidth : undefined,
         height: cardHeight,
