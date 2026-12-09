@@ -235,7 +235,8 @@ export function CatalogSubscriptionScreen() {
   const nav = useNav();
   const gate = useBetaMoneyGate();
   const { palette } = useTheme();
-  const { billingCatalog, loadBillingCatalog, seasonPass, seasonPassUnavailable } = useApp();
+  const { billingCatalog, loadBillingCatalog, seasonPass, seasonPassUnavailable, loadSeasonPass } =
+    useApp();
   const [loading, setLoading] = useState(!billingCatalog);
   const [failed, setFailed] = useState(false);
 
@@ -264,6 +265,15 @@ export function CatalogSubscriptionScreen() {
       active = false;
     };
   }, [billingCatalog, loadBillingCatalog]);
+
+  // O bootstrap traz só o entitlement (sem `offer`/`benefits`). A loja precisa
+  // da oferta completa para exibir preço e liberar a compra: busca sob demanda.
+  useEffect(() => {
+    if (seasonPass?.offer || seasonPassUnavailable) {
+      return;
+    }
+    void loadSeasonPass().catch(() => undefined);
+  }, [loadSeasonPass, seasonPass?.offer, seasonPassUnavailable]);
 
   const retry = () => {
     setLoading(true);

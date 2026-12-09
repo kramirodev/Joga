@@ -182,7 +182,6 @@ function stubApi(
         failed_cents: 0,
         disputed_cents: 0,
         venue_price_cents: 40000,
-        joga_fee_cents: 8000,
         payments: 0,
         refunds: 0,
       });
@@ -193,7 +192,6 @@ function stubApi(
         totals: {
           bookings: 0,
           venue_price_cents: 0,
-          joga_fee_cents: 0,
           total_cents: 0,
         },
         limit: 50,
@@ -611,5 +609,22 @@ describe("OrganizationPage — navegação entre abas e drill-down", () => {
     expect(search).toContain("tab=bookings");
     expect(search).toContain("from=");
     expect(search).toContain("to=");
+  });
+
+  it("leva 'Ver todas' das próximas reservas para Reservas com o mesmo período", async () => {
+    stubApi("OWNER", [booking]);
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await screen.findByRole("button", { name: "Ver todas" }));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("location")).toHaveTextContent("status=CONFIRMED"),
+    );
+    const search = screen.getByTestId("location").textContent ?? "";
+    expect(search).toContain("tab=bookings");
+    expect(search).toContain("from=");
+    expect(search).toContain("to=");
+    expect(search).not.toContain("page=");
   });
 });

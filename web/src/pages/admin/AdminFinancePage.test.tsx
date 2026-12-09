@@ -155,6 +155,13 @@ describe("AdminFinancePage", () => {
     const call = calls(fetchMock).find((item) => item.path === "/api/v1/admin/finance/events");
     expect(call?.search.get("limit")).toBe("50");
     expect(call?.search.get("offset")).toBe("0");
+
+    const heading = screen.getByRole("heading", { name: "Extrato de eventos" });
+    const actions = heading
+      .closest(".section-heading")
+      ?.querySelector(".section-heading__actions") as HTMLElement;
+    expect(within(actions).getByText(/Atualizado às \d{2}:\d{2}/)).toBeInTheDocument();
+    expect(document.querySelector(".page-heading .data-freshness")).toBeNull();
   });
 
   it("separa GMV, repasse e receita da plataforma", async () => {

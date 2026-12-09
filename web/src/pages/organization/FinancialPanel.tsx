@@ -24,7 +24,7 @@ import {
   shortId,
 } from "../../lib/format";
 import { DEFAULT_COUNTRY, toE164 } from "../../lib/phone";
-import { latestUpdateAt, queryKeys } from "../../lib/query";
+import { oldestUpdateAt, queryKeys } from "../../lib/query";
 import { useCompactLayout } from "../../lib/useCompactLayout";
 import {
   cnpjError,
@@ -246,12 +246,12 @@ export function FinancialPanel({ organization }: { organization: Organization })
     receivablesQuery.isPending ||
     statementQuery.isPending ||
     disputesQuery.isPending;
-  const updatedAt = latestUpdateAt(
+  // O cabeçalho cobre o resumo financeiro (summary + comissão do mês). Cada
+  // lista abaixo anuncia o próprio refetch; incluir as listas aqui faria o topo
+  // parecer mais novo do que repasses/extrato ainda não atualizados.
+  const summaryUpdatedAt = oldestUpdateAt(
     summaryQuery.dataUpdatedAt,
     commissionMonthQuery.dataUpdatedAt,
-    receivablesQuery.dataUpdatedAt,
-    statementQuery.dataUpdatedAt,
-    disputesQuery.dataUpdatedAt,
   );
   // O frescor global cobre o resumo; cada lista anuncia o próprio refetch no
   // lugar em que a dúvida acontece (não repete "Atualizando…" para a tela toda).
@@ -388,7 +388,7 @@ export function FinancialPanel({ organization }: { organization: Organization })
         <SectionHeading
           title="Financeiro"
           description="Repasses ao fornecedor, destino do PIX e extrato das reservas."
-          actions={<DataFreshness updatedAt={updatedAt} fetching={summaryFetching} />}
+          actions={<DataFreshness updatedAt={summaryUpdatedAt} fetching={summaryFetching} />}
         />
 
         {summaryError ? (
@@ -412,8 +412,7 @@ export function FinancialPanel({ organization }: { organization: Organization })
                 <div className="financial-group__head">
                   <h4 id="financial-group-month">Valor do espaço no mês</h4>
                   <p className="hint">
-                    Repasse devido ao estabelecimento. Não inclui a comissão de intermediação do
-                    JOGA e não é receita do JOGA.
+                    Repasse devido ao estabelecimento pelas reservas confirmadas no período.
                   </p>
                 </div>
                 <dl className="financial-summary financial-summary--hero">
@@ -477,19 +476,6 @@ export function FinancialPanel({ organization }: { organization: Organization })
                   </div>
                 </dl>
               </section>
-
-              <section
-                className="financial-group financial-group--joga"
-                aria-labelledby="financial-group-joga"
-              >
-                <div className="financial-group__head">
-                  <h4 id="financial-group-joga">Comissão de intermediação do JOGA</h4>
-                  <p className="hint">
-                    A comissão é paga pelo jogador, é receita do JOGA e não é descontada do valor do
-                    espaço. O total pago pelo jogador também não é repasse ao estabelecimento.
-                  </p>
-                </div>
-              </section>
             </div>
           </>
         ) : null}
@@ -531,8 +517,8 @@ export function FinancialPanel({ organization }: { organization: Organization })
 
         <InfoNotice>
           <p>
-            O valor do espaço é seu. A taxa de intermediação é cobrada pelo JOGA do jogador e não é
-            descontada do seu repasse. Não há transferência real nesta fase beta.
+            O valor do espaço é seu e não é descontado do repasse. Não há transferência real nesta
+            fase beta.
           </p>
           <p>
             O repasse fica elegível em <strong>início da reserva + 2 h</strong>. Uma contestação
@@ -734,12 +720,14 @@ export function FinancialPanel({ organization }: { organization: Organization })
                     >
                       {releaseStatusLabel(item.status)}
                     </span>
-                    <h3>{formatDateRange(item.starts_at, item.ends_at)}</h3>
+                    <h3>{formatDateRange(item.starts_at, item.ends_at, item.timezone)}</h3>
                     <p className="muted">
                       Reserva <span className="mono">#{shortId(item.booking_id)}</span> · repasse
-                      elegível em {formatDate(item.eligible_at)}
+                      elegível em {formatDate(item.eligible_at, item.timezone)}
                     </p>
-                    <p className="hint">Contestação até {formatDate(item.dispute_deadline)}.</p>
+                    <p className="hint">
+                      Contestação até {formatDate(item.dispute_deadline, item.timezone)}.
+                    </p>
                   </div>
                   <div className="booking-card__price">
                     <span>Valor do espaço</span>
@@ -748,7 +736,7 @@ export function FinancialPanel({ organization }: { organization: Organization })
                 </div>
                 {item.released_at ? (
                   <p className="hint">
-                    Repasse registrado no ledger em {formatDate(item.released_at)}.
+                    Repasse registrado no ledger em {formatDate(item.released_at, item.timezone)}.
                   </p>
                 ) : null}
                 {item.receipt_reference ? (
@@ -884,7 +872,8 @@ export function FinancialPanel({ organization }: { organization: Organization })
                     <h3 className="tabular-nums">{formatMoney(item.amount_cents)}</h3>
                     <p className="muted">
                       Reserva <span className="mono">#{shortId(item.booking_id)}</span> · aberta em{" "}
-                      {formatDate(item.created_at)} · prazo {formatDate(item.deadline_at)}
+                      {formatDate(item.created_at, item.timezone)} · prazo{" "}
+                      {formatDate(item.deadline_at, item.timezone)}
                     </p>
                   </div>
                 </div>
@@ -899,7 +888,7 @@ export function FinancialPanel({ organization }: { organization: Organization })
                 {item.decided_at ? (
                   <p className="hint">
                     <strong>Decisão:</strong> {disputeStatusLabel(item.status)} em{" "}
-                    {formatDate(item.decided_at)}
+                    {formatDate(item.decided_at, item.timezone)}
                     {item.decided_by ? (
                       <>
                         {" "}
@@ -932,7 +921,7 @@ export function FinancialPanel({ organization }: { organization: Organization })
       <div className="card">
         <SectionHeading
           title="Extrato do fornecedor"
-          description="Lançamentos que afetam a conta da quadra. A comissão do JOGA não é linha deste extrato."
+          description="Lançamentos que afetam a conta da quadra. Valores pagos pelo jogador não entram como repasse."
           actions={
             <DataFreshness updatedAt={statementQuery.dataUpdatedAt} fetching={statementFetching} />
           }
@@ -1047,7 +1036,7 @@ export function FinancialPanel({ organization }: { organization: Organization })
           disputeTarget
             ? `Reserva #${shortId(disputeTarget.booking_id)} · valor do fornecedor ${formatMoney(
                 disputeTarget.amount_cents,
-              )}. Prazo até ${formatDate(disputeTarget.dispute_deadline)}. A contestação suspende o repasse.`
+              )}. Prazo até ${formatDate(disputeTarget.dispute_deadline, disputeTarget.timezone)}. A contestação suspende o repasse.`
             : undefined
         }
         onClose={disputeMutation.isPending ? () => undefined : () => setDisputeTarget(null)}

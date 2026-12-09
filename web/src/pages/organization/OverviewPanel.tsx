@@ -14,7 +14,7 @@ import {
   organizationStatusLabel,
   verificationStatusLabel,
 } from "../../lib/format";
-import { latestUpdateAt, queryKeys } from "../../lib/query";
+import { oldestUpdateAt, queryKeys } from "../../lib/query";
 import { useCompactLayout } from "../../lib/useCompactLayout";
 import { usePendingBookingRequests } from "../../lib/usePendingBookingRequests";
 import { formatCnpj } from "../../lib/validation";
@@ -160,17 +160,15 @@ export function OverviewPanel({
     (cnpjPending ? 1 : 0);
   // O polling de solicitações tem atualização própria (30 s) e não alimenta o
   // frescor: o horário não deve mudar nem anunciar refetch a cada ciclo.
-  const updatedAt = latestUpdateAt(
+  // O bloco de KPIs agrega três consultas; o carimbo exibido é o mais antigo
+  // delas, para nunca parecer mais novo do que um número visível.
+  const kpiUpdatedAt = oldestUpdateAt(
     upcomingQuery.dataUpdatedAt,
     commissionQuery.dataUpdatedAt,
     summaryQuery.dataUpdatedAt,
-    venuesQuery.dataUpdatedAt,
   );
-  const fetching =
-    upcomingQuery.isFetching ||
-    commissionQuery.isFetching ||
-    summaryQuery.isFetching ||
-    venuesQuery.isFetching;
+  const kpiFetching =
+    upcomingQuery.isFetching || commissionQuery.isFetching || summaryQuery.isFetching;
 
   function openCompliance() {
     const details = document.getElementById("organization-compliance");
@@ -239,7 +237,7 @@ export function OverviewPanel({
           onOpen={() => onOpenTab("financial", { receivableStatus: "PENDING" })}
         />
       </div>
-      <DataFreshness updatedAt={updatedAt} fetching={fetching} />
+      <DataFreshness updatedAt={kpiUpdatedAt} fetching={kpiFetching} />
     </div>
   );
 
@@ -371,13 +369,25 @@ export function OverviewPanel({
           title="Próximas reservas"
           description="Reservas confirmadas nos próximos sete dias."
           actions={
-            <button
-              type="button"
-              className="button button--small button--ghost"
-              onClick={() => onOpenTab("bookings")}
-            >
-              Ver todas
-            </button>
+            <>
+              <DataFreshness
+                updatedAt={upcomingQuery.dataUpdatedAt}
+                fetching={upcomingQuery.isFetching}
+              />
+              <button
+                type="button"
+                className="button button--small button--ghost"
+                onClick={() =>
+                  onOpenTab("bookings", {
+                    status: "CONFIRMED",
+                    from: windowStart,
+                    to: windowEnd,
+                  })
+                }
+              >
+                Ver todas
+              </button>
+            </>
           }
         />
         {upcomingQuery.isPending ? (
@@ -444,13 +454,19 @@ export function OverviewPanel({
           title="Estabelecimentos"
           description="Espaços desta organização e a situação de publicação."
           actions={
-            <button
-              type="button"
-              className="button button--small button--ghost"
-              onClick={() => onOpenTab("venues")}
-            >
-              Gerenciar
-            </button>
+            <>
+              <DataFreshness
+                updatedAt={venuesQuery.dataUpdatedAt}
+                fetching={venuesQuery.isFetching}
+              />
+              <button
+                type="button"
+                className="button button--small button--ghost"
+                onClick={() => onOpenTab("venues")}
+              >
+                Gerenciar
+              </button>
+            </>
           }
         />
         {venuesQuery.isPending ? (
@@ -494,15 +510,21 @@ export function OverviewPanel({
       <section className="card">
         <SectionHeading
           title="Resumo financeiro da quadra"
-          description="O que a quadra recebe. A taxa de intermediação do JOGA é cobrada do jogador."
+          description="O que a quadra recebe pelas reservas confirmadas."
           actions={
-            <button
-              type="button"
-              className="button button--small button--ghost"
-              onClick={() => onOpenTab("financial")}
-            >
-              Abrir financeiro
-            </button>
+            <>
+              <DataFreshness
+                updatedAt={summaryQuery.dataUpdatedAt}
+                fetching={summaryQuery.isFetching}
+              />
+              <button
+                type="button"
+                className="button button--small button--ghost"
+                onClick={() => onOpenTab("financial")}
+              >
+                Abrir financeiro
+              </button>
+            </>
           }
         />
         {summaryQuery.error ? (
