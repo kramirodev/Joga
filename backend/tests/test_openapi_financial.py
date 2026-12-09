@@ -45,3 +45,9 @@ def test_openapi_exposes_financial_contract() -> None:
 
     platform_summary = set(schemas["PlatformOrganizationSummaryResponse"]["properties"])
     assert "joga_fee_cents" in platform_summary
+
+    statement_page = set(schemas["StatementListResponse"]["properties"])
+    assert {"has_more", "next_after_id", "prev_before_id", "offset", "total"} <= statement_page
+
+    events_page = set(schemas["FinanceEventPage"]["properties"])
+    assert {"has_more", "next_after_id", "prev_before_id", "offset", "total"} <= events_page
