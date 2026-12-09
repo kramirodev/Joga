@@ -771,6 +771,46 @@ export interface AdminVenueBusinessHourPayload {
   reason: string;
 }
 
+/**
+ * Evento do índice interno de confiabilidade da quadra (ADR 0090).
+ *
+ * A trilha é somente de IDs e códigos; não há PII de jogador nem contato.
+ * `reversed_at` preenchido indica evento revertido por contestação procedente.
+ */
+export interface AdminVenueTrustEvent {
+  id: string;
+  event_type: string;
+  label: string;
+  base_delta: number;
+  multiplier: number;
+  effective_delta: number;
+  booking_id: string | null;
+  ref: string;
+  occurred_at: string;
+  created_at: string;
+  reversed_at: string | null;
+  source: string;
+}
+
+/** Leitura de `GET /admin/venues/{venue_space_id}/trust`. */
+export interface AdminVenueTrust {
+  venue_space_id: string;
+  score: number;
+  qualifying_events: number;
+  status: "active" | "insufficient_sample" | string;
+  algorithm_version: string;
+  computed_at: string;
+  total_events: number;
+  page: number;
+  page_size: number;
+  events: AdminVenueTrustEvent[];
+}
+
+export interface AdminVenueTrustParams {
+  page?: number;
+  pageSize?: number;
+}
+
 export interface ChallengeResponse {
   challenge_id: string;
   expires_at: string;

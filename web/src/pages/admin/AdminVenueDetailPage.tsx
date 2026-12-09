@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState, type FormEvent } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 
@@ -17,6 +17,7 @@ import { formatCep } from "../../lib/cep";
 import { formatDay, formatError, formatMoney, requestIdOf } from "../../lib/format";
 import { queryKeys } from "../../lib/query";
 import { useDocumentTitle } from "../../lib/useDocumentTitle";
+import { VENUE_TRUST_PAGE_SIZE } from "../../lib/venue-trust";
 import {
   moneyError,
   moneyInputFromCents,
@@ -33,8 +34,10 @@ import type {
   AdminVenueBusinessHour,
   AdminVenueAvailabilityPayload,
   AdminVenueBusinessHourPayload,
+  AdminVenueTrust,
 } from "../../types";
 import { AdminForbiddenState } from "./AdminShared";
+import { AdminVenueTrustSection } from "./AdminVenueTrustSection";
 import { PhotosPanel } from "../venue/PhotosPanel";
 
 const WEEKDAYS = [
@@ -65,7 +68,7 @@ const INITIAL_WINDOW = {
 
 const INITIAL_HOURS = { weekday: 1, opensAt: "06:00", closesAt: "23:00" };
 
-type Tab = "spaces" | "schedule" | "photos";
+type Tab = "spaces" | "schedule" | "photos" | "trust";
 
 function weekdayLabel(value: number): string {
   return WEEKDAYS.find((item) => item.value === value)?.label ?? String(value);
@@ -157,9 +160,32 @@ export function AdminVenueDetailPage() {
 
   const requestedTab = searchParams.get("tab");
   const tab: Tab =
-    canManage && (requestedTab === "schedule" || requestedTab === "photos")
-      ? requestedTab
-      : "spaces";
+    requestedTab === "trust" && spaces.length > 0
+      ? "trust"
+      : canManage && (requestedTab === "schedule" || requestedTab === "photos")
+        ? requestedTab
+        : "spaces";
+
+  const trustSpaceId = selectedSpaceId ?? "";
+  const [trustPageState, setTrustPageState] = useState({ spaceId: trustSpaceId, page: 1 });
+  if (trustPageState.spaceId !== trustSpaceId) {
+    setTrustPageState({ spaceId: trustSpaceId, page: 1 });
+  }
+  const trustPage = trustPageState.spaceId === trustSpaceId ? trustPageState.page : 1;
+  const trustQuery = useQuery({
+    queryKey: queryKeys.adminVenueTrust(trustSpaceId, trustPage, VENUE_TRUST_PAGE_SIZE),
+    queryFn: () =>
+      api.getAdminVenueTrust(trustSpaceId, {
+        page: trustPage,
+        pageSize: VENUE_TRUST_PAGE_SIZE,
+      }),
+    enabled: tab === "trust" && trustSpaceId.length > 0,
+    placeholderData: keepPreviousData,
+  });
+  const trustData: AdminVenueTrust | null =
+    trustQuery.data && trustQuery.data.venue_space_id === trustSpaceId ? trustQuery.data : null;
+  const trustLoading =
+    !trustData && (trustQuery.isPending || trustQuery.isPlaceholderData) && !trustQuery.error;
 
   useDocumentTitle(venue?.name ?? "Quadra");
 
@@ -180,6 +206,13 @@ export function AdminVenueDetailPage() {
     const params = new URLSearchParams(searchParams);
     params.set("space", spaceId);
     params.set("tab", "schedule");
+    setSearchParams(params);
+  }
+
+  function selectTrustSpace(spaceId: string) {
+    const params = new URLSearchParams(searchParams);
+    params.set("space", spaceId);
+    params.set("tab", "trust");
     setSearchParams(params);
   }
 
@@ -587,6 +620,7 @@ export function AdminVenueDetailPage() {
                 { id: "photos", label: "Fotos", count: photos.length },
               ]
             : []),
+          ...(spaces.length > 0 ? [{ id: "trust", label: "Confiabilidade" }] : []),
         ]}
         active={tab}
         onChange={(id) => setTab(id as Tab)}
@@ -1179,6 +1213,27 @@ export function AdminVenueDetailPage() {
               onRetry={() => void photosQuery.refetch()}
             />
           )
+        ) : null}
+
+        {tab === "trust" ? (
+          <AdminVenueTrustSection
+            spaces={spaces}
+            selectedSpaceId={selectedSpaceId}
+            onSelectSpace={selectTrustSpace}
+            data={trustData}
+            error={trustQuery.error}
+            loading={trustLoading}
+            fetching={trustQuery.isFetching}
+            updatedAt={trustData ? trustQuery.dataUpdatedAt : 0}
+            onRetry={() => void trustQuery.refetch()}
+            page={trustPage}
+            onPageChange={(nextOffset) =>
+              setTrustPageState({
+                spaceId: trustSpaceId,
+                page: Math.floor(nextOffset / VENUE_TRUST_PAGE_SIZE) + 1,
+              })
+            }
+          />
         ) : null}
       </div>
 

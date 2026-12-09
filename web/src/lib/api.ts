@@ -26,6 +26,8 @@ import type {
   AdminVenueBusinessHourPayload,
   AdminVenueDetail,
   AdminVenueListResponse,
+  AdminVenueTrust,
+  AdminVenueTrustParams,
   AdminVenueUpdatePayload,
   AuditListResponse,
   Booking,
@@ -1449,6 +1451,21 @@ export const api = {
 
   getAdminVenue(venueId: string): Promise<AdminVenueDetail> {
     return request<AdminVenueDetail>(adminVenuePath(venueId));
+  },
+
+  /**
+   * Índice interno de confiabilidade da quadra (por espaço). Exclusivo de
+   * `platform_admin`; o histórico é paginado por `page`/`page_size`.
+   */
+  getAdminVenueTrust(
+    venueSpaceId: string,
+    params: AdminVenueTrustParams = {},
+  ): Promise<AdminVenueTrust> {
+    const query = new URLSearchParams({
+      page: String(params.page ?? 1),
+      page_size: String(params.pageSize ?? 20),
+    });
+    return request<AdminVenueTrust>(`${adminVenuePath(venueSpaceId)}/trust?${query.toString()}`);
   },
 
   createAdminVenue(payload: AdminPublicVenueCreatePayload): Promise<AdminVenue> {

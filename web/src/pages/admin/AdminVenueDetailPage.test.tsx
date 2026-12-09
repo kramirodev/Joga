@@ -1,11 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 
 import { ToastProvider } from "../../components/ui/Toast";
-import type { AdminVenueDetail } from "../../types";
+import type { AdminVenueDetail, AdminVenueTrust } from "../../types";
 import { AdminVenueDetailPage } from "./AdminVenueDetailPage";
 
 const venue: AdminVenueDetail = {
@@ -61,6 +61,66 @@ const bands = {
   ],
 };
 
+const trustHistory: AdminVenueTrust = {
+  venue_space_id: "space-1",
+  score: 64.5,
+  qualifying_events: 7,
+  status: "active",
+  algorithm_version: "venue_trust_v1",
+  computed_at: "2026-12-08T21:00:00Z",
+  total_events: 45,
+  page: 1,
+  page_size: 20,
+  events: [
+    {
+      id: "trust-event-1",
+      event_type: "venue_cancel_after_confirmation",
+      label: "Cancelamento pela quadra após confirmação",
+      base_delta: -8,
+      multiplier: 1,
+      effective_delta: -8,
+      booking_id: "12345678-90ab-cdef-1234-567890abcdef",
+      ref: "booking:12345678-90ab-cdef-1234-567890abcdef:venue_cancel",
+      occurred_at: "2026-12-01T15:00:00Z",
+      created_at: "2026-12-01T15:00:01Z",
+      reversed_at: null,
+      source: "booking",
+    },
+    {
+      id: "trust-event-2",
+      event_type: "booking_completed_clean",
+      label: "Conclusão sem incidente",
+      base_delta: 1,
+      multiplier: 1,
+      effective_delta: 0.75,
+      booking_id: "booking-2",
+      ref: "booking:booking-2:completed_clean",
+      occurred_at: "2026-11-20T12:00:00Z",
+      created_at: "2026-11-20T12:00:01Z",
+      reversed_at: null,
+      source: "booking",
+    },
+    {
+      id: "trust-event-3",
+      event_type: "venue_decline",
+      label: "Recusa da quadra",
+      base_delta: -4,
+      multiplier: 1,
+      effective_delta: -4,
+      booking_id: "booking-3",
+      ref: "booking:booking-3:venue_decline",
+      occurred_at: "2026-11-18T10:00:00Z",
+      created_at: "2026-11-18T10:00:01Z",
+      reversed_at: "2026-11-19T10:00:00Z",
+      source: "booking",
+    },
+  ],
+};
+
+interface StubApiOptions {
+  trust?: (url: URL) => Response | Promise<Response>;
+}
+
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -72,28 +132,35 @@ interface Call {
   path: string;
   method: string;
   body: Record<string, unknown> | null;
+  url: URL;
 }
 
 function calls(fetchMock: ReturnType<typeof vi.fn>): Call[] {
   return fetchMock.mock.calls.map((raw) => {
     const [input, init] = raw as [RequestInfo | URL, RequestInit | undefined];
+    const url = new URL(String(input), "http://joga.local");
     return {
-      path: new URL(String(input), "http://joga.local").pathname,
+      path: url.pathname,
       method: (init?.method ?? "GET").toUpperCase(),
       body: init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : null,
+      url,
     };
   });
 }
 
-function stubApi() {
+function stubApi(options: StubApiOptions = {}) {
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    const path = new URL(String(input), "http://joga.local").pathname;
+    const url = new URL(String(input), "http://joga.local");
+    const path = url.pathname;
     const method = (init?.method ?? "GET").toUpperCase();
     if (path === "/api/v1/admin/venues/venue-1" && method === "GET") {
       return jsonResponse(venue);
     }
     if (path === "/api/v1/sports") return jsonResponse(sports);
     if (path === "/api/v1/pricing/bands") return jsonResponse(bands);
+    if (path === "/api/v1/admin/venues/space-1/trust" && method === "GET") {
+      return options.trust ? options.trust(url) : jsonResponse(trustHistory);
+    }
     if (path === "/api/v1/admin/venues/venue-1/availability" && method === "GET") {
       return jsonResponse([]);
     }
@@ -132,14 +199,14 @@ function stubApi() {
   return fetchMock;
 }
 
-function renderPage() {
+function renderPage(initialEntry = "/admin/venues/venue-1") {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   render(
     <QueryClientProvider client={queryClient}>
       <ToastProvider>
-        <MemoryRouter initialEntries={["/admin/venues/venue-1"]}>
+        <MemoryRouter initialEntries={[initialEntry]}>
           <Routes>
             <Route path="/admin/venues/:venueId" element={<AdminVenueDetailPage />} />
           </Routes>
@@ -297,5 +364,169 @@ describe("AdminVenueDetailPage", () => {
     await screen.findByRole("heading", { name: "Arena Pública" });
     expect(screen.queryByRole("tab", { name: /Fotos/ })).not.toBeInTheDocument();
     expect(screen.getByText("Nenhum espaço")).toBeInTheDocument();
+  });
+
+  it("mostra score, status, versão e histórico interno da confiabilidade", async () => {
+    const fetchMock = stubApi();
+    const user = userEvent.setup();
+    renderPage();
+
+    await screen.findByRole("heading", { name: "Arena Pública" });
+    await user.click(screen.getByRole("tab", { name: "Confiabilidade" }));
+
+    expect(
+      await screen.findByRole("heading", { name: "Confiabilidade da quadra" }, { timeout: 5000 }),
+    ).toBeInTheDocument();
+    expect(await screen.findByText("64,5", {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(screen.getAllByText("Amostra qualificada").length).toBeGreaterThan(0);
+    expect(screen.getByText("venue_trust_v1")).toBeInTheDocument();
+    expect(screen.getByText("45")).toBeInTheDocument();
+    expect(screen.getByText(/Indicador interno/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Histórico de eventos" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("rowheader", { name: /Cancelamento pela quadra após confirmação/ }),
+    ).toBeInTheDocument();
+    expect(screen.getAllByText("-8")).toHaveLength(2);
+    expect(screen.getByText("+1")).toBeInTheDocument();
+    expect(screen.getAllByText("1×")).toHaveLength(3);
+    expect(screen.getByText("Reserva 12345678")).toBeInTheDocument();
+    expect(
+      screen.getByText("booking:12345678-90ab-cdef-1234-567890abcdef:venue_cancel"),
+    ).toBeInTheDocument();
+    expect(screen.getAllByText("Revertido").length).toBeGreaterThan(0);
+
+    const table = screen.getByRole("table", {
+      name: "Histórico de eventos do índice de confiabilidade da quadra",
+    });
+    const cells = within(table).getAllByRole("cell");
+    expect(cells.length).toBeGreaterThan(0);
+    expect(cells.every((cell) => cell.getAttribute("data-label"))).toBe(true);
+
+    const trustCall = calls(fetchMock).find(
+      (call) => call.path === "/api/v1/admin/venues/space-1/trust",
+    );
+    expect(trustCall?.url.searchParams.get("page")).toBe("1");
+    expect(trustCall?.url.searchParams.get("page_size")).toBe("20");
+  });
+
+  it("mostra o 404 específico de espaço sem índice", async () => {
+    stubApi({
+      trust: () => jsonResponse({ detail: { code: "venue_space_not_found" } }, 404),
+    });
+    const user = userEvent.setup();
+    renderPage();
+
+    await screen.findByRole("heading", { name: "Arena Pública" });
+    await user.click(screen.getByRole("tab", { name: "Confiabilidade" }));
+
+    expect(
+      await screen.findByText(
+        /Espaço não encontrado no índice de confiabilidade/,
+        {},
+        { timeout: 5000 },
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Tentar novamente" })).toBeInTheDocument();
+    expect(screen.queryByText(/Falha na requisição/)).not.toBeInTheDocument();
+  });
+
+  it("pagina o histórico por page e page_size", async () => {
+    const fetchMock = stubApi({
+      trust: (url) => {
+        const page = Number(url.searchParams.get("page") ?? "1");
+        if (page === 1) return jsonResponse(trustHistory);
+        return jsonResponse({
+          ...trustHistory,
+          page: 2,
+          events: [
+            {
+              ...trustHistory.events[0],
+              id: "trust-event-4",
+              event_type: "availability_failure",
+              label: "Falha de disponibilidade sobre reserva",
+              booking_id: "booking-4",
+              ref: "booking:booking-4:availability_failure",
+            },
+          ],
+        });
+      },
+    });
+    const user = userEvent.setup();
+    renderPage();
+
+    await screen.findByRole("heading", { name: "Arena Pública" });
+    await user.click(screen.getByRole("tab", { name: "Confiabilidade" }));
+    await screen.findByText("64,5", {}, { timeout: 5000 });
+
+    await user.click(screen.getByRole("button", { name: "Próxima" }));
+    expect(
+      await screen.findByRole(
+        "rowheader",
+        { name: /Falha de disponibilidade sobre reserva/ },
+        { timeout: 5000 },
+      ),
+    ).toBeInTheDocument();
+
+    const lastCall = calls(fetchMock)
+      .filter((call) => call.path === "/api/v1/admin/venues/space-1/trust")
+      .at(-1);
+    expect(lastCall?.url.searchParams.get("page")).toBe("2");
+    expect(lastCall?.url.searchParams.get("page_size")).toBe("20");
+  });
+
+  it("mantém o histórico quando a atualização da confiabilidade falha", async () => {
+    let trustCalls = 0;
+    stubApi({
+      trust: () => {
+        trustCalls += 1;
+        if (trustCalls === 1) return jsonResponse(trustHistory);
+        return jsonResponse({ detail: { code: "request_failed" } }, 500);
+      },
+    });
+    const user = userEvent.setup();
+    renderPage();
+
+    await screen.findByRole("heading", { name: "Arena Pública" });
+    await user.click(screen.getByRole("tab", { name: "Confiabilidade" }));
+    await screen.findByText("64,5", {}, { timeout: 5000 });
+
+    await user.click(screen.getByRole("button", { name: /Atualizar confiabilidade/ }));
+    expect(
+      await screen.findByText(
+        /O servidor encontrou um erro ao processar a operação/,
+        {},
+        { timeout: 5000 },
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText("64,5")).toBeInTheDocument();
+    expect(
+      screen.getByRole("rowheader", { name: /Cancelamento pela quadra após confirmação/ }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Tentar novamente" })).toBeInTheDocument();
+  });
+
+  it("sinaliza amostra insuficiente e histórico vazio", async () => {
+    stubApi({
+      trust: () =>
+        jsonResponse({
+          ...trustHistory,
+          score: 70,
+          qualifying_events: 1,
+          status: "insufficient_sample",
+          total_events: 0,
+          events: [],
+        }),
+    });
+    const user = userEvent.setup();
+    renderPage();
+
+    await screen.findByRole("heading", { name: "Arena Pública" });
+    await user.click(screen.getByRole("tab", { name: "Confiabilidade" }));
+
+    expect(await screen.findByText("70", {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(screen.getAllByText("Amostra insuficiente").length).toBeGreaterThan(0);
+    expect(screen.getByText(/A amostra ainda é pequena/)).toBeInTheDocument();
+    expect(screen.getByText("Nenhum evento registrado para este espaço.")).toBeInTheDocument();
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
   });
 });

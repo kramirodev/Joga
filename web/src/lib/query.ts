@@ -115,6 +115,8 @@ export const queryKeys = {
   adminVenueDirectory: (query: string, status: string, visibility: string, page: number) =>
     ["admin", "venues", "directory", query, status, visibility, page] as const,
   adminVenue: (venueId: string) => ["admin", "venues", venueId] as const,
+  adminVenueTrust: (venueSpaceId: string, page: number, pageSize: number) =>
+    ["admin", "venues", "trust", venueSpaceId, page, pageSize] as const,
   adminVenueAvailability: (venueId: string) =>
     ["admin", "venues", venueId, "availability"] as const,
   adminVenueBusinessHours: (venueId: string) =>
