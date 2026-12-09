@@ -8,8 +8,8 @@ import type {
 /**
  * Montagem pura do corpo de `PUT /me/visual`.
  *
- * O servidor valida **os seis** slots. O editor do app só altera ícone,
- * moldura, destaque e selo; `entry`/`emote` não têm editor e precisam manter
+ * O servidor valida **os seis** slots. O editor do app só altera a moldura;
+ * ícone, destaque, selo, `entry` e `emote` não têm editor e precisam manter
  * exatamente a chave que o servidor confirmou em `GET /me/visual`.
  */
 
@@ -93,12 +93,12 @@ export function buildVisualPayload({
   };
 
   const payload: VisualPayload = {
-    icon_key: resolve('icon', true) ?? '',
+    icon_key: resolve('icon', false) ?? '',
     frame_key: resolve('frame', true) ?? '',
-    accent_key: resolve('accent', true) ?? '',
+    accent_key: resolve('accent', false) ?? '',
     entry_key: resolve('entry', false) ?? '',
     emote_key: resolve('emote', false) ?? '',
-    badge_key: resolve('badge', true) ?? '',
+    badge_key: resolve('badge', false) ?? '',
   };
   if (Object.values(payload).some((key) => key.length === 0)) {
     return null;

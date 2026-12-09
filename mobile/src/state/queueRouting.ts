@@ -8,7 +8,6 @@ export const PROFILE_SURFACE_IDS = [
   'profile-other',
   'profile-edit',
   'identity-editor',
-  'avatar-editor',
   'sports',
   'availability',
   'region',

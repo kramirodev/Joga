@@ -6,7 +6,6 @@ import type {
   VisualKind,
 } from '../api/types';
 
-import { ICONS, type IconName } from './icon-data';
 import { buildVisualPayload, type VisualPayload } from './visualPayload';
 import { visualTones } from './theme';
 
@@ -34,59 +33,6 @@ type Seed = {
 };
 
 const SEEDS: Seed[] = [
-  { key: 'icon:user', kind: 'icon', name: 'Jogador', asset_ref: 'icon:user', unlock_state: 'free' },
-  { key: 'icon:bolt', kind: 'icon', name: 'Raio', asset_ref: 'icon:bolt', unlock_state: 'free' },
-  { key: 'icon:users', kind: 'icon', name: 'Time', asset_ref: 'icon:users', unlock_state: 'free' },
-  {
-    key: 'icon:trophy',
-    kind: 'icon',
-    name: 'Troféu',
-    asset_ref: 'icon:trophy',
-    unlock_state: 'free',
-  },
-  {
-    key: 'icon:shield',
-    kind: 'icon',
-    name: 'Escudo',
-    asset_ref: 'icon:shield',
-    unlock_state: 'free',
-  },
-  { key: 'icon:medal', kind: 'icon', name: 'Medalha', asset_ref: 'icon:medal', unlock_state: 'xp' },
-  { key: 'icon:clan', kind: 'icon', name: 'Clã', asset_ref: 'icon:clan', unlock_state: 'free' },
-  { key: 'icon:globe', kind: 'icon', name: 'Globo', asset_ref: 'icon:globe', unlock_state: 'free' },
-  { key: 'icon:pin', kind: 'icon', name: 'Quadra', asset_ref: 'icon:pin', unlock_state: 'free' },
-  {
-    key: 'icon:clock',
-    kind: 'icon',
-    name: 'Horário',
-    asset_ref: 'icon:clock',
-    unlock_state: 'free',
-  },
-  { key: 'icon:chat', kind: 'icon', name: 'Resenha', asset_ref: 'icon:chat', unlock_state: 'free' },
-  { key: 'icon:home', kind: 'icon', name: 'Casa', asset_ref: 'icon:home', unlock_state: 'free' },
-  {
-    key: 'icon:wallet',
-    kind: 'icon',
-    name: 'Ingressos',
-    asset_ref: 'icon:wallet',
-    unlock_state: 'free',
-  },
-  {
-    key: 'icon:bell',
-    kind: 'icon',
-    name: 'Alerta',
-    asset_ref: 'icon:bell',
-    unlock_state: 'free',
-  },
-  { key: 'icon:flame', kind: 'icon', name: 'Chama', asset_ref: 'icon:bolt', unlock_state: 'xp' },
-  {
-    key: 'icon:captain',
-    kind: 'icon',
-    name: 'Capitão',
-    asset_ref: 'icon:shield',
-    unlock_state: 'xp',
-  },
-
   { key: 'frame:none', kind: 'frame', name: 'Sem moldura', asset_ref: '', unlock_state: 'free' },
   {
     key: 'frame:carbon',
@@ -242,45 +188,6 @@ export function visualItem(catalog: VisualCatalog, key: string | undefined): Vis
   return catalog.items.find((item) => item.key === key) ?? null;
 }
 
-export function iconNameFromRef(ref: string | undefined, fallback: IconName = 'user'): IconName {
-  const raw = (ref ?? '').toLowerCase();
-  const cleaned = raw.replace(/^icon:/i, '');
-  if (Object.prototype.hasOwnProperty.call(ICONS, cleaned)) {
-    return cleaned as IconName;
-  }
-  if (raw.includes('escudo')) {
-    return 'shield';
-  }
-  if (raw.includes('futebol') || raw.includes('futevolei')) {
-    return 'bolt';
-  }
-  if (raw.includes('volei') || raw.includes('vôlei')) {
-    return 'users';
-  }
-  if (raw.includes('trofeu') || raw.includes('trophy')) {
-    return 'trophy';
-  }
-  if (raw.includes('medalha') || raw.includes('medal')) {
-    return 'medal';
-  }
-  if (raw.includes('clan')) {
-    return 'clan';
-  }
-  if (raw.includes('joinha') || raw.includes('emote')) {
-    return 'users';
-  }
-  return fallback;
-}
-
-export function iconNameFor(
-  catalog: VisualCatalog,
-  key: string | undefined,
-  fallback: IconName = 'user',
-): IconName {
-  const item = visualItem(catalog, key);
-  return iconNameFromRef(item?.asset_ref ?? key, fallback);
-}
-
 export function itemColor(
   catalog: VisualCatalog,
   key: string | undefined,
@@ -410,13 +317,12 @@ export function identityFromSeed(seed: string, catalog = LOCAL_VISUAL_CATALOG): 
   for (let index = 0; index < seed.length; index += 1) {
     hash = (hash * 31 + seed.charCodeAt(index)) >>> 0;
   }
-  const icons = visualItems(catalog, 'icon');
   const accents = visualItems(catalog, 'accent');
   const frames = visualItems(catalog, 'frame');
   const badges = visualItems(catalog, 'badge');
   return normalizeIdentity(
     {
-      icon_key: icons[hash % Math.max(1, icons.length)]?.key ?? DEFAULT_IDENTITY.icon_key,
+      icon_key: DEFAULT_IDENTITY.icon_key,
       accent_key: accents[hash % Math.max(1, accents.length)]?.key ?? DEFAULT_IDENTITY.accent_key,
       frame_key: frames[hash % Math.max(1, frames.length)]?.key ?? DEFAULT_IDENTITY.frame_key,
       badge_key: badges[hash % Math.max(1, badges.length)]?.key ?? DEFAULT_IDENTITY.badge_key,

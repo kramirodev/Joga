@@ -99,15 +99,15 @@ export function friendSearchPrefill(
   return { name: (name ?? '').trim(), tag: normalizeProfileTag(tag) };
 }
 
-export type AvatarTarget = 'profile-edit' | 'profile-other' | 'identity-editor' | null;
+export type AvatarTarget = 'profile-edit' | 'profile-other' | null;
 
-/** Toque no avatar: edita o próprio perfil e abre a identidade dentro da edição. */
+/**
+ * Toque no avatar do próprio perfil: abre a edição. A foto é editada ali pelo
+ * `AvatarSheet`; não existe mais destino de seleção de ícone.
+ */
 export function avatarTargetFor(screen: 'me' | 'edit' | 'other'): AvatarTarget {
   if (screen === 'me') {
     return 'profile-edit';
-  }
-  if (screen === 'edit') {
-    return 'identity-editor';
   }
   return null;
 }

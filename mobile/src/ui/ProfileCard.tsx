@@ -5,9 +5,19 @@ import { useTheme } from '../state/context';
 import { eloFromProgress } from '../state/elo';
 import { Card } from './kit';
 import { Icon } from './icons';
-import { IdentityBadge } from './IdentityBadge';
-import { InsigniaMark } from './InsigniaMark';
 import { PlayerAvatar } from './PlayerAvatar';
+import { InsigniaMark } from './InsigniaMark';
+import {
+  profileCardBadgeSummary,
+  profileCardChrome,
+  profileCardHeightForWidth,
+  profileCardMetrics,
+  profileCardSeasonBadge,
+  profileCardThemeLabel,
+  PROFILE_CARD_DESIGN_HEIGHT,
+  PROFILE_CARD_DESIGN_WIDTH,
+  type ProfileCardVariant,
+} from './profileCardModel';
 import { Text } from './text';
 import { displayFamily, space } from './theme';
 import { ThemeArt } from './themeArtView';
@@ -27,6 +37,8 @@ export type ProfileCardData = {
   divisionProgress?: number | null;
   /** Número do bloco de recorde (hoje, total de partidas). */
   record: number | null;
+  /** Vitórias no mesmo recorte do recorde; ausente no perfil público. */
+  wins?: number | null;
   /** Sequência atual de vitórias; ausente no perfil público enquanto sem contrato. */
   winstreak?: number | null;
   /** Posição no clã, quando o backend expõe; ausente = omitir. */
@@ -49,42 +61,49 @@ export type ProfileCardData = {
 };
 
 /** Desenho fixo do card 4:5; tudo abaixo escala junto, sem quebrar o encaixe. */
-const DESIGN_WIDTH = 360;
-const DESIGN_HEIGHT = 450;
+const DESIGN_WIDTH = PROFILE_CARD_DESIGN_WIDTH;
+const DESIGN_HEIGHT = PROFILE_CARD_DESIGN_HEIGHT;
 const DESIGN_PAD = 14;
 
-const EMBLEM_SIZE = 136;
-const NAME_SIZE = 42;
-const NAME_LINE = 40;
-const KICKER_SIZE = 10;
-const META_SIZE = 11.5;
-const METRIC_NUMBER = 38;
-const METRIC_LABEL = 10;
-const METRIC_SUB = 11;
-const CHECKIN_SIZE = 12;
-const WALLET_SIZE = 10.5;
-const BADGE_ICON = 54;
-const BADGE_TEXT = 10.5;
-const FOOTER_SIZE = 10.5;
-const ELO_ART_SIZE = 58;
-const ELO_TITLE = 28;
+const EMBLEM_SIZE = 112;
+const NAME_SIZE = 36;
+const NAME_LINE = 34;
+const KICKER_SIZE = 9.5;
+const META_SIZE = 10.5;
+const METRIC_NUMBER = 30;
+const METRIC_LABEL = 9;
+const METRIC_SUB = 10;
+const CHECKIN_SIZE = 11.5;
+const WALLET_SIZE = 9.5;
+const BADGE_ICON = 44;
+const BADGE_TEXT = 9.5;
+const COLUMN_VALUE = 22;
+const COLUMN_LABEL = 8.5;
+const ELO_ART_SIZE = 42;
+const ELO_TITLE = 22;
+const FOOTER_SIZE = 9;
 
 /**
- * Card compartilhável 4:5 (1080×1350) e story 9:16, montado uma única vez para
- * a tela, a prévia e a captura. O desenho reproduz os blocos do perfil próprio:
- * cabeçalho com emblema à esquerda e colocação/nome/tag à direita, métricas,
- * insígnias conquistadas, rodapé da temporada e o bloco separado do elo.
+ * Card do perfil 4:5 (1080×1350), no layout da referência: topo com JOGA. e
+ * temporada, emblema/nome/tag, win streak, slots de insígnia, três colunas,
+ * bloco do elo e nome do tema no rodapé.
+ *
+ * `own` mantém os três textos privados ("Nenhuma insígnia equipada",
+ * "Check-in…", "Ver todas"); `shared` remove só eles e mantém o resto.
  */
 export function ProfileCard({
   data,
+  variant = 'shared',
   imageMode = false,
   width,
   height,
   themeId,
   avatarLabel = 'Abrir perfil',
   onPressAvatar,
+  onPressBadges,
 }: {
   data: ProfileCardData;
+  variant?: ProfileCardVariant;
   imageMode?: boolean;
   width?: number;
   height?: number;
@@ -93,6 +112,8 @@ export function ProfileCard({
   avatarLabel?: string;
   /** Toque no emblema; a imagem compartilhável não recebe ação. */
   onPressAvatar?: () => void;
+  /** Toque em "Ver todas"; só a aba do próprio perfil passa a ação. */
+  onPressBadges?: () => void;
 }) {
   const { cardThemeId, palette: appPalette, dark: appDark } = useTheme();
   // `themeId` vem do dono do cartão (perfil observado ou compartilhável):
@@ -108,7 +129,7 @@ export function ProfileCard({
   // A mesma conta de largura da `Page` (20px de cada lado), para o desenho não
   // passar da borda do card quando ele é usado no perfil observado.
   const cardWidth = width ?? window.width - space.screenX * 2;
-  const cardHeight = height ?? Math.round(cardWidth * (5 / 4));
+  const cardHeight = height ?? profileCardHeightForWidth(cardWidth);
   // O Card tem 1px de borda; o desenho ocupa a caixa interna e escala inteiro.
   const innerWidth = Math.max(1, cardWidth - 2);
   const innerHeight = Math.max(1, cardHeight - 2);
@@ -146,30 +167,23 @@ export function ProfileCard({
     data.walletTickets != null
       ? `${data.walletTickets} ${data.walletTickets === 1 ? 'ingresso' : 'ingressos'} na carteira`
       : '';
-  const badgeCountLabel =
-    data.badgeCount != null
-      ? `${data.badgeCount} ${data.badgeCount === 1 ? 'insígnia conquistada' : 'insígnias conquistadas'}`
-      : badges.length
-        ? `${badges.length} ${badges.length === 1 ? 'insígnia equipada' : 'insígnias equipadas'}`
-        : 'Nenhuma insígnia equipada';
-  const seasonFootnote = data.seasonCountdown?.trim() || data.seasonLabel || '';
+  const badgeSummary = profileCardBadgeSummary(data.badgeCount, badges.length);
+  const chrome = profileCardChrome(variant, { badgeSummary, presence, walletLine });
+  const seasonBadge = profileCardSeasonBadge(data.seasonLabel);
+  const themeLabel = profileCardThemeLabel(requestedCard);
+  const metrics = profileCardMetrics({
+    record: data.record,
+    wins: data.wins,
+    presence: data.presence,
+  });
   const eloBlockLabel = data.isSelf === false ? 'ELO' : 'SEU ELO';
-  const emblem = data.avatarUrl ? (
+  const emblem = (
     <PlayerAvatar
       size={EMBLEM_SIZE}
       avatarUrl={data.avatarUrl}
       identity={data.visual}
       catalog={data.catalog}
       emblemTier={data.qualifier ?? data.tier}
-    />
-  ) : (
-    <IdentityBadge
-      size={EMBLEM_SIZE}
-      identity={data.visual}
-      palette={palette}
-      catalog={data.catalog}
-      emblemTier={data.qualifier ?? data.tier}
-      showBadge={false}
     />
   );
 
@@ -178,7 +192,7 @@ export function ProfileCard({
       padding={0}
       style={{
         width: imageMode ? cardWidth : undefined,
-        ...(imageMode ? { height: cardHeight } : { minHeight: cardHeight }),
+        height: cardHeight,
         overflow: 'hidden',
       }}
     >
@@ -192,8 +206,8 @@ export function ProfileCard({
           >
             <ThemeArt art={theme.art} />
           </View>
-          {/* O desenho agora ocupa o card inteiro, então o véu cobre a área
-              toda e fecha mais no rodapé, onde ficam insígnias e elo. */}
+          {/* O véu cobre a arte inteira e fecha mais no rodapé, onde ficam as
+              colunas e o elo. */}
           <View
             pointerEvents="none"
             style={{
@@ -244,174 +258,228 @@ export function ProfileCard({
           transform: [{ scale }],
         }}
       >
-        <View style={{ flex: 1, justifyContent: 'space-between', gap: 12 }}>
-          <View>
-            {/* 1. Cabeçalho do perfil: emblema/avatar à esquerda, colocação,
-                nome grande e a linha de tag/nível/clã à direita. */}
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-              {onPressAvatar && !imageMode ? (
-                <Pressable
-                  onPress={onPressAvatar}
-                  accessibilityRole="button"
-                  accessibilityLabel={avatarLabel}
-                  hitSlop={8}
-                  style={({ pressed }) => ({ opacity: pressed ? 0.82 : 1 })}
-                >
-                  {emblem}
-                </Pressable>
-              ) : (
-                emblem
-              )}
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                  <View
-                    style={{
-                      width: 14,
-                      height: 2,
-                      borderRadius: 1,
-                      backgroundColor: palette.lime,
-                    }}
-                  />
-                  <Text
-                    numberOfLines={1}
-                    adjustsFontSizeToFit
-                    minimumFontScale={0.7}
-                    style={[
-                      artShadow,
-                      {
-                        flexShrink: 1,
-                        fontSize: KICKER_SIZE,
-                        lineHeight: KICKER_SIZE + 2,
-                        fontWeight: '800',
-                        letterSpacing: 1.2,
-                        textTransform: 'uppercase',
-                        color: artMuted,
-                        includeFontPadding: false,
-                      },
-                    ]}
-                  >
-                    {placementLabel}
-                  </Text>
-                </View>
+        <View style={{ flex: 1 }}>
+          {/* 1. Topo da referência: marca à esquerda, temporada à direita. */}
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
+            }}
+          >
+            <Text
+              numberOfLines={1}
+              maxFontSizeMultiplier={1}
+              style={[
+                artShadow,
+                {
+                  fontFamily: displayFamily,
+                  fontSize: 17,
+                  lineHeight: 17,
+                  letterSpacing: 0.2,
+                  color: artText,
+                  includeFontPadding: false,
+                },
+              ]}
+            >
+              JOGA.
+            </Text>
+            <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.75}
+              maxFontSizeMultiplier={1}
+              style={[
+                artShadow,
+                {
+                  flexShrink: 1,
+                  fontSize: 8.5,
+                  lineHeight: 11,
+                  fontWeight: '800',
+                  letterSpacing: 1.3,
+                  textTransform: 'uppercase',
+                  color: artMuted,
+                  includeFontPadding: false,
+                },
+              ]}
+            >
+              {seasonBadge}
+            </Text>
+          </View>
+
+          {/* 2. Emblema/avatar grande à esquerda; colocação, nome e tag à direita. */}
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, marginTop: 8 }}>
+            {onPressAvatar && !imageMode ? (
+              <Pressable
+                onPress={onPressAvatar}
+                accessibilityRole="button"
+                accessibilityLabel={avatarLabel}
+                hitSlop={8}
+                style={({ pressed }) => ({ opacity: pressed ? 0.82 : 1 })}
+              >
+                {emblem}
+              </Pressable>
+            ) : (
+              emblem
+            )}
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <View
+                  style={{
+                    width: 14,
+                    height: 2,
+                    borderRadius: 1,
+                    backgroundColor: palette.lime,
+                  }}
+                />
                 <Text
-                  numberOfLines={2}
+                  numberOfLines={1}
                   adjustsFontSizeToFit
-                  minimumFontScale={0.6}
-                  maxFontSizeMultiplier={1.05}
+                  minimumFontScale={0.7}
+                  maxFontSizeMultiplier={1}
                   style={[
                     artShadow,
                     {
-                      marginTop: 6,
-                      fontFamily: displayFamily,
-                      fontSize: NAME_SIZE,
-                      lineHeight: NAME_LINE,
-                      letterSpacing: -0.6,
+                      flexShrink: 1,
+                      fontSize: KICKER_SIZE,
+                      lineHeight: KICKER_SIZE + 2,
+                      fontWeight: '800',
+                      letterSpacing: 1.2,
+                      textTransform: 'uppercase',
+                      color: artMuted,
+                      includeFontPadding: false,
+                    },
+                  ]}
+                >
+                  {placementLabel}
+                </Text>
+              </View>
+              <Text
+                numberOfLines={2}
+                adjustsFontSizeToFit
+                minimumFontScale={0.6}
+                maxFontSizeMultiplier={1}
+                style={[
+                  artShadow,
+                  {
+                    marginTop: 5,
+                    fontFamily: displayFamily,
+                    fontSize: NAME_SIZE,
+                    lineHeight: NAME_LINE,
+                    letterSpacing: -0.6,
+                    textTransform: 'uppercase',
+                    color: artText,
+                    includeFontPadding: false,
+                  },
+                ]}
+              >
+                {data.name}
+              </Text>
+              {metaLine ? (
+                <Text
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.68}
+                  maxFontSizeMultiplier={1}
+                  style={[
+                    artShadow,
+                    {
+                      marginTop: 3,
+                      fontSize: META_SIZE,
+                      lineHeight: META_SIZE + 3,
+                      fontWeight: '500',
+                      color: artMuted,
+                      includeFontPadding: false,
+                    },
+                  ]}
+                >
+                  {metaLine}
+                </Text>
+              ) : null}
+            </View>
+          </View>
+
+          {/* 3. Win streak sempre; check-in e carteira só na variante own. */}
+          <View
+            style={{
+              marginTop: 10,
+              borderTopWidth: 1,
+              borderTopColor: artDivider,
+              paddingTop: 8,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
+            }}
+          >
+            <View
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1, minWidth: 0 }}
+              accessible
+              accessibilityLabel={`${streakValue} vitórias seguidas`}
+            >
+              <Text
+                maxFontSizeMultiplier={1}
+                style={[
+                  artShadow,
+                  {
+                    fontFamily: displayFamily,
+                    fontSize: METRIC_NUMBER,
+                    lineHeight: METRIC_NUMBER,
+                    color: artText,
+                    fontVariant: ['tabular-nums'],
+                    includeFontPadding: false,
+                  },
+                ]}
+              >
+                {streakValue}
+              </Text>
+              <View style={{ flexShrink: 1 }}>
+                <Text
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={1}
+                  style={[
+                    artShadow,
+                    {
+                      fontSize: METRIC_LABEL,
+                      lineHeight: METRIC_LABEL + 2,
+                      fontWeight: '800',
+                      letterSpacing: 0.6,
                       textTransform: 'uppercase',
                       color: artText,
                       includeFontPadding: false,
                     },
                   ]}
                 >
-                  {data.name}
+                  WIN STREAK
                 </Text>
-                {metaLine ? (
-                  <Text
-                    numberOfLines={1}
-                    adjustsFontSizeToFit
-                    minimumFontScale={0.7}
-                    style={[
-                      artShadow,
-                      {
-                        marginTop: 4,
-                        fontSize: META_SIZE,
-                        lineHeight: META_SIZE + 3,
-                        fontWeight: '500',
-                        color: artMuted,
-                        includeFontPadding: false,
-                      },
-                    ]}
-                  >
-                    {metaLine}
-                  </Text>
-                ) : null}
-              </View>
-            </View>
-
-            {/* 2. Métricas: win streak à esquerda; check-in e carteira à direita. */}
-            <View
-              style={{
-                marginTop: 10,
-                borderTopWidth: 1,
-                borderTopColor: artDivider,
-                paddingTop: 10,
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 12,
-              }}
-            >
-              <View
-                style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1, minWidth: 0 }}
-                accessible
-                accessibilityLabel={`${streakValue} vitórias seguidas`}
-              >
                 <Text
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={1}
                   style={[
                     artShadow,
                     {
-                      fontFamily: displayFamily,
-                      fontSize: METRIC_NUMBER,
-                      lineHeight: METRIC_NUMBER,
-                      color: artText,
-                      fontVariant: ['tabular-nums'],
+                      fontSize: METRIC_SUB,
+                      lineHeight: METRIC_SUB + 2,
+                      color: artMuted,
                       includeFontPadding: false,
                     },
                   ]}
                 >
-                  {streakValue}
+                  vitórias seguidas
                 </Text>
-                <View style={{ flexShrink: 1 }}>
-                  <Text
-                    numberOfLines={1}
-                    style={[
-                      artShadow,
-                      {
-                        fontSize: METRIC_LABEL,
-                        lineHeight: METRIC_LABEL + 2,
-                        fontWeight: '800',
-                        letterSpacing: 0.6,
-                        textTransform: 'uppercase',
-                        color: artText,
-                        includeFontPadding: false,
-                      },
-                    ]}
-                  >
-                    WIN STREAK
-                  </Text>
-                  <Text
-                    numberOfLines={1}
-                    style={[
-                      artShadow,
-                      {
-                        fontSize: METRIC_SUB,
-                        lineHeight: METRIC_SUB + 3,
-                        color: artMuted,
-                        includeFontPadding: false,
-                      },
-                    ]}
-                  >
-                    vitórias seguidas
-                  </Text>
-                </View>
               </View>
+            </View>
+            {chrome.checkin ? (
               <View
                 style={{ alignItems: 'flex-end', gap: 1, flexShrink: 1 }}
                 accessible
-                accessibilityLabel={`Check-in ${presence}${walletLine ? `. ${walletLine}` : ''}`}
+                accessibilityLabel={`${chrome.checkin}${chrome.wallet ? `. ${chrome.wallet}` : ''}`}
               >
                 <Text
                   numberOfLines={1}
                   adjustsFontSizeToFit
+                  maxFontSizeMultiplier={1}
                   style={[
                     artShadow,
                     {
@@ -424,12 +492,13 @@ export function ProfileCard({
                     },
                   ]}
                 >
-                  {`Check-in ${presence}`}
+                  {chrome.checkin}
                 </Text>
-                {walletLine ? (
+                {chrome.wallet ? (
                   <Text
                     numberOfLines={1}
                     adjustsFontSizeToFit
+                    maxFontSizeMultiplier={1}
                     style={[
                       artShadow,
                       {
@@ -440,31 +509,34 @@ export function ProfileCard({
                       },
                     ]}
                   >
-                    {walletLine}
+                    {chrome.wallet}
                   </Text>
                 ) : null}
               </View>
-            </View>
+            ) : null}
+          </View>
 
-            {/* 3. Insígnias: escudo + contagem, três slots do mesmo tamanho e o
-                atalho "Ver todas". Slot vazio é a silhueta da própria arte. */}
-            <View
-              style={{
-                marginTop: 10,
-                borderTopWidth: 1,
-                borderTopColor: artDivider,
-                paddingTop: 9,
-              }}
-            >
-              <View
+          {/* 4. Insígnias: resumo e "Ver todas" só no own; os três slots em ambos. */}
+          <View
+            style={{
+              marginTop: 9,
+              borderTopWidth: 1,
+              borderTopColor: artDivider,
+              paddingTop: 8,
+            }}
+          >
+            {chrome.badgeSummary ? (
+              <Pressable
+                onPress={onPressBadges}
+                disabled={!onPressBadges}
+                accessibilityRole={onPressBadges ? 'button' : undefined}
+                accessibilityLabel={chrome.badgeSummary}
                 style={{
                   flexDirection: 'row',
                   alignItems: 'center',
                   justifyContent: 'space-between',
                   gap: 10,
                 }}
-                accessible
-                accessibilityLabel={badgeCountLabel}
               >
                 <View
                   style={{
@@ -475,10 +547,11 @@ export function ProfileCard({
                     minWidth: 0,
                   }}
                 >
-                  <Icon name="shield" size={14} color={artText} />
+                  <Icon name="shield" size={13} color={artText} />
                   <Text
                     numberOfLines={1}
                     adjustsFontSizeToFit
+                    maxFontSizeMultiplier={1}
                     style={[
                       artShadow,
                       {
@@ -491,11 +564,12 @@ export function ProfileCard({
                       },
                     ]}
                   >
-                    {badgeCountLabel}
+                    {chrome.badgeSummary}
                   </Text>
                 </View>
                 <Text
                   numberOfLines={1}
+                  maxFontSizeMultiplier={1}
                   style={[
                     artShadow,
                     {
@@ -506,71 +580,122 @@ export function ProfileCard({
                     },
                   ]}
                 >
-                  Ver todas →
+                  {chrome.seeAll}
                 </Text>
-              </View>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 8 }}>
-                {badgeSlots.map((badge, index) => (
-                  <View
-                    key={`${badge ?? 'empty'}-${index}`}
-                    style={{ width: BADGE_ICON, height: BADGE_ICON }}
-                    accessible
-                    accessibilityLabel={badge ? `Insígnia ${badge}` : 'Espaço de insígnia vago'}
-                  >
-                    {badge ? (
-                      <InsigniaMark
-                        name={badge}
-                        size={BADGE_ICON}
-                        fallback={<Icon name="medal" size={BADGE_ICON * 0.7} color={artMuted} />}
-                      />
-                    ) : (
-                      <Image
-                        source={INSIGNIA_ART.fundador}
-                        style={{
-                          width: BADGE_ICON,
-                          height: BADGE_ICON,
-                          opacity: 0.18,
-                          tintColor: artMuted,
-                        }}
-                        resizeMode="contain"
-                        accessibilityIgnoresInvertColors
-                      />
-                    )}
-                  </View>
-                ))}
-              </View>
-            </View>
-
-            {/* 4. Rodapé do bloco: fim da temporada. */}
-            {seasonFootnote ? (
-              <Text
-                numberOfLines={1}
-                adjustsFontSizeToFit
-                style={[
-                  artShadow,
-                  {
-                    marginTop: 8,
-                    alignSelf: 'flex-end',
-                    fontSize: FOOTER_SIZE,
-                    lineHeight: FOOTER_SIZE + 3,
-                    fontWeight: '600',
-                    color: artMuted,
-                    fontVariant: ['tabular-nums'],
-                    includeFontPadding: false,
-                  },
-                ]}
-              >
-                {seasonFootnote}
-              </Text>
+              </Pressable>
             ) : null}
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 12,
+                marginTop: chrome.badgeSummary ? 8 : 0,
+              }}
+            >
+              {badgeSlots.map((badge, index) => (
+                <View
+                  key={`${badge ?? 'empty'}-${index}`}
+                  style={{ width: BADGE_ICON, height: BADGE_ICON }}
+                  accessible
+                  accessibilityLabel={badge ? `Insígnia ${badge}` : 'Espaço de insígnia vago'}
+                >
+                  {badge ? (
+                    <InsigniaMark
+                      name={badge}
+                      size={BADGE_ICON}
+                      fallback={<Icon name="medal" size={BADGE_ICON * 0.7} color={artMuted} />}
+                    />
+                  ) : (
+                    <Image
+                      source={INSIGNIA_ART.fundador}
+                      style={{
+                        width: BADGE_ICON,
+                        height: BADGE_ICON,
+                        opacity: 0.18,
+                        tintColor: artMuted,
+                      }}
+                      resizeMode="contain"
+                      accessibilityIgnoresInvertColors
+                    />
+                  )}
+                </View>
+              ))}
+            </View>
           </View>
 
-          {/* 5. Bloco separado do elo, como o card "Seu elo" do perfil. */}
+          {/* 5. Três colunas: valor real ou "Vazio", sem inventar número. */}
           <View
             style={{
+              marginTop: 9,
+              borderTopWidth: 1,
+              borderTopColor: artDivider,
+              paddingTop: 8,
+              flexDirection: 'row',
+            }}
+          >
+            {metrics.map((metric, index) => (
+              <View
+                key={metric.label}
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  alignItems: 'center',
+                  gap: 1,
+                  borderLeftWidth: index === 0 ? 0 : 1,
+                  borderLeftColor: artDivider,
+                  paddingHorizontal: 4,
+                }}
+                accessible
+                accessibilityLabel={`${metric.label}: ${metric.value}`}
+              >
+                <Text
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.7}
+                  maxFontSizeMultiplier={1}
+                  style={[
+                    artShadow,
+                    {
+                      fontFamily: displayFamily,
+                      fontSize: COLUMN_VALUE,
+                      lineHeight: COLUMN_VALUE + 1,
+                      color: artText,
+                      fontVariant: ['tabular-nums'],
+                      includeFontPadding: false,
+                    },
+                  ]}
+                >
+                  {metric.value}
+                </Text>
+                <Text
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={1}
+                  style={[
+                    artShadow,
+                    {
+                      fontSize: COLUMN_LABEL,
+                      lineHeight: COLUMN_LABEL + 2,
+                      fontWeight: '800',
+                      letterSpacing: 0.7,
+                      textTransform: 'uppercase',
+                      color: artMuted,
+                      includeFontPadding: false,
+                    },
+                  ]}
+                >
+                  {metric.label}
+                </Text>
+              </View>
+            ))}
+          </View>
+
+          {/* 6. Bloco do elo: emblema + "SEU ELO"/"ELO" e a colocação. */}
+          <View
+            style={{
+              marginTop: 9,
               borderWidth: 1,
               borderColor: artDivider,
-              borderRadius: 14,
+              borderRadius: 12,
               overflow: 'hidden',
             }}
             accessible
@@ -592,9 +717,9 @@ export function ProfileCard({
               style={{
                 flexDirection: 'row',
                 alignItems: 'center',
-                gap: 12,
-                paddingHorizontal: 12,
-                paddingVertical: 10,
+                gap: 10,
+                paddingHorizontal: 10,
+                paddingVertical: 8,
               }}
             >
               {eloArtKey ? (
@@ -610,10 +735,11 @@ export function ProfileCard({
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Text
                   numberOfLines={1}
+                  maxFontSizeMultiplier={1}
                   style={[
                     artShadow,
                     {
-                      fontSize: KICKER_SIZE - 0.5,
+                      fontSize: KICKER_SIZE - 1,
                       lineHeight: KICKER_SIZE + 1,
                       fontWeight: '800',
                       letterSpacing: 1.2,
@@ -629,10 +755,11 @@ export function ProfileCard({
                   numberOfLines={1}
                   adjustsFontSizeToFit
                   minimumFontScale={0.55}
+                  maxFontSizeMultiplier={1}
                   style={[
                     artShadow,
                     {
-                      marginTop: 2,
+                      marginTop: 1,
                       fontFamily: displayFamily,
                       fontSize: ELO_TITLE,
                       lineHeight: ELO_TITLE + 2,
@@ -646,6 +773,43 @@ export function ProfileCard({
                 </Text>
               </View>
             </View>
+          </View>
+
+          {/* 7. Rodapé: nome do tema atual, inclusive "SEM ARTE". */}
+          <View
+            style={{
+              marginTop: 'auto',
+              borderTopWidth: 1,
+              borderTopColor: artDivider,
+              paddingTop: 7,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 6,
+            }}
+          >
+            <View
+              style={{ width: 14, height: 2, borderRadius: 1, backgroundColor: palette.lime }}
+            />
+            <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              maxFontSizeMultiplier={1}
+              style={[
+                artShadow,
+                {
+                  flexShrink: 1,
+                  fontSize: FOOTER_SIZE,
+                  lineHeight: FOOTER_SIZE + 2,
+                  fontWeight: '800',
+                  letterSpacing: 1.1,
+                  textTransform: 'uppercase',
+                  color: artMuted,
+                  includeFontPadding: false,
+                },
+              ]}
+            >
+              {themeLabel}
+            </Text>
           </View>
         </View>
       </View>

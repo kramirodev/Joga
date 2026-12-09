@@ -68,7 +68,7 @@ export function StoryShareCard({ data }: { data: ProfileCardData }) {
       {/* Área segura do story: topo ~83px e rodapé ~500px no desenho 640.
           O card 4:5 fica em 36..324 × 96..456, longe das duas zonas. */}
       <View style={{ position: 'absolute', top: 96, left: 36 }}>
-        <ProfileCard data={data} imageMode width={288} height={360} />
+        <ProfileCard data={data} variant="shared" imageMode width={288} height={360} />
       </View>
     </View>
   );
@@ -261,7 +261,7 @@ export function CardShareSheet({
       }
     >
       <View style={{ alignItems: 'center' }}>
-        <ProfileCard data={data} imageMode width={previewWidth} />
+        <ProfileCard data={data} variant="shared" imageMode width={previewWidth} />
       </View>
     </BottomSheetFrame>
   );
