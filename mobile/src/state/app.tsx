@@ -91,8 +91,15 @@ import {
   normalizeIdentity,
   visualUpdatePayload,
 } from '../ui/identity';
-import { DEFAULT_CARD_THEME_ID, themeById, type CardThemeId, type ThemeId } from '../ui/themes';
+import {
+  DEFAULT_CARD_THEME_ID,
+  isSolidCardTheme,
+  themeById,
+  type CardThemeId,
+  type ThemeId,
+} from '../ui/themes';
 import { clearAvatarImageCache } from '../ui/avatarImage';
+import { prefetchThemeArt } from '../ui/themeArtView';
 import {
   applyNetworkFailure,
   cancelOutcome,
@@ -325,6 +332,13 @@ export function AppProvider({ children }: PropsWithChildren) {
   /** Há uma escolha local que ainda não foi confirmada pelo servidor. */
   const cardDirtyRef = useRef(false);
   const dark = themeById(themeId).dark;
+  // Aquece a arte do card assim que a preferência (local ou servidor) é
+  // conhecida, antes de a tela do perfil montar a imagem.
+  useEffect(() => {
+    if (!isSolidCardTheme(cardThemeId)) {
+      prefetchThemeArt(themeById(cardThemeId).art);
+    }
+  }, [cardThemeId]);
   const [auth, setAuthState] = useState<AuthState>(initialAuth);
   const [onboarding, setOnboardingState] = useState<OnboardingState>(initialOnboarding);
   const [catalog, setCatalog] = useState<Sport[]>([]);

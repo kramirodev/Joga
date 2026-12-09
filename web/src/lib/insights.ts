@@ -1,6 +1,18 @@
 import { ApiError } from "./api";
 import { formatMoney } from "./format";
-import type { InsightsCard, InsightsOverviewFilters, InsightsSource, InsightsUnit } from "../types";
+import type {
+  InsightsBreakdownRow,
+  InsightsCard,
+  InsightsFamilyBreakdown,
+  InsightsFamilyDetail,
+  InsightsFamilyKey,
+  InsightsFamilyMetric,
+  InsightsFamilyRequestFilters,
+  InsightsFamilySummary,
+  InsightsOverviewFilters,
+  InsightsSource,
+  InsightsUnit,
+} from "../types";
 
 /** Catálogo dos 12 cartões da visão geral, na ordem do contrato. */
 export interface InsightsCardCatalogEntry {
@@ -247,6 +259,139 @@ export function defaultInsightsPeriod(now: Date = new Date()): { from: string; t
   return { from: from.toISOString(), to: to.toISOString() };
 }
 
+/** Catálogo local das seis famílias; preserva ordem, rótulo e suporte a filtros. */
+export interface InsightsFamilyCatalogEntry {
+  key: InsightsFamilyKey;
+  label: string;
+  definition: string;
+  supportsOrganization: boolean;
+}
+
+export const INSIGHTS_FAMILY_CATALOG: InsightsFamilyCatalogEntry[] = [
+  {
+    key: "liquidity",
+    label: "Liquidez",
+    definition: "Fila, lobbies e partidas no período; ocupação aguarda denominador de agenda.",
+    supportsOrganization: false,
+  },
+  {
+    key: "reservations_finance",
+    label: "Reservas e financeiro",
+    definition: "Reservas confirmadas, GMV, taxa JOGA, reembolsos e disputas no período.",
+    supportsOrganization: true,
+  },
+  {
+    key: "users_retention",
+    label: "Usuários e retenção",
+    definition: "Contas novas, usuários ativos e retenção da coorte anterior.",
+    supportsOrganization: false,
+  },
+  {
+    key: "quality",
+    label: "Qualidade",
+    definition:
+      "No-show, disputas, denúncias e cancelamentos de reserva; avaliações ainda sem fonte.",
+    supportsOrganization: false,
+  },
+  {
+    key: "notifications",
+    label: "Notificações",
+    definition:
+      "Notificações criadas, abertura na central e despacho de push; recibo do provedor falta.",
+    supportsOrganization: false,
+  },
+  {
+    key: "venues_b2b",
+    label: "Quadras B2B",
+    definition: "Organizações, quadras, espaços e reservas por organização no período.",
+    supportsOrganization: true,
+  },
+];
+
+const FAMILY_BY_KEY = new Map(INSIGHTS_FAMILY_CATALOG.map((entry) => [entry.key, entry]));
+
+export const INSIGHTS_FAMILY_KEYS: InsightsFamilyKey[] = INSIGHTS_FAMILY_CATALOG.map(
+  (entry) => entry.key,
+);
+
+export const DEFAULT_INSIGHTS_FAMILY: InsightsFamilyKey = "liquidity";
+
+export function isInsightsFamilyKey(value: string | null | undefined): value is InsightsFamilyKey {
+  return typeof value === "string" && FAMILY_BY_KEY.has(value as InsightsFamilyKey);
+}
+
+/** Só reservas/financeiro e quadras B2B aceitam `organization_id` no contrato. */
+export function insightFamilySupportsOrganization(family: string | null | undefined): boolean {
+  if (!family) return false;
+  return FAMILY_BY_KEY.get(family as InsightsFamilyKey)?.supportsOrganization ?? false;
+}
+
+const FAMILY_REASON_LABELS: Record<string, string> = {
+  definition_pending: "A definição deste indicador ainda não foi fechada.",
+  source_not_available: "A fonte deste indicador ainda não está disponível.",
+  instrumentation_pending: "Instrumentação ainda não publicada.",
+  filter_not_supported: "Esta família não aceita filtro por organização.",
+};
+
+/**
+ * Motivo de indisponibilidade de uma métrica/família em pt-BR.
+ *
+ * Códigos desconhecidos não vazam para a tela; caem em um texto genérico que
+ * ainda explica que o número não está disponível nesta consulta.
+ */
+export function insightFamilyReasonLabel(reason: string | null | undefined): string | null {
+  if (!reason) return null;
+  return FAMILY_REASON_LABELS[reason] ?? "Indicador indisponível nesta consulta.";
+}
+
+const FAMILY_DIMENSION_LABELS: Record<string, string> = {
+  day: "Dia",
+  organization: "Organização",
+  notification_kind: "Tipo de notificação",
+};
+
+export function insightBreakdownDimensionLabel(dimension: string): string {
+  return FAMILY_DIMENSION_LABELS[dimension] ?? "Detalhamento";
+}
+
+/** Rótulo do bucket do detalhamento; dias ISO não passam por fuso do navegador. */
+export function insightBreakdownBucketLabel(
+  dimension: string,
+  bucket: string,
+  label: string | null,
+): string {
+  if (label && label.trim()) return label;
+  if (dimension === "day") {
+    const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(bucket);
+    if (match) return `${match[3]}/${match[2]}/${match[1]}`;
+  }
+  return bucket || "—";
+}
+
+export interface InsightsFamilySelection {
+  family: InsightsFamilyKey;
+  organizationId: string;
+}
+
+/** Lê a família e a organização da URL; organização só sobrevive onde é suportada. */
+export function readInsightsFamilySelection(
+  params: URLSearchParams,
+  fallback: InsightsFamilyKey = DEFAULT_INSIGHTS_FAMILY,
+): InsightsFamilySelection {
+  const rawFamily = params.get("family");
+  const family = isInsightsFamilyKey(rawFamily) ? rawFamily : fallback;
+  const organizationId = (params.get("organization_id") ?? "").trim();
+  return {
+    family,
+    organizationId: insightFamilySupportsOrganization(family) ? organizationId : "",
+  };
+}
+
+export interface InsightFilterExtras {
+  family?: string;
+  organizationId?: string;
+}
+
 export function readInsightFilters(
   params: URLSearchParams,
   defaults: { from: string; to: string } = defaultInsightsPeriod(),
@@ -260,8 +405,11 @@ export function readInsightFilters(
   };
 }
 
-/** A URL preserva o período e os filtros opcionais aplicados. */
-export function writeInsightFilters(filters: InsightFilterDraft): URLSearchParams {
+/** A URL preserva o período, os filtros opcionais, a família e a organização. */
+export function writeInsightFilters(
+  filters: InsightFilterDraft,
+  extras: InsightFilterExtras = {},
+): URLSearchParams {
   const params = new URLSearchParams();
   if (filters.from) params.set("from", filters.from);
   if (filters.to) params.set("to", filters.to);
@@ -271,6 +419,12 @@ export function writeInsightFilters(filters: InsightFilterDraft): URLSearchParam
   if (sport) params.set("sport", sport);
   if (city) params.set("city", city);
   if (mode) params.set("mode", mode);
+  const family = extras.family?.trim() || DEFAULT_INSIGHTS_FAMILY;
+  params.set("family", family);
+  const organizationId = extras.organizationId?.trim();
+  if (organizationId && insightFamilySupportsOrganization(family)) {
+    params.set("organization_id", organizationId);
+  }
   return params;
 }
 
@@ -302,4 +456,193 @@ export function insightPeriodError(filters: InsightFilterDraft): string | null {
     return "Informe um período válido.";
   }
   return from.getTime() >= to.getTime() ? "O fim do período deve ser depois do início." : null;
+}
+
+/** Filtros do endpoint de uma família; `organization_id` só vai onde é suportado. */
+export function toInsightsFamilyApiFilters(
+  family: string,
+  filters: {
+    from?: string;
+    to?: string;
+    organizationId?: string;
+    limit?: number;
+    offset?: number;
+  },
+): InsightsFamilyRequestFilters {
+  return {
+    from: filters.from || undefined,
+    to: filters.to || undefined,
+    organizationId: insightFamilySupportsOrganization(family)
+      ? filters.organizationId?.trim() || undefined
+      : undefined,
+    limit: filters.limit,
+    offset: filters.offset,
+  };
+}
+
+export function insightFamilyRequestKey(filters: InsightsFamilyRequestFilters): string {
+  return JSON.stringify({
+    from: filters.from ?? "",
+    to: filters.to ?? "",
+    organizationId: filters.organizationId ?? "",
+    limit: filters.limit ?? "",
+    offset: filters.offset ?? 0,
+  });
+}
+
+function toNonNegativeInt(value: unknown): number | null {
+  const parsed = toFiniteNumber(value);
+  if (parsed === null) return null;
+  return Math.max(0, Math.trunc(parsed));
+}
+
+function toRecord(value: unknown): Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+/**
+ * Normaliza o índice: mantém apenas famílias catalogadas, na ordem do catálogo.
+ * Assim uma resposta parcial não vira aba inventada e o painel continua estável.
+ */
+export function normalizeFamilySummaries(
+  families: InsightsFamilySummary[] | null | undefined,
+): InsightsFamilySummary[] {
+  if (!Array.isArray(families)) return [];
+  const byKey = new Map<string, InsightsFamilySummary>();
+  for (const item of families) {
+    if (!item || typeof item !== "object") continue;
+    if (isInsightsFamilyKey(item.family)) byKey.set(item.family, item);
+  }
+
+  return INSIGHTS_FAMILY_CATALOG.flatMap((entry) => {
+    const item = byKey.get(entry.key);
+    if (!item) return [];
+    const total = toNonNegativeInt(item.metrics_total) ?? 0;
+    const available = Math.min(total, toNonNegativeInt(item.metrics_available) ?? 0);
+    return [
+      {
+        family: entry.key,
+        label: typeof item.label === "string" && item.label.trim() ? item.label : entry.label,
+        available: item.available === true,
+        reason: typeof item.reason === "string" && item.reason ? item.reason : null,
+        source: typeof item.source === "string" && item.source ? item.source : "postgres",
+        definition:
+          typeof item.definition === "string" && item.definition.trim()
+            ? item.definition
+            : entry.definition,
+        metrics_total: total,
+        metrics_available: available,
+      },
+    ];
+  });
+}
+
+function normalizeFamilyMetric(
+  metric: InsightsFamilyMetric | null | undefined,
+  index: number,
+): InsightsFamilyMetric {
+  const key =
+    metric && typeof metric.key === "string" && metric.key ? metric.key : `metric-${index}`;
+  const available = metric?.available === true;
+  return {
+    key,
+    label: metric && typeof metric.label === "string" && metric.label.trim() ? metric.label : key,
+    value: available ? toFiniteNumber(metric?.value) : null,
+    unit: metric && typeof metric.unit === "string" && metric.unit ? metric.unit : "count",
+    source:
+      metric && typeof metric.source === "string" && metric.source ? metric.source : "postgres",
+    available,
+    definition:
+      metric && typeof metric.definition === "string" && metric.definition.trim()
+        ? metric.definition
+        : "Definição não informada pelo servidor.",
+    reason: metric && typeof metric.reason === "string" && metric.reason ? metric.reason : null,
+  };
+}
+
+function normalizeBreakdownRow(
+  row: InsightsBreakdownRow | null | undefined,
+  index: number,
+): InsightsBreakdownRow {
+  const values = toRecord(row?.values);
+  return {
+    bucket: row && typeof row.bucket === "string" && row.bucket ? row.bucket : `row-${index}`,
+    label: row && typeof row.label === "string" && row.label.trim() ? row.label : null,
+    values: Object.fromEntries(
+      Object.entries(values).map(([key, value]) => [key, toFiniteNumber(value)]),
+    ),
+  };
+}
+
+function normalizeFamilyBreakdown(
+  breakdown: InsightsFamilyBreakdown | null | undefined,
+): InsightsFamilyBreakdown {
+  const rows = Array.isArray(breakdown?.rows)
+    ? breakdown.rows.map((row, index) => normalizeBreakdownRow(row, index))
+    : [];
+  const total = toNonNegativeInt(breakdown?.total) ?? rows.length;
+  const limit = toNonNegativeInt(breakdown?.limit) ?? Math.max(rows.length, 1);
+  const offset = toNonNegativeInt(breakdown?.offset) ?? 0;
+  return {
+    dimension:
+      breakdown && typeof breakdown.dimension === "string" && breakdown.dimension
+        ? breakdown.dimension
+        : "day",
+    rows,
+    total,
+    limit: limit > 0 ? limit : Math.max(rows.length, 1),
+    offset,
+  };
+}
+
+/**
+ * Normaliza a resposta de uma família sem transformar ausência de valor em zero.
+ * Métricas indisponíveis sempre saem com `value: null`, qualquer que seja o
+ * payload do servidor.
+ */
+export function normalizeInsightsFamily(
+  data: InsightsFamilyDetail | null | undefined,
+  fallback: { family: InsightsFamilyKey; from: string; to: string },
+): InsightsFamilyDetail | null {
+  if (!data || typeof data !== "object") return null;
+  const entry = FAMILY_BY_KEY.get(fallback.family);
+  const metrics = Array.isArray(data.metrics)
+    ? data.metrics.map((metric, index) => normalizeFamilyMetric(metric, index))
+    : [];
+  const periodFrom =
+    data.period && typeof data.period.from === "string" && data.period.from
+      ? data.period.from
+      : fallback.from;
+  const periodTo =
+    data.period && typeof data.period.to === "string" && data.period.to
+      ? data.period.to
+      : fallback.to;
+
+  return {
+    family: isInsightsFamilyKey(data.family) ? data.family : fallback.family,
+    label:
+      typeof data.label === "string" && data.label.trim()
+        ? data.label
+        : (entry?.label ?? fallback.family),
+    available: data.available === true,
+    reason: typeof data.reason === "string" && data.reason ? data.reason : null,
+    source: typeof data.source === "string" && data.source ? data.source : "postgres",
+    definition:
+      typeof data.definition === "string" && data.definition.trim()
+        ? data.definition
+        : (entry?.definition ?? "Definição não informada pelo servidor."),
+    period: { from: periodFrom, to: periodTo },
+    generated_at:
+      typeof data.generated_at === "string" && data.generated_at ? data.generated_at : "",
+    filters: {
+      organization_id:
+        data.filters && typeof data.filters.organization_id === "string"
+          ? data.filters.organization_id
+          : null,
+    },
+    metrics,
+    breakdown: normalizeFamilyBreakdown(data.breakdown),
+  };
 }

@@ -1,16 +1,25 @@
 import { describe, expect, it } from "vitest";
 
 import { ApiError } from "./api";
+import type { InsightsFamilyDetail, InsightsFamilySummary } from "../types";
 import {
+  INSIGHTS_FAMILY_KEYS,
   defaultInsightsPeriod,
+  insightBreakdownBucketLabel,
+  insightFamilyReasonLabel,
+  insightFamilySupportsOrganization,
   insightFilterKey,
   insightPeriodError,
   insightReasonLabel,
   insightSourceLabel,
   insightValueLabel,
   isInsightsUnavailable,
+  normalizeFamilySummaries,
   normalizeInsightCards,
+  normalizeInsightsFamily,
   readInsightFilters,
+  readInsightsFamilySelection,
+  toInsightsFamilyApiFilters,
   writeInsightFilters,
 } from "./insights";
 
@@ -119,5 +128,137 @@ describe("insights helpers", () => {
     expect(isInsightsUnavailable(new ApiError(404, "not_found"))).toBe(true);
     expect(isInsightsUnavailable(new ApiError(500, "request_failed"))).toBe(false);
     expect(isInsightsUnavailable(new Error("boom"))).toBe(false);
+  });
+
+  it("normaliza o índice com as seis famílias na ordem do catálogo", () => {
+    const summaries: InsightsFamilySummary[] = INSIGHTS_FAMILY_KEYS.map((family, index) => ({
+      family,
+      label: `Família ${index}`,
+      available: true,
+      reason: null,
+      source: "postgres",
+      definition: `Definição ${index}.`,
+      metrics_total: 3,
+      metrics_available: 2,
+    })).reverse();
+
+    const normalized = normalizeFamilySummaries(summaries);
+    expect(normalized).toHaveLength(6);
+    expect(normalized.map((summary) => summary.family)).toEqual(INSIGHTS_FAMILY_KEYS);
+    expect(normalized[0]).toMatchObject({
+      family: "liquidity",
+      label: "Família 0",
+      metrics_total: 3,
+      metrics_available: 2,
+    });
+    expect(normalizeFamilySummaries(null)).toEqual([]);
+  });
+
+  it("traduz os quatro motivos de indisponibilidade sem vazar código desconhecido", () => {
+    expect(insightFamilyReasonLabel("definition_pending")).toMatch(/definição/);
+    expect(insightFamilyReasonLabel("source_not_available")).toMatch(/fonte/);
+    expect(insightFamilyReasonLabel("instrumentation_pending")).toMatch(/Instrumentação/);
+    expect(insightFamilyReasonLabel("filter_not_supported")).toMatch(/organização/);
+    expect(insightFamilyReasonLabel("codigo_desconhecido")).toBe(
+      "Indicador indisponível nesta consulta.",
+    );
+    expect(insightFamilyReasonLabel(null)).toBeNull();
+  });
+
+  it("aceita organização apenas nas famílias suportadas, inclusive na URL", () => {
+    expect(insightFamilySupportsOrganization("reservations_finance")).toBe(true);
+    expect(insightFamilySupportsOrganization("venues_b2b")).toBe(true);
+    expect(insightFamilySupportsOrganization("liquidity")).toBe(false);
+
+    const base = {
+      from: "2026-11-08T00:00:00.000Z",
+      to: "2026-12-08T00:00:00.000Z",
+      sport: "",
+      city: "",
+      mode: "",
+    };
+    const unsupported = writeInsightFilters(base, {
+      family: "liquidity",
+      organizationId: "org-1",
+    });
+    expect(unsupported.get("family")).toBe("liquidity");
+    expect(unsupported.has("organization_id")).toBe(false);
+    expect(readInsightsFamilySelection(unsupported)).toEqual({
+      family: "liquidity",
+      organizationId: "",
+    });
+
+    const supported = writeInsightFilters(base, {
+      family: "venues_b2b",
+      organizationId: " org-1 ",
+    });
+    expect(supported.get("organization_id")).toBe("org-1");
+    expect(readInsightsFamilySelection(supported)).toEqual({
+      family: "venues_b2b",
+      organizationId: "org-1",
+    });
+
+    expect(
+      toInsightsFamilyApiFilters("liquidity", { ...base, organizationId: "org-1" }).organizationId,
+    ).toBeUndefined();
+    expect(
+      toInsightsFamilyApiFilters("reservations_finance", { ...base, organizationId: "org-1" })
+        .organizationId,
+    ).toBe("org-1");
+  });
+
+  it("nunca transforma métrica indisponível em zero, mas preserva zero real", () => {
+    const detail: InsightsFamilyDetail = {
+      family: "quality",
+      label: "Qualidade",
+      available: false,
+      reason: "source_not_available",
+      source: "postgres",
+      definition: "Definição da família.",
+      period: { from: "2026-11-08T00:00:00Z", to: "2026-12-08T00:00:00Z" },
+      generated_at: "2026-12-08T12:00:00Z",
+      filters: { organization_id: null },
+      metrics: [
+        {
+          key: "no_show_rate",
+          label: "No-show",
+          value: 0,
+          unit: "percent",
+          source: "postgres",
+          available: false,
+          definition: "Definição.",
+          reason: "source_not_available",
+        },
+        {
+          key: "disputed_matches",
+          label: "Partidas disputadas",
+          value: 0,
+          unit: "count",
+          source: "postgres",
+          available: true,
+          definition: "Definição.",
+          reason: null,
+        },
+      ],
+      breakdown: { dimension: "day", rows: [], total: 0, limit: 20, offset: 0 },
+    };
+
+    const normalized = normalizeInsightsFamily(detail, {
+      family: "quality",
+      from: "2026-11-08T00:00:00Z",
+      to: "2026-12-08T00:00:00Z",
+    });
+    expect(normalized?.metrics[0]).toMatchObject({ available: false, value: null });
+    expect(normalized?.metrics[1]).toMatchObject({ available: true, value: 0 });
+  });
+
+  it("formata buckets de dia sem deslocar o fuso do navegador", () => {
+    expect(insightBreakdownBucketLabel("day", "2026-12-01", null)).toBe("01/12/2026");
+    expect(insightBreakdownBucketLabel("organization", "org-1", "Quadra Centro")).toBe(
+      "Quadra Centro",
+    );
+    expect(insightBreakdownBucketLabel("notification_kind", "lobby_invite", null)).toBe(
+      "lobby_invite",
+    );
   });
 });

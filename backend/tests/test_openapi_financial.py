@@ -45,3 +45,27 @@ def test_openapi_exposes_financial_contract() -> None:
 
     platform_summary = set(schemas["PlatformOrganizationSummaryResponse"]["properties"])
     assert "joga_fee_cents" in platform_summary
+
+    statement_page = set(schemas["StatementListResponse"]["properties"])
+    assert {"has_more", "next_after_id", "prev_before_id", "offset", "total"} <= statement_page
+
+    events_page = set(schemas["FinanceEventPage"]["properties"])
+    assert {"has_more", "next_after_id", "prev_before_id", "offset", "total"} <= events_page
+
+    overview_path = "/api/v1/admin/finance/overview"
+    assert overview_path in paths
+    overview = set(schemas["FinanceOverview"]["properties"])
+    assert {"period", "generated_at", "metrics"} <= overview
+    metric = set(schemas["FinanceMetric"]["properties"])
+    assert {
+        "key",
+        "label",
+        "value",
+        "unit",
+        "source",
+        "available",
+        "definition",
+        "reason",
+    } <= metric
+    query_names = {item["name"] for item in paths[overview_path]["get"]["parameters"]}
+    assert {"from", "to"} <= query_names

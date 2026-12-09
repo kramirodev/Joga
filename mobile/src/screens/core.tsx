@@ -2723,6 +2723,7 @@ function ProfileOther() {
     profile,
     clan,
     session,
+    blocks,
     loadSocial,
     matches,
     hydrated,
@@ -2828,6 +2829,8 @@ function ProfileOther() {
     : profileClanName(player?.clan?.name, status === 'ready');
   const publicStatus = publicProfileStatus(isSelf, relation);
   const showAddFriend = canRequestFriendship(isSelf, relation);
+  const blockedByMe = blocks.some((person) => person.user_id === userId);
+  const canMessage = !isSelf && relation === 'friend' && !!userId && !blockedByMe;
   const inviteLobbyId = activeLobbyIdForInvite(matches, userId);
   const publicCard = publicCardFields(player);
   const selfRating = primaryFormatId ? ratings[primaryFormatId] : undefined;
@@ -2985,6 +2988,21 @@ function ProfileOther() {
 
       {!isSelf ? (
         <>
+          {canMessage ? (
+            <Btn
+              tone="primary"
+              icon="chat"
+              onPress={() =>
+                nav.go('friend-chat', {
+                  friendId: userId,
+                  name,
+                  tag,
+                })
+              }
+            >
+              Mensagem
+            </Btn>
+          ) : null}
           {relation === 'friend' && inviteLobbyId ? (
             <BtnRow>
               <Btn

@@ -7,6 +7,7 @@ from app.api.v1.admin_events import router as admin_events_router
 from app.api.v1.admin_finance import router as admin_finance_router
 from app.api.v1.admin_insights import router as admin_insights_router
 from app.api.v1.admin_observability import router as admin_observability_router
+from app.api.v1.admin_venue_trust import router as admin_venue_trust_router
 from app.api.v1.admin_venues import router as admin_venues_router
 from app.api.v1.app_config import router as app_config_router
 from app.api.v1.auth import router as auth_router
@@ -67,6 +68,7 @@ api_router.include_router(admin_events_router)
 api_router.include_router(admin_finance_router)
 api_router.include_router(admin_insights_router)
 api_router.include_router(admin_observability_router)
+api_router.include_router(admin_venue_trust_router)
 api_router.include_router(admin_venues_router)
 api_router.include_router(matchmaking_router)
 api_router.include_router(closed_lobbies_router)

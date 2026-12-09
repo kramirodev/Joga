@@ -21,6 +21,7 @@ import type {
   ClanMember,
   ClanRanking as ClanRankingData,
   FriendRequest,
+  FriendChatSummary,
   ModerationAction,
   ModerationReport,
   MyClanRequest,
@@ -71,6 +72,7 @@ import {
   visibleOutgoing,
 } from '../state/socialOverlay';
 import { eloFromProgress } from '../state/elo';
+import { friendChatPreview } from '../state/friendChat';
 import { notificationRouteFor } from '../state/notificationRoutes';
 import { friendSearchPrefill } from '../state/profileState';
 import {
@@ -265,6 +267,8 @@ function Friends() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<{ id: string; action: string } | null>(null);
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
+  const [friendChats, setFriendChats] = useState<FriendChatSummary[]>([]);
+  const [chatsStatus, setChatsStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const mutationLock = useRef(false);
   const pendingIds = useRef<Set<string>>(new Set());
   const [overlay, setOverlay] = useState(EMPTY_SOCIAL_OVERLAY);
@@ -299,6 +303,34 @@ function Friends() {
     };
   }, []);
 
+  const loadChats = useCallback(async () => {
+    if (!token) {
+      if (mounted.current) {
+        setFriendChats([]);
+        setChatsStatus('ready');
+      }
+      return;
+    }
+    try {
+      const response = await api.friendChats.list(token);
+      if (mounted.current) {
+        setFriendChats(response.chats);
+        setChatsStatus('ready');
+      }
+    } catch {
+      if (mounted.current) {
+        setChatsStatus('error');
+      }
+    }
+  }, [token]);
+
+  useEffect(() => {
+    // Fora do corpo do efeito: a leitura assíncrona não dispara render em
+    // cascata e continua cancelável ao desmontar.
+    const timer = setTimeout(() => void loadChats(), 0);
+    return () => clearTimeout(timer);
+  }, [loadChats]);
+
   const refresh = useCallback(async () => {
     try {
       await loadSocial();
@@ -323,17 +355,22 @@ function Friends() {
 
   useScreenFocus('friends', () => {
     void refresh();
+    void loadChats();
   });
 
   // Enquanto a aba de amigos estiver no topo, um refresh leve mantém a presença
-  // (online/offline) próxima do servidor. O foco imediato é do useScreenFocus.
+  // (online/offline) e as conversas próximas do servidor. O foco imediato é do
+  // useScreenFocus.
   useEffect(() => {
-    const poll = createFocusPoll({ refresh: () => refresh(), immediate: false });
+    const poll = createFocusPoll({
+      refresh: () => Promise.all([refresh(), loadChats()]),
+      immediate: false,
+    });
     if (nav.id === 'friends') {
       poll.focus();
     }
     return () => poll.blur();
-  }, [nav.id, refresh]);
+  }, [nav.id, refresh, loadChats]);
 
   const friendsFailed = socialFailures.includes('friends');
   const friendsFatal = !loading && friendsFailed && friendsList.length === 0;
@@ -341,7 +378,7 @@ function Friends() {
 
   const retry = () => {
     setLoading(true);
-    refresh().finally(() => {
+    Promise.all([refresh(), loadChats()]).finally(() => {
       if (mounted.current) {
         setLoading(false);
       }
@@ -455,8 +492,16 @@ function Friends() {
       'Jogador desbloqueado.',
     );
 
-  const tabs = ['Amigos', 'Solicitações', 'Bloqueados'];
+  const blockedIds = useMemo(() => new Set(blocks.map((person) => person.user_id)), [blocks]);
+  const conversations = useMemo(
+    () => friendChats.filter((chat) => !blockedIds.has(chat.friend_id)),
+    [blockedIds, friendChats],
+  );
+  const tabs = ['Conversas', 'Amigos', 'Solicitações', 'Bloqueados'];
   const countFor = (item: string) => {
+    if (item === 'Conversas') {
+      return conversations.length;
+    }
     if (item === 'Amigos') {
       return friendsList.length;
     }
@@ -726,7 +771,94 @@ function Friends() {
             ))}
           </Seg>
           <SegContent value={tab}>
-            {tab === 'Amigos' ? (
+            {tab === 'Conversas' ? (
+              chatsStatus === 'loading' && conversations.length === 0 ? (
+                <LoadingState label="Buscando suas conversas." variant="list" />
+              ) : chatsStatus === 'error' && conversations.length === 0 ? (
+                <StateScreen
+                  icon="wifi-off"
+                  title="Não foi possível carregar as conversas"
+                  text="Verifique a conexão e tente novamente."
+                  actions={
+                    <Btn tone="primary" onPress={() => void loadChats()}>
+                      Tentar novamente
+                    </Btn>
+                  }
+                />
+              ) : conversations.length === 0 ? (
+                <EmptyState
+                  title="Nenhuma conversa ainda"
+                  text="Abra o perfil de um amigo e toque em Mensagem para começar."
+                  actions={
+                    <Btn tone="primary" go="add-friend">
+                      Encontrar amigos
+                    </Btn>
+                  }
+                />
+              ) : (
+                <View style={{ gap: 8 }}>
+                  {chatsStatus === 'error' ? (
+                    <View style={{ gap: 6 }}>
+                      <Notice tone="orange" icon="alert">
+                        Algumas conversas não foram atualizadas agora.
+                      </Notice>
+                      <TextBtn onPress={() => void loadChats()}>Tentar novamente</TextBtn>
+                    </View>
+                  ) : null}
+                  <CardList>
+                    {conversations.map((chat, index) => (
+                      <ListRow
+                        key={chat.chat_id}
+                        last={index === conversations.length - 1}
+                        onPress={() =>
+                          nav.go('friend-chat', {
+                            friendId: chat.friend_id,
+                            chatId: chat.chat_id,
+                            name: chat.friend_name ?? 'Jogador',
+                            tag: chat.friend_tag,
+                          })
+                        }
+                      >
+                        <IdentityBadge
+                          size={34}
+                          identity={identityFromSeed(chat.friend_id)}
+                          palette={palette}
+                        />
+                        <View style={{ flex: 1, minWidth: 0 }}>
+                          <Text
+                            numberOfLines={1}
+                            style={{
+                              fontSize: 14,
+                              lineHeight: 19,
+                              fontWeight: '800',
+                              color: palette.ink,
+                            }}
+                          >
+                            {playerHandle(chat.friend_name, chat.friend_tag)}
+                          </Text>
+                          <Text
+                            numberOfLines={1}
+                            style={{ fontSize: 13, lineHeight: 18, color: palette.muted }}
+                          >
+                            {friendChatPreview(chat.last_message, session?.userId)}
+                          </Text>
+                        </View>
+                        <View style={{ alignItems: 'flex-end', gap: 4 }}>
+                          {chat.unread_count > 0 ? (
+                            <Badge tone="lime">
+                              {chat.unread_count > 99 ? '99+' : String(chat.unread_count)}
+                            </Badge>
+                          ) : null}
+                          {chat.last_message ? (
+                            <Txt variant="tiny">{shortDateTime(chat.last_message.created_at)}</Txt>
+                          ) : null}
+                        </View>
+                      </ListRow>
+                    ))}
+                  </CardList>
+                </View>
+              )
+            ) : tab === 'Amigos' ? (
               friendsList.length ? (
                 <View style={{ gap: 12 }}>
                   {onlineFriends.length ? (
