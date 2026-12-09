@@ -2,8 +2,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  SEASON_PASS_ACTIVE_LABEL,
+  SEASON_PASS_FREE_TIER_LABEL,
+  SEASON_PASS_OFFER_LABEL,
+  SEASON_PASS_PENDING_LABEL,
   SEASON_PASS_UNAVAILABLE_COPY,
   seasonPassAvailability,
+  seasonPassEntryLabel,
+  seasonPassEntryTone,
   seasonPassPurchaseErrorCopy,
   seasonPassSourceLabel,
   seasonPassStatusLabel,
@@ -54,11 +60,43 @@ test('origem distingue Passe de Elite de assinatura', () => {
 });
 
 test('status não vaza código cru em inglês', () => {
-  assert.equal(seasonPassStatusLabel(null), 'INDISPONÍVEL');
-  assert.equal(seasonPassStatusLabel({ ...state, status: 'INACTIVE' }), 'INATIVO');
-  assert.equal(seasonPassStatusLabel({ ...state, status: 'PENDING' }), 'AGUARDANDO PAGAMENTO');
-  assert.equal(seasonPassStatusLabel({ ...state, active: true, status: 'ACTIVE' }), 'ATIVO');
-  assert.equal(seasonPassStatusLabel({ ...state, status: 'SOMETHING_NEW' }), 'INATIVO');
+  assert.equal(seasonPassStatusLabel(null), SEASON_PASS_FREE_TIER_LABEL);
+  assert.equal(
+    seasonPassStatusLabel({ ...state, status: 'INACTIVE' }),
+    SEASON_PASS_FREE_TIER_LABEL,
+  );
+  assert.equal(seasonPassStatusLabel({ ...state, status: 'PENDING' }), SEASON_PASS_PENDING_LABEL);
+  assert.equal(
+    seasonPassStatusLabel({ ...state, active: true, status: 'ACTIVE' }),
+    SEASON_PASS_ACTIVE_LABEL,
+  );
+  assert.equal(
+    seasonPassStatusLabel({ ...state, status: 'SOMETHING_NEW' }),
+    SEASON_PASS_FREE_TIER_LABEL,
+  );
+});
+
+test('quem não tem passe lê tier gratuito, nunca indisponível', () => {
+  assert.equal(SEASON_PASS_FREE_TIER_LABEL, 'TIER GRATUITO');
+  assert.equal(seasonPassEntryLabel({}), 'TIER GRATUITO');
+  assert.equal(seasonPassEntryLabel({ status: 'NONE' }), 'TIER GRATUITO');
+  assert.equal(seasonPassEntryLabel({ active: true }), SEASON_PASS_ACTIVE_LABEL);
+  assert.equal(seasonPassEntryLabel({ status: 'PAID' }), SEASON_PASS_ACTIVE_LABEL);
+  assert.equal(seasonPassEntryLabel({ status: 'PENDING' }), SEASON_PASS_PENDING_LABEL);
+  assert.equal(seasonPassEntryLabel({ status: 'EXPIRED' }), 'EXPIRADO');
+  assert.equal(seasonPassEntryLabel({ available: true }), SEASON_PASS_OFFER_LABEL);
+  assert.equal(seasonPassEntryLabel({ loading: true }), 'CARREGANDO');
+  assert.equal(seasonPassEntryTone(SEASON_PASS_FREE_TIER_LABEL), 'default');
+  assert.equal(seasonPassEntryTone(SEASON_PASS_OFFER_LABEL), 'blue');
+  assert.equal(seasonPassEntryTone(SEASON_PASS_ACTIVE_LABEL), 'lime');
+  assert.equal(seasonPassEntryTone(SEASON_PASS_PENDING_LABEL), 'orange');
+  // Estados reais vencem a oferta: não anunciar compra com pagamento em curso
+  // nem chamar um passe expirado de tier gratuito.
+  assert.equal(
+    seasonPassEntryLabel({ status: 'PENDING', available: true }),
+    SEASON_PASS_PENDING_LABEL,
+  );
+  assert.equal(seasonPassEntryLabel({ status: 'EXPIRED', available: true }), 'EXPIRADO');
 });
 
 test('erro de compra desligada vira indisponibilidade, não popup de dinheiro', () => {

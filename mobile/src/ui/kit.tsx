@@ -482,16 +482,15 @@ export function Btn({
   const { palette, dark, largeTargets } = useTheme();
   const run = useAction();
   const inRow = useContext(BtnRowContext);
-  const textColor =
-    action.disabled && dark
-      ? palette.muted
-      : tone === 'primary' || tone === 'danger'
-        ? palette.brandInk
-        : tone === 'ghost' || tone === 'soft'
-          ? palette.ink
-          : dark
-            ? palette.bg
-            : palette.onInk;
+  const textColor = action.disabled
+    ? palette.muted
+    : tone === 'primary' || tone === 'danger'
+      ? palette.brandInk
+      : tone === 'ghost' || tone === 'soft'
+        ? palette.ink
+        : dark
+          ? palette.bg
+          : palette.onInk;
   let backgroundColor = palette.ink;
   if (tone === 'primary') {
     backgroundColor = palette.lime;
@@ -500,9 +499,9 @@ export function Btn({
   } else if (tone === 'danger') {
     backgroundColor = palette.lime;
   }
-  // Desabilitado no escuro não usa opacidade (que apaga o texto): vira uma
-  // placa neutra, mantendo o texto legível e a geometria.
-  const disabledNeutral = !!action.disabled && dark;
+  // Desabilitado vira uma placa neutra legível (texto `muted` sobre
+  // `surface3`): opacidade baixa apagava o texto e parecia defeito.
+  const disabledNeutral = !!action.disabled;
   return (
     <Pressable
       disabled={action.disabled}
@@ -517,7 +516,7 @@ export function Btn({
         borderWidth: 0,
         borderColor: 'transparent',
         backgroundColor: disabledNeutral ? palette.surface3 : backgroundColor,
-        opacity: action.disabled ? (dark ? 1 : 0.38) : pressed ? 0.9 : 1,
+        opacity: action.disabled ? 1 : pressed ? 0.9 : 1,
         transform: pressed && !action.disabled ? [{ scale: scale.button }] : [],
         paddingHorizontal: small ? 16 : 20,
         flexDirection: 'row',
