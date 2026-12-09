@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from app.api.v1.auth import get_current_session
 from app.core.config import Settings, get_settings
 from app.core.environments import is_demo, is_local
+from app.core.pagination import ConflictingCursor, CursorNotFound
 from app.core.text import FreeText, OptionalMultilineText
 from app.infrastructure.database.dependency import get_session
 from app.modules.bookings.models import Booking
@@ -187,6 +188,14 @@ class StatementListResponse(BaseModel):
     total: int
     limit: int
     offset: int
+    # Cursor keyset por ``(occurred_at DESC, id DESC)``. ``has_more`` indica que
+    # existe pelo menos uma linha além desta página na direção pedida
+    # (``after_id``/``offset`` = mais antigas; ``before_id`` = mais novas).
+    # ``next_after_id`` só aparece ao avançar; ``prev_before_id`` aponta para a
+    # página mais nova quando a consulta usou cursor ou ``offset``.
+    has_more: bool = False
+    next_after_id: UUID | None = None
+    prev_before_id: UUID | None = None
 
 
 class DisputeCreateRequest(BaseModel):
@@ -720,32 +729,60 @@ def financial_statement(
     session: Annotated[Session, Depends(get_session)],
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
+    after_id: Annotated[UUID | None, Query()] = None,
+    before_id: Annotated[UUID | None, Query()] = None,
 ) -> StatementListResponse:
+    """Extrato da organização com paginação ``offset`` ou keyset.
+
+    Ordem estável ``(occurred_at DESC, id DESC)``. ``after_id`` avança para os
+    fatos mais antigos e ``before_id`` volta para os mais novos; o cursor tem
+    precedência sobre ``offset`` e precisa pertencer à organização (fora dela
+    responde ``404 cursor_not_found``, sem revelar a linha). UUID malformado é
+    ``422`` e mandar os dois cursores é ``400 conflicting_cursor``.
+    """
+
     _require_org_capability(session, current.user_id, organization_id, Capability.FINANCIAL_READ)
     financial = FinancialService(session)
-    entries = financial.statement(organization_id, limit=limit, offset=offset)
+    try:
+        page = financial.statement_page(
+            organization_id,
+            limit=limit,
+            offset=offset,
+            after_id=after_id,
+            before_id=before_id,
+        )
+    except ConflictingCursor as exc:
+        raise _error("conflicting_cursor", status.HTTP_400_BAD_REQUEST) from exc
+    except CursorNotFound as exc:
+        raise _error("cursor_not_found", status.HTTP_404_NOT_FOUND) from exc
+    used_cursor = after_id is not None or before_id is not None
+    entries = [
+        StatementEntryView(
+            id=item.id,
+            booking_id=item.booking_id,
+            booking_payment_id=item.booking_payment_id,
+            release_id=item.release_id,
+            entry_type=item.entry_type,
+            direction=item.direction,
+            amount_cents=item.amount_cents,
+            venue_price_cents=item.venue_price_cents,
+            fee_cents=item.fee_cents,
+            total_cents=item.total_cents,
+            status=item.status,
+            details=item.details,
+            created_at=item.created_at,
+        )
+        for item in page.rows
+    ]
     return StatementListResponse(
-        entries=[
-            StatementEntryView(
-                id=item.id,
-                booking_id=item.booking_id,
-                booking_payment_id=item.booking_payment_id,
-                release_id=item.release_id,
-                entry_type=item.entry_type,
-                direction=item.direction,
-                amount_cents=item.amount_cents,
-                venue_price_cents=item.venue_price_cents,
-                fee_cents=item.fee_cents,
-                total_cents=item.total_cents,
-                status=item.status,
-                details=item.details,
-                created_at=item.created_at,
-            )
-            for item in entries
-        ],
+        entries=entries,
         total=financial.count_statement(organization_id),
         limit=limit,
-        offset=offset,
+        # Com cursor o deslocamento não é aplicado.
+        offset=0 if used_cursor else offset,
+        has_more=page.has_more,
+        next_after_id=entries[-1].id if page.has_more and entries and before_id is None else None,
+        prev_before_id=entries[0].id if entries and (used_cursor or offset > 0) else None,
     )
 
 

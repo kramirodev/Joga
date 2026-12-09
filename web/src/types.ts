@@ -771,6 +771,46 @@ export interface AdminVenueBusinessHourPayload {
   reason: string;
 }
 
+/**
+ * Evento do índice interno de confiabilidade da quadra (ADR 0090).
+ *
+ * A trilha é somente de IDs e códigos; não há PII de jogador nem contato.
+ * `reversed_at` preenchido indica evento revertido por contestação procedente.
+ */
+export interface AdminVenueTrustEvent {
+  id: string;
+  event_type: string;
+  label: string;
+  base_delta: number;
+  multiplier: number;
+  effective_delta: number;
+  booking_id: string | null;
+  ref: string;
+  occurred_at: string;
+  created_at: string;
+  reversed_at: string | null;
+  source: string;
+}
+
+/** Leitura de `GET /admin/venues/{venue_space_id}/trust`. */
+export interface AdminVenueTrust {
+  venue_space_id: string;
+  score: number;
+  qualifying_events: number;
+  status: "active" | "insufficient_sample" | string;
+  algorithm_version: string;
+  computed_at: string;
+  total_events: number;
+  page: number;
+  page_size: number;
+  events: AdminVenueTrustEvent[];
+}
+
+export interface AdminVenueTrustParams {
+  page?: number;
+  pageSize?: number;
+}
+
 export interface ChallengeResponse {
   challenge_id: string;
   expires_at: string;
@@ -1191,4 +1231,102 @@ export interface InsightsOverviewFilters {
   sport?: string;
   city?: string;
   mode?: string;
+}
+
+/** As seis famílias de `GET /admin/insights/families`. */
+export type InsightsFamilyKey =
+  | "liquidity"
+  | "reservations_finance"
+  | "users_retention"
+  | "quality"
+  | "notifications"
+  | "venues_b2b";
+
+/** Dimensão do detalhamento devolvido pela família. */
+export type InsightsBreakdownDimension = "day" | "organization" | "notification_kind";
+
+/**
+ * Métrica de uma família.
+ *
+ * `available` é a autoridade para exibir o valor. Quando `false`, o painel
+ * mostra o motivo estável em `reason` no lugar do número — nunca zero.
+ */
+export interface InsightsFamilyMetric {
+  key: string;
+  label: string;
+  value: number | null;
+  unit: InsightsUnit | "score" | string;
+  source: InsightsSource | string;
+  available: boolean;
+  definition: string;
+  reason?: string | null;
+}
+
+/** Item do índice de famílias; resumo de disponibilidade por família. */
+export interface InsightsFamilySummary {
+  family: InsightsFamilyKey;
+  label: string;
+  available: boolean;
+  reason: string | null;
+  source: InsightsSource | string;
+  definition: string;
+  metrics_total: number;
+  metrics_available: number;
+}
+
+export interface InsightsFamilyIndex {
+  generated_at: string;
+  families: InsightsFamilySummary[];
+}
+
+export interface InsightsFamilyPeriod {
+  from: string;
+  to: string;
+}
+
+export interface InsightsFamilyEchoedFilters {
+  organization_id: string | null;
+}
+
+export interface InsightsBreakdownRow {
+  bucket: string;
+  label: string | null;
+  values: Record<string, number | null>;
+}
+
+export interface InsightsFamilyBreakdown {
+  dimension: InsightsBreakdownDimension | string;
+  rows: InsightsBreakdownRow[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+/**
+ * Resposta de `GET /admin/insights/families/{family}`.
+ *
+ * A resposta sempre traz todas as métricas catalogadas; as indisponíveis vêm
+ * com `available: false` e `reason`, e `value: null`.
+ */
+export interface InsightsFamilyDetail {
+  family: InsightsFamilyKey;
+  label: string;
+  available: boolean;
+  reason: string | null;
+  source: InsightsSource | string;
+  definition: string;
+  period: InsightsFamilyPeriod;
+  generated_at: string;
+  filters: InsightsFamilyEchoedFilters;
+  metrics: InsightsFamilyMetric[];
+  breakdown: InsightsFamilyBreakdown;
+}
+
+/** Filtros enviados ao endpoint de uma família. */
+export interface InsightsFamilyRequestFilters {
+  from?: string;
+  to?: string;
+  organizationId?: string;
+  limit?: number;
+  offset?: number;
 }

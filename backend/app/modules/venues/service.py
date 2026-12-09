@@ -27,6 +27,7 @@ from app.modules.organizations.service import (
 )
 from app.modules.pricing.service import PriceAboveCeiling, resolve_band
 from app.modules.profile.models import Sport
+from app.modules.venue_trust.service import VenueTrustService
 from app.modules.venues.models import (
     VenueAvailability,
     VenueBlackout,
@@ -522,6 +523,14 @@ class VenueService:
         )
         self.session.add(blackout)
         self.session.flush()
+        # Bloqueio sobre reserva já solicitada/confirmada é falha da quadra
+        # (ADR 0090 §2.5); bloqueio sem reserva vinculada não conta (§2.9).
+        VenueTrustService(self.session).record_blackout_impact(
+            space.id,
+            starts_at=starts_at,
+            ends_at=ends_at,
+            occurred_at=utcnow(),
+        )
         self._audit(
             actor_user_id,
             organization_id,

@@ -63,6 +63,7 @@ from app.modules.season.service import seed_current_season, seed_season_track
 from app.modules.social import models as social_models  # noqa: F401
 from app.modules.tickets import models as tickets_models  # noqa: F401
 from app.modules.tickets.service import seed_default_packs
+from app.modules.venue_trust import models as venue_trust_models  # noqa: F401
 from app.modules.venues import models as venues_models  # noqa: F401
 from app.modules.visual import models as visual_models  # noqa: F401
 from app.modules.visual.seed import seed_default_visual_catalog

@@ -73,6 +73,12 @@ from app.modules.tickets.service import (
     player_credit_cents,
     refund,
 )
+from app.modules.venue_trust.scoring import (
+    T2_SLA_BREACH,
+    VENUE_CANCEL_AFTER_CONFIRMATION,
+    VENUE_DECLINE,
+)
+from app.modules.venue_trust.service import VenueTrustService
 from app.modules.venues.business_hours import business_deadline
 from app.modules.venues.models import (
     VenueAvailability,
@@ -524,6 +530,12 @@ class BookingService:
         settings = get_settings()
         t3 = timedelta(minutes=settings.booking_t3_minutes)
         buffer = timedelta(minutes=settings.booking_payment_buffer_minutes)
+        # T2 fora do SLA (ADR 0090 §2.5): a quadra aceitou depois do prazo de
+        # resposta. A recusa tardia é contada como recusa, o fato mais específico.
+        if booking.response_due_at is not None and now > ensure_utc(booking.response_due_at):
+            VenueTrustService(self.session).record_booking_event(
+                booking, T2_SLA_BREACH, occurred_at=now
+            )
         booking.status = "HOLD_CONFIRMED"
         booking.accepted_at = now
         booking.hold_confirmed_at = now
@@ -612,6 +624,9 @@ class BookingService:
         )
         self._audit(
             actor_user_id, booking, "booking.declined", {"reason": booking.cancellation_reason}
+        )
+        VenueTrustService(self.session).record_booking_event(
+            booking, VENUE_DECLINE, occurred_at=now
         )
         self._notify_participants(
             booking,
@@ -1326,6 +1341,12 @@ class BookingService:
             target,
             reason=booking.cancellation_reason,
         )
+        if by_venue and previous == "CONFIRMED":
+            # ADR 0090 §2.5: só o CANCELLED_BY_VENUE depois de CONFIRMED pesa;
+            # cancelamento antes da confirmação segue a ADR 0039 e não é evento.
+            VenueTrustService(self.session).record_booking_event(
+                booking, VENUE_CANCEL_AFTER_CONFIRMATION, occurred_at=now
+            )
         # Antes do cutoff, todo mundo recebe integralmente; a quadra não recebe.
         # Falha da quadra também devolve tudo. Depois do cutoff a API bloqueia
         # o cancelamento do jogador, e o no-show não reembolsa.
@@ -1438,6 +1459,9 @@ class BookingService:
                 now=booking.completed_at,
             )
         self._award_season_progress(booking, present, booking.completed_at)
+        VenueTrustService(self.session).record_clean_completion(
+            booking, occurred_at=booking.completed_at
+        )
         self._event(booking, actor_user_id, "booking.completed", "CONFIRMED", "COMPLETED")
         self._audit(actor_user_id, booking, "booking.completed", {})
         self._notify_participants(
@@ -1475,6 +1499,11 @@ class BookingService:
                 booking.status = "EXPIRED"
                 booking.expired_at = moment
                 self._expire_timer(timer, moment)
+                # Sem resposta dentro do T2: o prazo de resposta da quadra
+                # venceu, o fato mais grave do desfecho (ADR 0090 §2.5).
+                VenueTrustService(self.session).record_booking_event(
+                    booking, T2_SLA_BREACH, occurred_at=ensure_utc(timer.deadline_at)
+                )
             elif timer.timer_type == "T3" and booking.status in {
                 "PAYMENT_PENDING",
                 "SUBSTITUTING",

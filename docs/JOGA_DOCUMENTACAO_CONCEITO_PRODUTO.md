@@ -1,8 +1,8 @@
 # JOGA — Documentação de conceito e produto
 
-**Versão:** 3.19<br>
-**Status:** visão de produto atualizada pela ADR 0049 — crédito em reais, ticket como unidade de exibição, preço em duas linhas, NFS-e e custódia B→C — e pela identidade por ícones (ADR 0029, revisão 2)<br>
-**Data:** 20 de novembro de 2026<br>
+**Versão:** 3.20<br>
+**Status:** visão de produto atualizada pela ADR 0049 (crédito em reais, ticket como unidade de exibição, preço em duas linhas, NFS-e e custódia B→C), pela identidade por ícones (ADR 0029, revisão 2) e pelo índice de confiabilidade comercial da quadra (ADR 0090, aprovado e **não implementado**)<br>
+**Data:** 8 de dezembro de 2026<br>
 **Nome principal:** JOGA<br>**Nome de exibição pretendido na loja de aplicativos:** JOGA y JOGA
 
 > Este documento consolida a visão de produto e as decisões conceituais atuais do JOGA. Ele substitui as versões anteriores e as versões conceituais incompatíveis. Não afirma que as funcionalidades descritas já estejam implementadas. A ordem normativa de desenvolvimento permanece em `PLANS.md`. Em matéria de produto, prevalece este documento; em matéria de ordem, escopo e critérios de saída de execução, prevalece `PLANS.md`.
@@ -32,6 +32,7 @@
 | 3.17 | 16 de novembro de 2026 | ADR 0049: saldo e ledger em reais; ticket como unidade de exibição 1:1, sem efeito jurídico/contábil/fiscal; saldo em reais não exibido como carteira; valor do espaço, taxa e tabela de conversão antes da confirmação; NFS-e materializa o valor; passe como franquia mensal não acumulável e fora do escrow; custódia B no protótipo e C na fase comercial; dinheiro real bloqueado até pareceres |
 | 3.18 | 19 de novembro de 2026 | ADR 0029 revisão 2: identidade visual por ícone de perfil + moldura + cor de destaque + ícone de entrada + emote + badge, em catálogo fechado e versionado, sem corpo ou camadas; a proibição de fotos de pessoas permanece |
 | 3.19 | 20 de novembro de 2026 | ADR 0055: quadra pública gratuita, sem preço, taxa, receita, consumo de ticket ou repasse, e sem lançamento financeiro por reserva; ADR 0056: enquete de escolha de quadra por categoria em lobby manual, com janela de 10 minutos, verificação de ingressos e decisão sobre quem escolhe a quadra |
+| 3.20 | 8 de dezembro de 2026 | ADR 0090: índice de confiabilidade comercial da quadra, interno e só admin, por eventos de reserva, com pirâmide quadra → estabelecimento → organização por agregação derivada; uso suave no matchmaking/descoberta e revisão humana de repasse; **aprovado, não implementado** |
 
 ## Como interpretar as decisões neste documento
 
@@ -642,7 +643,7 @@ O histórico do estabelecimento deverá registrar:
 - Falhas de disponibilidade.
 - Descumprimentos de reservas.
 
-Esses registros poderão contribuir para um indicador de confiabilidade comercial do estabelecimento. Não punir automaticamente por ocorrência isolada. Considerar contexto, gravidade e reincidência.
+Esses registros poderão contribuir para um indicador de confiabilidade comercial do estabelecimento. Não punir automaticamente por ocorrência isolada. Considerar contexto, gravidade e reincidência. A decisão vigente está na **[ADR 0090](ADR/0090-indice-de-confiabilidade-comercial-da-quadra.md)** — aprovada e **não implementada**; ver §21.4.
 
 ---
 
@@ -968,7 +969,7 @@ A política aprovada na **ADR 0039** é:
 - **Sem substituto antes do cutoff:** o lobby é cancelado, os demais pagantes recebem reembolso e quem cancelou não recebe.
 - **Depois do cutoff/no-show:** o ausente não recebe reembolso; um substituto chamado pode jogar na **vaga já paga**, sem nova cobrança, e a quadra recebe normalmente.
 - **Presença:** pré-check-in em T-1h (obrigatório no ranqueado) e confirmação no local em T-30m, com geofence, QR/NFC, capitão ou estabelecimento. GPS não é prova isolada; o servidor valida e há fallback.
-- **Confiabilidade:** desistências e ausências geram eventos de Trust Factor em fase própria; uma ausência isolada não gera punição pesada. Cancelamentos da quadra afetam a confiabilidade comercial da quadra, não o ranking do jogador.
+- **Confiabilidade:** desistências e ausências geram eventos de Trust Factor em fase própria; uma ausência isolada não gera punição pesada. Cancelamentos da quadra afetam a confiabilidade comercial da quadra (ADR 0090), não o ranking do jogador.
 - **Limite proposto:** 2 cancelamentos confirmados por 30 dias; acima disso, Trust Factor e restrição temporária a partidas ranqueadas.
 - **Transparência:** a regra deve aparecer antes do pagamento, nos termos de uso e nas condições da reserva, com exemplos claros.
 
@@ -976,7 +977,7 @@ A política aprovada na **ADR 0039** é:
 
 Se o estabelecimento descumprir o compromisso depois de os participantes terem pago, o JOGA deverá cancelar a reserva e iniciar os reembolsos.
 
-O histórico do estabelecimento deverá registrar o evento e contribuir para o indicador de confiabilidade comercial, sem punição automática por ocorrência isolada.
+O histórico do estabelecimento deverá registrar o evento e contribuir para o indicador de confiabilidade comercial (ADR 0090), sem punição automática por ocorrência isolada. O índice é interno e **não implementado**; a quadra não acessa o número.
 
 ### 14.7 MED, chargeback e estorno sem saldo
 
@@ -1603,7 +1604,7 @@ O JOGA manterá separados:
 - **MMR:** estimativa de habilidade competitiva por modalidade/formato.
 - **Trust Factor esportivo:** sinais de confiabilidade relacionados ao comportamento em partidas e ao cumprimento de compromissos esportivos.
 - **Confiabilidade de reservas do jogador:** histórico de confirmações, faltas, cancelamentos e inadimplência em reservas.
-- **Confiabilidade comercial do estabelecimento:** histórico de aceitação, resposta, bloqueios, cancelamentos e cumprimento de reservas.
+- **Confiabilidade comercial do estabelecimento:** histórico de aceitação, resposta, bloqueios, cancelamentos e cumprimento de reservas (ADR 0090, número interno e não implementado).
 - **Troféus de clã:** pontuação coletiva baseada em resultados competitivos válidos.
 
 Compras futuras, publicidade, assinaturas e pagamentos não poderão alterar MMR, elegibilidade competitiva de forma oculta ou troféus de clã.
@@ -1639,6 +1640,8 @@ Não misturar automaticamente esse indicador ao MMR. O jogador deverá ter acess
 
 ### 21.4 Confiabilidade dos estabelecimentos
 
+A decisão vigente é a **[ADR 0090](ADR/0090-indice-de-confiabilidade-comercial-da-quadra.md)** — aprovada em 08/12/2026 e **não implementada** (`PLANNED_CONFIRMED`).
+
 O JOGA deverá registrar:
 
 - Taxa de aceitação.
@@ -1648,9 +1651,11 @@ O JOGA deverá registrar:
 - Descumprimento de bloqueios.
 - Reincidência.
 
-Essas informações poderão formar um indicador de confiabilidade comercial da quadra. Não punir automaticamente por uma ocorrência isolada. Considerar contexto, gravidade e reincidência.
+Essas informações formam um **índice interno de confiabilidade comercial da quadra**, não um selo ou avaliação pública. O número é **restrito a admin**; a quadra **não acessa** o score nem o histórico do índice. O efeito é indireto: desempate suave no matchmaking, visibilidade na descoberta e sinal para revisão humana de reembolso/repasse.
 
-O estabelecimento deverá ter acesso ao seu histórico e possibilidade de contestar informações incorretas.
+Não punir automaticamente por ocorrência isolada. Considerar contexto, gravidade e reincidência. O índice **nunca** nega reembolso ao jogador e **nunca** retém repasse de forma automática e definitiva; casos graves ou reincidentes podem segurar a liberação até revisão humana.
+
+A quadra pode **contestar o fato** que gerou um evento, por suporte, com decisão humana e trilha auditável. Contestação procedente reverte o evento. A quadra não contesta a fórmula nem a visibilidade do número, porque não tem acesso a ele.
 
 ### 21.5 Moderação de chats e denúncias de usuários
 
@@ -1921,7 +1926,7 @@ O objetivo não é substituir clubes, arenas ou grupos existentes, mas conectar 
 5. Redirecionar o lobby para outra quadra compatível em caso de recusa ou expiração, se houver tempo e alternativa.
 6. Manter reserva de contingência equivalente a três meses de custos não recuperáveis no cenário de 20%, ou 10% da receita de taxas, o que for maior.
 7. Divulgar o progresso agregado de pagamentos aos participantes, sem expor valores individuais de terceiros.
-8. Criar um indicador de confiabilidade comercial do estabelecimento, com direito de contestação.
+8. Criar um indicador interno de confiabilidade comercial do estabelecimento (ADR 0090 — aprovado, não implementado), com contestação de fatos por suporte e sem acesso da quadra ao score.
 9. Criar um indicador de confiabilidade de reservas do jogador, separado do MMR e do Trust Factor esportivo.
 10. Formalizar as perguntas ao Mercado Pago e, no futuro, ao Inter/Pagar.me antes de qualquer contrato.
 11. Tratar a interface financeira do fornecedor e o cadastro contratual como custo fixo coberto pela comissão.

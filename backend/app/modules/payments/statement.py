@@ -22,8 +22,10 @@ from typing import Any
 
 from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session, aliased
+from sqlalchemy.sql.elements import ColumnElement
 from sqlalchemy.sql.selectable import Subquery
 
+from app.core.pagination import CursorNotFound, cursor_anchor, keyset_clause
 from app.modules.bookings.models import Booking, BookingPayment
 from app.modules.ledger.models import LedgerAccount, LedgerEntry, LedgerTransaction
 from app.modules.payments.models import VenueRelease
@@ -137,6 +139,101 @@ def _row(raw: Any) -> StatementRow:
     )
 
 
+@dataclass(frozen=True)
+class StatementPage:
+    """Página do extrato; ``has_more`` sinaliza mais linhas na direção pedida."""
+
+    rows: list[StatementRow]
+    has_more: bool
+
+
+def _conditions(
+    sub: Subquery,
+    *,
+    organization_id: uuid.UUID | None,
+    booking_id: uuid.UUID | None,
+    occurred_from: datetime | None,
+    occurred_to: datetime | None,
+) -> list[ColumnElement[bool]]:
+    conditions: list[ColumnElement[bool]] = [sub.c.amount_cents > 0]
+    if organization_id is not None:
+        conditions.append(
+            sub.c.booking_id.in_(
+                select(Booking.id).where(Booking.organization_id == organization_id)
+            )
+        )
+    if booking_id is not None:
+        conditions.append(sub.c.booking_id == booking_id)
+    if occurred_from is not None:
+        conditions.append(sub.c.occurred_at >= occurred_from)
+    if occurred_to is not None:
+        conditions.append(sub.c.occurred_at < occurred_to)
+    return conditions
+
+
+def statement_page(
+    session: Session,
+    *,
+    organization_id: uuid.UUID | None = None,
+    booking_id: uuid.UUID | None = None,
+    occurred_from: datetime | None = None,
+    occurred_to: datetime | None = None,
+    limit: int = 50,
+    offset: int = 0,
+    after_id: uuid.UUID | None = None,
+    before_id: uuid.UUID | None = None,
+) -> StatementPage:
+    """Página do extrato por ``offset`` ou por cursor keyset.
+
+    Ordem estável: ``occurred_at DESC, id DESC``. O cursor (``after_id`` para
+    avançar, ``before_id`` para voltar) tem precedência sobre ``offset`` e é
+    resolvido dentro do mesmo escopo de organização/período: um ``id`` de outra
+    organização ou fora do filtro levanta :class:`CursorNotFound` em vez de
+    vazar a existência da linha.
+    """
+
+    sub = _base_statement()
+    conditions = _conditions(
+        sub,
+        organization_id=organization_id,
+        booking_id=booking_id,
+        occurred_from=occurred_from,
+        occurred_to=occurred_to,
+    )
+    query = select(sub).where(*conditions)
+    cursor = cursor_anchor(after_id, before_id)
+    newer = False
+    if cursor is not None:
+        anchor_id, newer = cursor
+        anchor_row = session.execute(
+            select(sub.c.occurred_at, sub.c.id).where(*conditions, sub.c.id == anchor_id)
+        ).first()
+        if anchor_row is None:
+            raise CursorNotFound("cursor fora do escopo do extrato")
+        query = query.where(
+            keyset_clause(
+                sub.c.occurred_at,
+                sub.c.id,
+                (anchor_row.occurred_at, anchor_row.id),
+                newer=newer,
+            )
+        )
+    else:
+        query = query.offset(offset)
+    # ``before_id`` busca as linhas mais novas mais próximas da âncora (ASC) e
+    # devolve a página em ordem decrescente, como todas as outras.
+    if newer:
+        query = query.order_by(sub.c.occurred_at.asc(), sub.c.id.asc())
+    else:
+        query = query.order_by(sub.c.occurred_at.desc(), sub.c.id.desc())
+    raw_rows = session.execute(query.limit(limit + 1)).all()
+    has_more = len(raw_rows) > limit
+    page_rows = raw_rows[:limit]
+    if newer:
+        page_rows = list(reversed(page_rows))
+    return StatementPage(rows=[_row(raw) for raw in page_rows], has_more=has_more)
+
+
 def statement(
     session: Session,
     *,
@@ -146,6 +243,8 @@ def statement(
     occurred_to: datetime | None = None,
     limit: int = 50,
     offset: int = 0,
+    after_id: uuid.UUID | None = None,
+    before_id: uuid.UUID | None = None,
 ) -> list[StatementRow]:
     """Extrato paginado por organização ou por reserva, em ordem decrescente.
 
@@ -154,29 +253,17 @@ def statement(
     imutável por ser o ledger append-only.
     """
 
-    sub = _base_statement()
-    statement_query = select(sub).where(sub.c.amount_cents > 0)
-    if organization_id is not None:
-        statement_query = statement_query.where(
-            sub.c.booking_id.in_(
-                select(Booking.id).where(Booking.organization_id == organization_id)
-            )
-        )
-    if booking_id is not None:
-        statement_query = statement_query.where(sub.c.booking_id == booking_id)
-    if occurred_from is not None:
-        statement_query = statement_query.where(sub.c.occurred_at >= occurred_from)
-    if occurred_to is not None:
-        statement_query = statement_query.where(sub.c.occurred_at < occurred_to)
-    statement_query = (
-        statement_query.order_by(
-            sub.c.occurred_at.desc(),
-            sub.c.id.desc(),
-        )
-        .offset(offset)
-        .limit(limit)
-    )
-    return [_row(raw) for raw in session.execute(statement_query).all()]
+    return statement_page(
+        session,
+        organization_id=organization_id,
+        booking_id=booking_id,
+        occurred_from=occurred_from,
+        occurred_to=occurred_to,
+        limit=limit,
+        offset=offset,
+        after_id=after_id,
+        before_id=before_id,
+    ).rows
 
 
 def count_statement(
@@ -188,20 +275,21 @@ def count_statement(
     occurred_to: datetime | None = None,
 ) -> int:
     sub = _base_statement()
-    query = select(func.count()).select_from(sub).where(sub.c.amount_cents > 0)
-    if organization_id is not None:
-        query = query.where(
-            sub.c.booking_id.in_(
-                select(Booking.id).where(Booking.organization_id == organization_id)
-            )
-        )
-    if booking_id is not None:
-        query = query.where(sub.c.booking_id == booking_id)
-    if occurred_from is not None:
-        query = query.where(sub.c.occurred_at >= occurred_from)
-    if occurred_to is not None:
-        query = query.where(sub.c.occurred_at < occurred_to)
-    return int(session.scalar(query) or 0)
+    conditions = _conditions(
+        sub,
+        organization_id=organization_id,
+        booking_id=booking_id,
+        occurred_from=occurred_from,
+        occurred_to=occurred_to,
+    )
+    return int(session.scalar(select(func.count()).select_from(sub).where(*conditions)) or 0)
 
 
-__all__ = ["STATEMENT_KINDS", "StatementRow", "count_statement", "statement"]
+__all__ = [
+    "STATEMENT_KINDS",
+    "StatementPage",
+    "StatementRow",
+    "count_statement",
+    "statement",
+    "statement_page",
+]
