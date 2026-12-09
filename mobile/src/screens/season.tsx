@@ -154,8 +154,6 @@ function Season() {
       </Page>
     );
   }
-  const currentLevel = track?.levels.find((item) => item.level === level);
-  const freeTickets = currentLevel?.free_tickets ?? 0;
   const totalLevels = track?.levels.length ?? 30;
   const missionTitle = (code: string) => {
     if (code === 'play_one') return 'Jogue 1 partida';
@@ -306,11 +304,6 @@ function Season() {
           <Text style={{ fontSize: 12.5, lineHeight: 18, color: palette.muted }}>
             {`Alcance o Nível ${Math.min(totalLevels, level + 1)} para liberar novas recompensas da temporada.`}
           </Text>
-          <View style={{ paddingTop: 2 }}>
-            <Btn small block={false} tone="primary" onPress={() => nav.go('season-track')}>
-              {freeTickets > 0 ? `Resgatar ${freeTickets} ingressos` : 'Ver recompensas'}
-            </Btn>
-          </View>
         </TutorialAnchor>
       </View>
 
