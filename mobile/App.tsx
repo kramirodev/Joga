@@ -25,6 +25,7 @@ import { loadTutorialSeen, saveTutorialSeen } from './src/state/tutorialStorage'
 import { TutorialOverlay } from './src/ui/TutorialOverlay';
 import {
   createStackEntry,
+  parentChain,
   sameParams,
   shouldPush,
   type StackEntry,
@@ -35,11 +36,13 @@ import {
   ThemeContext,
   useTheme,
   type NavValue,
+  type Params,
   type TabKey,
 } from './src/state/context';
 import { entranceScreens } from './src/screens/entrance';
 import { emailScreens } from './src/screens/email';
 import { coreScreens } from './src/screens/core';
+import { exploreScreens } from './src/screens/explore';
 import { venueScreens } from './src/screens/venues';
 import { walletScreens } from './src/screens/wallet';
 import { catalogScreens } from './src/screens/catalog';
@@ -106,6 +109,7 @@ const ALL_SCREENS: ScreenDef[] = [
   ...entranceScreens,
   ...emailScreens,
   ...coreScreens,
+  ...exploreScreens,
   ...venueScreens,
   ...walletScreens,
   ...catalogScreens,
@@ -126,21 +130,41 @@ const IMMERSIVE_ROUTE_IDS = new Set(
   ALL_SCREENS.filter((screen) => screen.immersive).map((screen) => screen.id),
 );
 
-const TABS: { key: TabKey; label: string; icon: 'home' | 'cal' | 'trophy' | 'users' | 'user' }[] = [
+const TABS: {
+  key: TabKey;
+  label: string;
+  icon: 'home' | 'cal' | 'globe' | 'users' | 'user';
+}[] = [
   { key: 'jogar', label: 'Jogar', icon: 'home' },
   { key: 'partidas', label: 'Partidas', icon: 'cal' },
-  { key: 'temporada', label: 'Temporada', icon: 'trophy' },
-  { key: 'social', label: 'Social', icon: 'users' },
+  { key: 'explorar', label: 'Explorar', icon: 'globe' },
+  { key: 'social', label: 'Comunidade', icon: 'users' },
   { key: 'perfil', label: 'Perfil', icon: 'user' },
 ];
 
 const TAB_ROOT: Record<TabKey, string> = {
   jogar: 'home',
   partidas: 'matches',
-  temporada: 'season',
+  explorar: 'explore',
   social: 'friends',
   perfil: 'profile-me',
 };
+
+/**
+ * Pilha de uma rota aberta fora da navegação normal (deep link, notificação ou
+ * tutorial). Sobe a cadeia de `parent` do registro para o voltar do header ter
+ * destino; sem pai, fica só a rota, como antes.
+ */
+function stackForRoute(id: string, params?: Params): StackEntry[] {
+  const parentOf = (route: string) => {
+    const parent = REGISTRY[route]?.parent;
+    return parent && REGISTRY[parent] ? parent : undefined;
+  };
+  return [
+    ...parentChain(id, parentOf).map((screen) => createStackEntry(screen)),
+    createStackEntry(id, params),
+  ];
+}
 
 const FALLBACK_ENTRIES: Record<'home' | 'welcome', StackEntry> = {
   home: { uid: 'fallback-home', id: 'home', params: {} },
@@ -155,7 +179,7 @@ function TabButton({
 }: {
   active: boolean;
   label: string;
-  icon: 'home' | 'cal' | 'trophy' | 'users' | 'user';
+  icon: 'home' | 'cal' | 'globe' | 'users' | 'user';
   onPress: () => void;
 }) {
   const { palette, largeTargets } = useTheme();
@@ -455,7 +479,7 @@ function createStacks(signedIn: boolean): TabStacks {
   return {
     jogar: [createStackEntry(signedIn ? 'home' : 'welcome')],
     partidas: [createStackEntry('matches')],
-    temporada: [createStackEntry('season')],
+    explorar: [createStackEntry('explore')],
     social: [createStackEntry('friends')],
     perfil: [createStackEntry('profile-me')],
   };
@@ -978,7 +1002,7 @@ function Shell() {
       setTab(nextTab);
       setTabStacks((previous) => ({
         ...previous,
-        [nextTab]: [createStackEntry(route)],
+        [nextTab]: stackForRoute(route),
       }));
       beginTransition('enter', 'tab');
     },
@@ -1143,7 +1167,7 @@ function Shell() {
         setTab(nextTab);
         setTabStacks((previous) => ({
           ...previous,
-          [nextTab]: [createStackEntry(id, params)],
+          [nextTab]: stackForRoute(id, params),
         }));
         beginTransition('enter', 'tab');
       },

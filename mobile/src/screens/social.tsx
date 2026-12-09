@@ -58,7 +58,6 @@ import {
   type ChatRow,
 } from '../state/clanSocial';
 import { lobbyIdFromQueue } from '../state/queueState';
-import { LobbyEntryCard } from './lobbies';
 import { createFocusPoll } from '../state/focusPoll';
 import {
   EMPTY_SOCIAL_OVERLAY,
@@ -737,10 +736,6 @@ function Friends() {
           </Pressable>
         ))}
       </View>
-
-      <TutorialAnchor id="social-lobbies">
-        <LobbyEntryCard />
-      </TutorialAnchor>
 
       {loading ? (
         <LoadingState label="Buscando seus amigos." variant="social" />

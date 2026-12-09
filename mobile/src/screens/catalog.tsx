@@ -2197,7 +2197,7 @@ function SeasonPassRoute() {
 }
 
 export const catalogScreens: ScreenDef[] = [
-  { id: 'season-pass', tab: 'temporada', render: () => <SeasonPassRoute /> },
+  { id: 'season-pass', tab: 'jogar', parent: 'season', render: () => <SeasonPassRoute /> },
   { id: 'catalog-checkout', tab: 'perfil', render: () => <CatalogCheckoutScreen /> },
   { id: 'catalog-manage', tab: 'perfil', render: () => <CatalogManageScreen /> },
   { id: 'catalog-receipt', tab: 'perfil', render: () => <CatalogReceiptScreen /> },

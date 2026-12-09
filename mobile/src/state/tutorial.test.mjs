@@ -30,7 +30,7 @@ test('roteiro tem 9 passos, ids únicos e rotas conhecidas', () => {
   const routes = new Set(TUTORIAL_STEPS.map((step) => step.route));
   assert.deepEqual(
     [...routes].sort(),
-    ['friends', 'home', 'profile-me', 'queue', 'season', 'wallet'].sort(),
+    ['explore', 'friends', 'home', 'profile-me', 'queue', 'season', 'wallet'].sort(),
   );
   for (const step of TUTORIAL_STEPS) {
     assert.ok(step.anchors.length > 0, `passo ${step.id} sem âncora`);

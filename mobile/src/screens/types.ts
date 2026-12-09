@@ -10,6 +10,12 @@ export type ScreenDef = {
   id: string;
   tab?: TabKey;
   /**
+   * Rota de origem de uma tela de detalhe. Quando a tela é aberta por rota
+   * global (deep link, notificação ou tutorial), o shell empilha esta origem
+   * antes dela — assim o voltar do header sempre tem destino.
+   */
+  parent?: string;
+  /**
    * Tela preservada apenas como referência de estado. Não tem caminho de
    * navegação no app atual e não deve ser registrada no shell.
    */
