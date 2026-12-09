@@ -383,6 +383,37 @@ export function withFormatToggled(selection: QueueSelection, formatId: string): 
   };
 }
 
+/**
+ * Passo 2 do wizard (Q-27): ao escolher um esporte, nível e quadra já vêm
+ * preenchidos — o nível casual único (perfil/MMR casual) e a quadra pública da
+ * beta. Só completa o que falta: uma escolha já feita é preservada.
+ */
+export function withSportDefaults(
+  selection: QueueSelection,
+  formatId: string,
+  level: QueueLevel,
+  court: QueueCourtPreference,
+): QueueSelection {
+  const current = selection.byFormat[formatId];
+  if (!selection.formats.includes(formatId) || !current) {
+    return selection;
+  }
+  if (isQueueLevel(current.level) && isCourtPreference(current.court)) {
+    return selection;
+  }
+  return {
+    ...selection,
+    byFormat: {
+      ...selection.byFormat,
+      [formatId]: {
+        ...current,
+        ...(isQueueLevel(current.level) ? {} : { level }),
+        ...(isCourtPreference(current.court) ? {} : { court }),
+      },
+    },
+  };
+}
+
 /** Liga/desliga um modo daquele esporte; o nível casual é preservado. */
 export function withModeToggled(
   selection: QueueSelection,

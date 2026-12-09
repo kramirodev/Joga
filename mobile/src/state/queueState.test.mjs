@@ -40,6 +40,7 @@ import {
   withFormatToggled,
   withLevel,
   withModeToggled,
+  withSportDefaults,
   withoutRanked,
 } from './queueState.ts';
 
@@ -307,6 +308,39 @@ test('adicionar esporte novo nasce casual; nunca auto-seleciona ranqueada', () =
   assert.deepEqual(selection.byFormat.f1.modes, ['casual']);
   assert.equal(selection.byFormat.f1.level, undefined);
   assert.equal(selection.byFormat.f1.court, undefined);
+});
+
+test('selecionar esporte preenche nível casual único e quadra pública', () => {
+  const picked = withFormatToggled(emptySelection(), 'f1');
+  const seeded = withSportDefaults(picked, 'f1', 'advanced', 'PUBLIC_ONLY');
+  assert.deepEqual(seeded.byFormat.f1, {
+    modes: ['casual'],
+    level: 'advanced',
+    court: 'PUBLIC_ONLY',
+  });
+  // A partir daqui o passo 2 está preenchido e o confirmar não trava.
+  assert.deepEqual(
+    queuePrerequisites({
+      selection: seeded,
+      levelFor: () => 'advanced',
+      courtFor: () => 'PUBLIC_ONLY',
+      regionRadiusKm: 10,
+      availabilityCount: 1,
+    }),
+    [],
+  );
+});
+
+test('defaults não sobrescrevem escolha já feita nem esporte não selecionado', () => {
+  const chosen = withSportDefaults(
+    withCourt(withLevel(selectionOf({ f1: ['casual'] }), 'f1', 'beginner'), 'f1', 'PUBLIC_ONLY'),
+    'f1',
+    'advanced',
+    'PUBLIC_ONLY',
+  );
+  assert.equal(chosen.byFormat.f1.level, 'beginner');
+  const unselected = withSportDefaults(emptySelection(), 'f1', 'advanced', 'PUBLIC_ONLY');
+  assert.deepEqual(unselected, emptySelection());
 });
 
 test('ranqueada não herda nível casual no payload, mas leva quadra', () => {
