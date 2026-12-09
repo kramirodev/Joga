@@ -3249,7 +3249,7 @@ function IdentityEditor() {
       if (result.synced) {
         nav.back();
       } else {
-        setError(result.error ?? 'Identidade salva neste aparelho. Sincronização pendente.');
+        setError(result.error ?? 'Salvo neste aparelho. Será atualizado quando houver conexão.');
       }
     } finally {
       savingLock.current = false;

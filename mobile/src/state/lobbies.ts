@@ -314,7 +314,7 @@ export function lobbyErrorCopy(code: string): string {
     return 'O preço em ingressos deste formato está indisponível agora.';
   }
   if (code === 'network_unavailable' || code === 'request_timeout') {
-    return 'Sem conexão com o servidor. Tente de novo.';
+    return 'Sem conexão. Tente de novo.';
   }
   return 'Não foi possível agora. Tente de novo.';
 }

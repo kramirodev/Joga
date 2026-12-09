@@ -2385,7 +2385,7 @@ function ClanCreate() {
       <Card tone="flat" padding={14}>
         <Row between gap={10}>
           <Txt variant="label">Tag do clã</Txt>
-          <Badge>GERADA PELO SERVIDOR</Badge>
+          <Badge>AUTOMÁTICA</Badge>
         </Row>
         <Text
           style={{

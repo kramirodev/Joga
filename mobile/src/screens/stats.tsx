@@ -1060,15 +1060,15 @@ function NetworkSample() {
           />
         </View>
         <Txt variant="tiny" style={{ marginTop: 8 }}>
-          Os limites vêm do servidor. Uma quadra que não atinge o mínimo da janela não entra nos
-          números.
+          Os limites consideram apenas quadras com amostra suficiente na janela. Uma quadra que não
+          atinge o mínimo não entra nos números.
         </Txt>
       </Card>
       {week.failed || month.failed ? (
         <Card tone="orange">
           <Txt variant="h3">Não foi possível consultar os limites</Txt>
           <Txt variant="tiny" style={{ marginTop: 6 }}>
-            Verifique a conexão e tente novamente. Nenhum limite é estimado no lugar do servidor.
+            Verifique a conexão e tente novamente.
           </Txt>
           <View style={{ marginTop: 12, alignItems: 'flex-start' }}>
             <Btn

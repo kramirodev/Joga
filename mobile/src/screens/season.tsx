@@ -188,8 +188,8 @@ function Season() {
         {cacheFailed.season || cacheFailed.seasonPass || cacheFailed.network ? (
           <View style={{ gap: 8 }}>
             <Notice tone="orange" icon="wifi-off">
-              Mostrando a temporada salva neste aparelho. A atualização falhou; o progresso no
-              servidor não foi alterado.
+              Mostrando a temporada salva neste aparelho. A atualização falhou; seu progresso não
+              foi alterado.
             </Notice>
             <Btn small block={false} tone="ghost" onPress={() => void refreshCore({ force: true })}>
               Tentar atualizar

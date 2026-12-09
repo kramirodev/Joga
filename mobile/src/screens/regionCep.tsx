@@ -306,7 +306,7 @@ export function RegionCep() {
           title="CEP é do Passe de Elite"
           text={
             serverDenied
-              ? 'O servidor não liberou a busca por CEP agora. Confira seu Passe de Elite e tente de novo.'
+              ? 'A busca por CEP não está liberada agora. Confira seu Passe de Elite e tente de novo.'
               : 'O plano gratuito usa a localização do aparelho. O Passe de Elite libera a busca por outra região.'
           }
           actions={

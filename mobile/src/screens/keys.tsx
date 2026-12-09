@@ -441,9 +441,7 @@ export function LobbyKeysScreen() {
       <Btn tone="primary" icon="plus" onPress={() => nav.go('lobby-create')}>
         Usar chave em um lobby
       </Btn>
-      <Txt variant="tiny">
-        A chave volta para você se o lobby for cancelado. O saldo é confirmado pelo servidor.
-      </Txt>
+      <Txt variant="tiny">A chave volta para você se o lobby for cancelado.</Txt>
     </Page>
   );
 }

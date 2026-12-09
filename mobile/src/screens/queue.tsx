@@ -2111,7 +2111,7 @@ export function QueueSearch() {
       <AuthHead
         step={`${queue.length} ${queue.length === 1 ? 'busca ativa' : 'buscas ativas'} · fila de jogo`}
         title="Buscas ativas"
-        subtitle="Os tempos são reais do servidor. Você pode fechar o app ou voltar sem perder a fila."
+        subtitle="Os tempos são reais. Você pode fechar o app ou voltar sem perder a fila."
       />
       {matchedEntry ? (
         <Appear>
@@ -2191,7 +2191,7 @@ export function QueueSearch() {
       ) : null}
       {cacheFailed.queue ? (
         <Notice tone="orange" icon="wifi-off">
-          Mostrando a fila salva neste aparelho. Reconectando para confirmar o estado no servidor.
+          Mostrando a fila salva neste aparelho. Reconectando para atualizar o estado.
         </Notice>
       ) : null}
       <Btn tone="primary" onPress={() => nav.go('queue', { from: 'queue-search' })}>

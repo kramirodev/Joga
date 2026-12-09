@@ -130,10 +130,10 @@ export function unequipBadgeErrorCopy(code: string | null | undefined, status = 
     return 'Sua sessão expirou. Entre de novo para remover a insígnia do perfil.';
   }
   if (status === 404 || value === 'slot_not_found') {
-    return 'O servidor não reconheceu esse espaço do perfil. Atualize a coleção e tente de novo.';
+    return 'Esse espaço do perfil não está disponível agora. Atualize a coleção e tente de novo.';
   }
   if (status === 0 || value === 'network_unavailable' || value === 'request_timeout') {
-    return 'Sem conexão com o servidor. A insígnia continua no espaço; tente de novo.';
+    return 'Sem conexão. A insígnia continua no espaço; tente de novo.';
   }
   if (value === 'season_not_found') {
     return 'A temporada atual não está disponível agora. Tente de novo em instantes.';
@@ -154,13 +154,13 @@ export function equipBadgeErrorCopy(code: string | null | undefined, status = 0)
     return 'Esse espaço não existe. Escolha um dos três espaços do perfil.';
   }
   if (value === 'badge_not_owned') {
-    return 'O servidor ainda não registrou esta conquista para você. Ela só pode ser equipada depois da emissão.';
+    return 'Esta conquista ainda não está disponível para equipar. Atualize a coleção e tente de novo.';
   }
   if (value === 'season_not_found') {
     return 'A temporada atual não está disponível agora. Tente de novo em instantes.';
   }
   if (status === 404 || value === 'not_found' || value === 'badge_not_found') {
-    return 'A insígnia não foi encontrada no servidor. Atualize a coleção e tente de novo.';
+    return 'Não encontramos essa insígnia na sua coleção. Atualize e tente de novo.';
   }
   return 'Não foi possível equipar agora. Tente de novo em instantes.';
 }
