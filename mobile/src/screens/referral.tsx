@@ -326,10 +326,7 @@ export function ReferralBlock() {
         realizada. Convite pendente ainda não conta como chave.
       </Notice>
 
-      <Txt variant="tiny">
-        A validação, o limite de 3 por mês e 9 por temporada e o crédito são decididos pelo
-        servidor.
-      </Txt>
+      <Txt variant="tiny">Valem até 3 convites por mês e 9 por temporada.</Txt>
     </Card>
   );
 }

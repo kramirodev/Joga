@@ -916,7 +916,7 @@ export function LobbiesScreen() {
         <StateScreen
           icon="lock"
           title="Entre para ver os lobbies"
-          text="Lobbies ficam na sua conta, com os pedidos e as vagas do servidor."
+          text="Lobbies ficam na sua conta, com os pedidos e as vagas de cada sala."
         />
       </Page>
     );
@@ -1071,8 +1071,7 @@ export function LobbiesScreen() {
             </Seg>
           </Field>
           <Txt variant="tiny">
-            Cidade e região não são filtradas pelo servidor nos lobbies; a lista mostra o que está
-            aberto.
+            Cidade e região não entram nos filtros dos lobbies; a lista mostra o que está aberto.
           </Txt>
           {filtersActive ? (
             <TextBtn onPress={() => setFilters(DEFAULT_LOBBY_FILTERS)}>Limpar filtros</TextBtn>
@@ -1400,7 +1399,7 @@ export function LobbyViewScreen() {
     detail.court_type === 'PRIVATE'
       ? detail.tickets_required_min != null
         ? `${detail.tickets_required_min} ingressos (saldo verificado, não consumido)`
-        : 'Mínimo não informado pelo servidor'
+        : 'Mínimo não informado'
       : 'Quadra pública · sem ingressos';
 
   return (

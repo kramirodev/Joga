@@ -1761,7 +1761,7 @@ export function AppProvider({ children }: PropsWithChildren) {
           identity: next,
           synced: false,
           error:
-            'Catálogo de identidade do servidor indisponível. Tente novamente quando houver conexão.',
+            'Não foi possível carregar os itens de identidade agora. Tente de novo quando houver conexão.',
         };
       }
       try {
@@ -1791,7 +1791,7 @@ export function AppProvider({ children }: PropsWithChildren) {
         return {
           identity: next,
           synced: false,
-          error: 'Identidade salva neste aparelho. Sincronização com o servidor pendente.',
+          error: 'Salvo neste aparelho. Será atualizado quando houver conexão.',
         };
       }
     },

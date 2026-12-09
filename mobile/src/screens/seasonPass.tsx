@@ -526,7 +526,7 @@ export function SeasonPassScreen() {
         ) : (
           <Txt variant="tiny" style={{ marginTop: 4 }}>
             {statusPending
-              ? 'Pagamento em processamento. O passe libera assim que o servidor confirmar.'
+              ? 'Pagamento em processamento. O passe libera assim que o pagamento for confirmado.'
               : 'Sem passe ativo. A trilha gratuita e o XP continuam valendo.'}
           </Txt>
         )}
@@ -596,7 +596,7 @@ export function SeasonPassScreen() {
             </Row>
             <Txt variant="tiny" style={{ marginTop: 4 }}>
               {statusPending
-                ? 'Seu pagamento está em processamento. O passe aparece aqui assim que o servidor confirmar.'
+                ? 'Seu pagamento está em processamento. O passe aparece aqui assim que o pagamento for confirmado.'
                 : statusFailed
                   ? 'A compra anterior não foi concluída. A compra do Passe de Elite está indisponível agora.'
                   : SEASON_PASS_UNAVAILABLE_COPY}
@@ -644,10 +644,7 @@ export function SeasonPassScreen() {
               ))}
             </View>
           ) : (
-            <Txt variant="tiny">
-              Os benefícios confirmados pelo servidor aparecem aqui. O app não inventa item nem
-              preço.
-            </Txt>
+            <Txt variant="tiny">Os benefícios confirmados aparecem aqui.</Txt>
           )}
         </Card>
       </View>

@@ -252,7 +252,7 @@ export function HonorScreen() {
       ) : null}
       {submitState === 'unavailable' ? (
         <Notice tone="orange" icon="clock">
-          Honras em breve. O servidor ainda não recebe esta ação; nenhuma honra foi registrada.
+          Honras em breve. Nenhuma honra foi registrada.
         </Notice>
       ) : null}
       {error ? (
