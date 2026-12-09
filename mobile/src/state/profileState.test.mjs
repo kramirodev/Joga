@@ -69,7 +69,8 @@ test('busca recebe nome e tag reais, sem preencher lixo', () => {
 
 test('toque no avatar leva ao destino certo por tela', () => {
   assert.equal(avatarTargetFor('me'), 'profile-edit');
-  assert.equal(avatarTargetFor('edit'), 'identity-editor');
+  // Editar foto é o AvatarSheet dentro da edição, não uma rota de ícone.
+  assert.equal(avatarTargetFor('edit'), null);
   assert.equal(avatarTargetFor('other'), null);
 });
 

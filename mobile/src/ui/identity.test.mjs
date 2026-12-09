@@ -91,13 +91,13 @@ test('sem confirmação do servidor não envia PUT (não apaga entry/emote)', ()
   assert.equal(payload, null);
 });
 
-test('rascunho válido no catálogo remoto é respeitado', () => {
+test('só a moldura é editável; demais chaves preservam o servidor', () => {
   const draft = {
     ...DEFAULT_IDENTITY,
-    icon_key: 'icon-server',
+    icon_key: 'icon-local-free',
     frame_key: 'frame-server',
-    accent_key: 'accent-server',
-    badge_key: 'badge-server',
+    accent_key: 'accent-local',
+    badge_key: 'badge-local',
   };
   const payload = buildVisualPayload({
     identity: draft,
@@ -106,5 +106,8 @@ test('rascunho válido no catálogo remoto é respeitado', () => {
     localOnly: false,
   });
   assert.ok(payload);
+  assert.equal(payload.frame_key, 'frame-server');
   assert.equal(payload.icon_key, 'icon-server');
+  assert.equal(payload.accent_key, 'accent-server');
+  assert.equal(payload.badge_key, 'badge-server');
 });

@@ -292,9 +292,23 @@ export function isCardThemeId(value: unknown): value is CardThemeId {
   return value === SOLID_CARD_THEME_ID || isThemeId(value);
 }
 
+/** Nome do card sem arte no rodapé do cartão. */
+export const SOLID_CARD_THEME_NAME = 'Sem arte';
+
 /** `true` quando o card usa fundo sólido em vez de uma arte. */
 export function isSolidCardTheme(value: string | null | undefined): boolean {
   return value === SOLID_CARD_THEME_ID;
+}
+
+/**
+ * Nome legível do tema do card (inclui o card sem arte). `null`/ausente usa o
+ * card padrão; id desconhecido cai no fallback de `themeById`.
+ */
+export function cardThemeName(id: string | null | undefined): string {
+  if (isSolidCardTheme(id)) {
+    return SOLID_CARD_THEME_NAME;
+  }
+  return themeById(id || DEFAULT_CARD_THEME_ID).name;
 }
 
 /** Fallback tolerante: id desconhecido cai no tema claro. */

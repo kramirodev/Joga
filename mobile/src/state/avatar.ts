@@ -1,5 +1,19 @@
 import type { AvatarMetadata, AvatarUploadFile, AvatarUploadResult } from '../api/types';
 
+/**
+ * Avatar em dois estados: a foto enviada ou o ícone padrão de pessoa. Não há
+ * catálogo de ícones/presets no perfil.
+ */
+export const AVATAR_PERSON_ICON = 'user' as const;
+
+/** Vermelho da marca no disco do avatar sem foto. */
+export const AVATAR_PERSON_BACKGROUND = '#C62828';
+
+/** `person` quando não há foto; `photo` quando o contrato trouxe uma URL. */
+export function avatarDisplayMode(avatarUrl: string | null | undefined): 'photo' | 'person' {
+  return avatarUrl?.trim() ? 'photo' : 'person';
+}
+
 /** URL absoluta do avatar autenticado; aceita relativo do contrato. */
 export function avatarUri(avatarUrl: string | null | undefined, origin = ''): string | null {
   const value = avatarUrl?.trim();

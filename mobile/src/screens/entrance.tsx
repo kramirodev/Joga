@@ -18,8 +18,7 @@ import { createPasskey, getPasskey, passkeyAvailable } from '../passkey';
 import { useApp } from '../state/app';
 import { useNav, useTheme } from '../state/context';
 import { AddWindowSheet } from '../ui/AddWindowSheet';
-import { IdentityBadge } from '../ui/IdentityBadge';
-import { catalogVersionOf, visualItems } from '../ui/identity';
+import { PlayerAvatar } from '../ui/PlayerAvatar';
 import {
   Badge,
   Btn,
@@ -507,17 +506,7 @@ function OnboardingTwo() {
 function OnboardingThree() {
   const nav = useNav();
   const { palette } = useTheme();
-  const {
-    onboarding,
-    setOnboarding,
-    session,
-    profile,
-    catalog,
-    setProfile,
-    refreshCore,
-    visualCatalog,
-    saveVisual,
-  } = useApp();
+  const { onboarding, session, profile, catalog, setProfile, refreshCore, saveVisual } = useApp();
   const [name, setName] = useState(onboarding.displayName);
   const [busy, setBusy] = useState(false);
 
@@ -593,9 +582,9 @@ function OnboardingThree() {
       }
     >
       <AuthHead
-        step="Passo 3 de 3 · região e identidade"
-        title="Onde e como você aparece?"
-        subtitle="Sua região aproximada e seu ícone entram no cartão e nos convites."
+        step="Passo 3 de 3 · região e avatar"
+        title="Onde você aparece?"
+        subtitle="Sua região aproximada e seu avatar entram no cartão e nos convites."
       />
       <Progress value={100} />
       <Card>
@@ -633,16 +622,11 @@ function OnboardingThree() {
       </Card>
       <Card>
         <Row between>
-          <Txt variant="h3">Sua identidade</Txt>
-          <Badge>catálogo de ícones</Badge>
+          <Txt variant="h3">Sua foto</Txt>
+          <Badge>opcional</Badge>
         </Row>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, marginTop: 12 }}>
-          <IdentityBadge
-            size={112}
-            identity={onboarding.visual}
-            catalog={visualCatalog}
-            palette={palette}
-          />
+          <PlayerAvatar size={112} identity={onboarding.visual} />
           <View style={{ flex: 1 }}>
             <Text
               style={{
@@ -655,31 +639,11 @@ function OnboardingThree() {
               {name || 'Seu nome'}
             </Text>
             <Text style={{ fontSize: 13, lineHeight: 18, color: palette.muted }}>
-              Escolha um ícone do catálogo. Sem boneco e sem upload de foto.
+              Sem foto, seu perfil usa o ícone padrão de jogador. Você pode enviar uma foto depois
+              em Editar perfil.
             </Text>
           </View>
         </View>
-        <ChipRow style={{ marginTop: 12 }}>
-          {visualItems(visualCatalog, 'icon')
-            .slice(0, 8)
-            .map((item) => (
-              <Chip
-                key={item.key}
-                on={onboarding.visual.icon_key === item.key}
-                onPress={() =>
-                  setOnboarding({
-                    visual: {
-                      ...onboarding.visual,
-                      icon_key: item.key,
-                      catalog_version: catalogVersionOf(visualCatalog),
-                    },
-                  })
-                }
-              >
-                {item.name}
-              </Chip>
-            ))}
-        </ChipRow>
       </Card>
       <Field label="Nome de exibição">
         <Input
