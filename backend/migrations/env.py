@@ -31,6 +31,7 @@ from app.modules.outbox import models as outbox_models  # noqa: F401
 from app.modules.passes import models as passes_models  # noqa: F401
 from app.modules.payments import models as payments_models  # noqa: F401
 from app.modules.pricing import models as pricing_models  # noqa: F401
+from app.modules.privacy import models as privacy_models  # noqa: F401
 from app.modules.profile import models as profile_models  # noqa: F401
 from app.modules.ratelimit import models as ratelimit_models  # noqa: F401
 from app.modules.ratings import models as ratings_models  # noqa: F401

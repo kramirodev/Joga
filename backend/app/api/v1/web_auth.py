@@ -75,6 +75,7 @@ from app.modules.identity.sessions import (
     SessionService,
 )
 from app.modules.moderation.service import ModerationService
+from app.modules.privacy.service import AccountRestricted
 from app.modules.ratelimit.service import RateLimitExceeded
 
 router = APIRouter(prefix="/auth/web", tags=["web-auth"])
@@ -239,6 +240,9 @@ def web_register(
     """Cria conta pelo painel e devolve access em memória e refresh em cookie."""
     try:
         user = accounts.register(payload.challenge_id)
+    except AccountRestricted:
+        session.rollback()
+        raise _error(status.HTTP_403_FORBIDDEN, "account_restricted") from None
     except InvalidReceipt:
         raise _error(status.HTTP_400_BAD_REQUEST, "invalid_receipt") from None
     except AccountPhoneAlreadyRegistered:
@@ -282,6 +286,9 @@ def web_login(
     """Autentica uma conta existente e entrega a sessão do painel."""
     try:
         user = accounts.login(payload.challenge_id)
+    except AccountRestricted:
+        session.rollback()
+        raise _error(status.HTTP_403_FORBIDDEN, "account_restricted") from None
     except InvalidReceipt:
         raise _error(status.HTTP_400_BAD_REQUEST, "invalid_receipt") from None
     except AccountNotFound:
@@ -335,6 +342,9 @@ def web_register_email(
             payload.password,
             display_name=payload.display_name,
         )
+    except AccountRestricted:
+        session.rollback()
+        raise _error(status.HTTP_403_FORBIDDEN, "account_restricted") from None
     except PasswordPolicyError:
         raise _error(status.HTTP_400_BAD_REQUEST, "weak_password") from None
     except InvalidEmailReceipt:
@@ -428,6 +438,9 @@ def web_login_email(
 
     try:
         account = accounts.authenticate(normalized, payload.password)
+    except AccountRestricted:
+        session.rollback()
+        raise _error(status.HTTP_403_FORBIDDEN, "account_restricted") from None
     except InvalidCredentials:
         record_security_event(
             session,

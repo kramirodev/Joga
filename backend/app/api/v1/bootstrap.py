@@ -58,6 +58,7 @@ from app.modules.identity.clock import ensure_utc, utcnow
 from app.modules.identity.sessions import AuthenticatedSession
 from app.modules.lobby_keys.service import balance as lobby_key_balance
 from app.modules.notifications.service import NotificationService
+from app.modules.privacy.service import PrivacyService
 from app.modules.profile.cep import CepLocation
 from app.modules.profile.service import ProfileService
 from app.modules.season.service import list_badges
@@ -190,6 +191,20 @@ class NotificationBlock(BaseModel):
     data: NotificationSummary | None = None
 
 
+class PrivacySummary(BaseModel):
+    # O app usa este flag para esconder a tela de apagar dados de conta restrita.
+    can_delete_account: bool
+
+
+class PrivacyBlock(BaseModel):
+    available: bool
+    error: str | None = None
+    data: PrivacySummary | None = None
+    # Atalho aditivo para o app: ``privacy.can_delete_account`` além de
+    # ``privacy.data.can_delete_account`` (o bloco segue o formato dos demais).
+    can_delete_account: bool | None = None
+
+
 class BootstrapView(BaseModel):
     """Contrato versionado da home. ``partial`` indica algum bloco indisponível."""
 
@@ -203,6 +218,7 @@ class BootstrapView(BaseModel):
     season_pass: SeasonPassBlock
     queue: QueueBlock
     notifications: NotificationBlock
+    privacy: PrivacyBlock
 
 
 # -- Leitura de cada bloco (sempre com as funções de domínio existentes). -----
@@ -294,6 +310,18 @@ def _queue_data(session: Session, user_id: UUID, settings: Settings) -> QueueSum
 
 def _notifications_data(session: Session, user_id: UUID) -> NotificationSummary:
     return NotificationSummary(unread_count=NotificationService(session).unread_count(user_id))
+
+
+def _privacy_data(
+    session: Session,
+    user_id: UUID,
+    settings: Settings,
+) -> PrivacySummary:
+    service = PrivacyService(
+        session,
+        secret=settings.phone_hash_secret.get_secret_value(),
+    )
+    return PrivacySummary(can_delete_account=service.can_delete_account(user_id))
 
 
 # -- Execução tolerante e (quando possível) paralela. ------------------------
@@ -394,6 +422,7 @@ def read_bootstrap(
         ("season_pass", lambda s: _season_pass_data(s, user_id, settings)),
         ("queue", lambda s: _queue_data(s, user_id, settings)),
         ("notifications", lambda s: _notifications_data(s, user_id)),
+        ("privacy", lambda s: _privacy_data(s, user_id, settings)),
     ]
     outcomes = _collect(session, _parallel_bind(session), jobs)
 
@@ -404,6 +433,7 @@ def read_bootstrap(
     pass_value, pass_error = outcomes["season_pass"]
     queue_value, queue_error = outcomes["queue"]
     notifications_value, notifications_error = outcomes["notifications"]
+    privacy_value, privacy_error = outcomes["privacy"]
 
     profile = (
         ProfileBlock(available=True, data=ProfileResponse.model_validate(profile_value))
@@ -443,6 +473,18 @@ def read_bootstrap(
         if notifications_value is not None
         else NotificationBlock(available=False, error=notifications_error or BLOCK_UNAVAILABLE)
     )
+    privacy_summary = (
+        PrivacySummary.model_validate(privacy_value) if privacy_value is not None else None
+    )
+    privacy = (
+        PrivacyBlock(
+            available=True,
+            data=privacy_summary,
+            can_delete_account=privacy_summary.can_delete_account,
+        )
+        if privacy_summary is not None
+        else PrivacyBlock(available=False, error=privacy_error or BLOCK_UNAVAILABLE)
+    )
 
     blocks = (
         profile,
@@ -452,6 +494,7 @@ def read_bootstrap(
         season_pass,
         queue,
         notifications,
+        privacy,
     )
     return BootstrapView(
         generated_at=now,
@@ -463,6 +506,7 @@ def read_bootstrap(
         season_pass=season_pass,
         queue=queue,
         notifications=notifications,
+        privacy=privacy,
     )
 
 

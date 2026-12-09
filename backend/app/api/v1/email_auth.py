@@ -80,6 +80,7 @@ from app.modules.identity.sessions import (
     IssuedTokens,
     SessionService,
 )
+from app.modules.privacy.service import AccountRestricted, PrivacyService
 from app.modules.ratelimit.service import RateLimitExceeded, enforce
 from app.modules.referrals import service as referral_service
 from app.modules.referrals.service import (
@@ -259,6 +260,10 @@ def get_email_account_service(
         settings.phone_hash_secret.get_secret_value(),
         receipt_ttl_seconds=settings.otp_receipt_ttl_seconds,
         change_cooldown_hours=settings.email_change_cooldown_hours,
+        privacy=PrivacyService(
+            session,
+            secret=settings.phone_hash_secret.get_secret_value(),
+        ),
     )
 
 
@@ -525,6 +530,15 @@ def register_with_email(
     install id apenas rejeita o convite; o cadastro continua.
     """
     ip_hash = _ip_hash(request, settings)
+    installation_source = installation_id or payload.installation_id
+    installation_hash = (
+        hash_installation(
+            installation_source,
+            settings.phone_hash_secret.get_secret_value(),
+        )
+        if installation_source
+        else None
+    )
     try:
         enforce(
             session,
@@ -550,12 +564,7 @@ def register_with_email(
     raw_referral_code = (payload.referral_code or "").strip()
     referral_installation_hash: str | None = None
     if raw_referral_code:
-        install_source = installation_id or payload.installation_id
-        if install_source:
-            referral_installation_hash = hash_installation(
-                install_source,
-                settings.phone_hash_secret.get_secret_value(),
-            )
+        referral_installation_hash = installation_hash
         try:
             enforce(
                 session,
@@ -596,7 +605,11 @@ def register_with_email(
             payload.email,
             payload.password,
             display_name=payload.display_name,
+            installation_hash=installation_hash,
         )
+    except AccountRestricted:
+        session.rollback()
+        raise _error(status.HTTP_403_FORBIDDEN, "account_restricted") from None
     except PasswordPolicyError:
         raise _error(status.HTTP_400_BAD_REQUEST, "weak_password") from None
     except InvalidEmailReceipt:
@@ -675,8 +688,20 @@ def login_with_email(
     deliveries: Annotated[EmailDeliveryService, Depends(get_email_delivery_service)],
     sessions: Annotated[SessionService, Depends(get_session_service)],
     devices: Annotated[DeviceService, Depends(get_device_service)],
+    installation_id: Annotated[
+        str | None,
+        Header(alias="X-Installation-Id", max_length=128),
+    ] = None,
 ) -> TokenResponse:
     """Autentica e-mail + senha com erro genérico e rate limit."""
+    installation_hash = (
+        hash_installation(
+            installation_id,
+            settings.phone_hash_secret.get_secret_value(),
+        )
+        if installation_id
+        else None
+    )
     try:
         normalized, ip_hash = enforce_login_limits(
             session,
@@ -701,7 +726,20 @@ def login_with_email(
         ) from None
 
     try:
-        account = accounts.authenticate(normalized, payload.password)
+        account = accounts.authenticate(
+            normalized,
+            payload.password,
+            installation_hash=installation_hash,
+        )
+    except AccountRestricted:
+        record_security_event(
+            session,
+            EMAIL_LOGIN_FAILED,
+            ip_hash=ip_hash,
+            details={"reason": "account_restricted"},
+        )
+        session.commit()
+        raise _error(status.HTTP_403_FORBIDDEN, "account_restricted") from None
     except InvalidCredentials:
         record_security_event(
             session,

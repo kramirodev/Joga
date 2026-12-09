@@ -13,6 +13,7 @@ from app.modules.identity.clock import ensure_utc, utcnow
 from app.modules.identity.models import PhoneChallenge, User, UserPhone
 from app.modules.identity.otp import ChallengePurpose
 from app.modules.identity.tags import next_available_tag
+from app.modules.privacy.service import AccountRestricted, PrivacyService
 
 
 class AccountError(Exception):
@@ -40,21 +41,35 @@ class AccountUser:
 class AccountService:
     """Cria conta ou autentica usuário a partir de um recibo de telefone."""
 
-    def __init__(self, session: Session, receipt_ttl_seconds: int = 600) -> None:
+    def __init__(
+        self,
+        session: Session,
+        receipt_ttl_seconds: int = 600,
+        *,
+        privacy: PrivacyService | None = None,
+    ) -> None:
         if receipt_ttl_seconds <= 0:
             raise ValueError("receipt_ttl_seconds deve ser positivo")
         self._session = session
         self._receipt_ttl = timedelta(seconds=receipt_ttl_seconds)
+        self._privacy = privacy
 
     def register(
         self,
         challenge_id: uuid.UUID,
         *,
+        installation_hash: str | None = None,
         now: datetime | None = None,
     ) -> AccountUser:
         """Consome um recibo de registro e cria usuário + telefone verificado."""
         moment = ensure_utc(now or utcnow())
         challenge = self._load_receipt(challenge_id, ChallengePurpose.registration, moment)
+
+        if self._privacy is not None:
+            self._privacy.assert_registration_allowed(
+                phone_hash=challenge.phone_hash,
+                installation_hash=installation_hash,
+            )
 
         existing = self._session.scalar(
             select(UserPhone).where(
@@ -85,6 +100,12 @@ class AccountService:
             )
         )
         challenge.receipt_used_at = moment
+        if self._privacy is not None:
+            self._privacy.record_installation(
+                user.id,
+                installation_hash,
+                now=moment,
+            )
         self._session.flush()
 
         return AccountUser(id=user.id, status=user.status)
@@ -93,11 +114,15 @@ class AccountService:
         self,
         challenge_id: uuid.UUID,
         *,
+        installation_hash: str | None = None,
         now: datetime | None = None,
     ) -> AccountUser:
         """Consome um recibo de login e devolve a conta ativa do telefone."""
         moment = ensure_utc(now or utcnow())
         challenge = self._load_receipt(challenge_id, ChallengePurpose.login, moment)
+
+        if self._privacy is not None:
+            self._privacy.assert_installation_not_restricted(installation_hash)
 
         user = self._session.scalar(
             select(User)
@@ -105,13 +130,22 @@ class AccountService:
             .where(
                 UserPhone.phone_hash == challenge.phone_hash,
                 UserPhone.released_at.is_(None),
-                User.status == "active",
             )
         )
         if user is None:
             raise AccountNotFound("conta não encontrada")
+        if user.status != "active":
+            raise AccountRestricted("conta não está ativa")
+        if self._privacy is not None:
+            self._privacy.assert_login_allowed(user, installation_hash=installation_hash)
 
         challenge.receipt_used_at = moment
+        if self._privacy is not None:
+            self._privacy.record_installation(
+                user.id,
+                installation_hash,
+                now=moment,
+            )
         self._session.flush()
 
         return AccountUser(id=user.id, status=user.status)
