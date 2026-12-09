@@ -12,6 +12,18 @@ export const BETA_MONEY_NOTICE = 'Funções com dinheiro estão desabilitadas po
 
 export const BETA_MONEY_DETAIL = 'Seus ingressos e créditos continuam válidos.';
 
+/** Assinatura mensal: continua visível, mas bloqueada no beta. */
+export const BETA_SUBSCRIPTION_BADGE = 'EM BREVE';
+
+export const BETA_SUBSCRIPTION_TITLE = 'Assinatura mensal em breve';
+
+export const BETA_SUBSCRIPTION_NOTICE = 'A assinatura mensal chega depois do beta.';
+
+export const BETA_SUBSCRIPTION_DETAIL =
+  'Ela está bloqueada nesta versão; seus ingressos e o crédito antigo continuam valendo.';
+
+export const BETA_SUBSCRIPTION_CTA = 'Entender';
+
 /** Explicação única de ingressos como crédito (Carteira/custo). */
 export const BETA_TICKETS_NOTICE =
   'Ingressos são créditos: quadra pública não consome; quadra privada consome ingressos.';

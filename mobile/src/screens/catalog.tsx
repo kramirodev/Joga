@@ -14,6 +14,13 @@ import type {
   TermsVersion,
 } from '../api/types';
 import { useApp } from '../state/app';
+import {
+  BETA_SUBSCRIPTION_BADGE,
+  BETA_SUBSCRIPTION_CTA,
+  BETA_SUBSCRIPTION_DETAIL,
+  BETA_SUBSCRIPTION_NOTICE,
+  BETA_SUBSCRIPTION_TITLE,
+} from '../state/betaMoney';
 import { useNav, useTheme } from '../state/context';
 import { useScreenFocus } from '../state/useScreenFocus';
 import { cycleStatusLabel } from '../ui/billing';
@@ -224,7 +231,7 @@ function CurrentSubscriptionCard({
       ) : null}
       <View style={{ marginTop: 12 }}>
         <Btn tone="ghost" onPress={onManage}>
-          {active ? 'Gerenciar assinatura' : 'Continuar pagamento'}
+          {active ? 'Gerenciar assinatura' : BETA_SUBSCRIPTION_CTA}
         </Btn>
       </View>
     </Card>
@@ -343,6 +350,9 @@ export function CatalogSubscriptionScreen() {
   return (
     <Page title="Assinatura">
       <CatalogHeader catalog={catalog} />
+      <Notice tone="blue" icon="lock">
+        {BETA_SUBSCRIPTION_NOTICE} {BETA_SUBSCRIPTION_DETAIL}
+      </Notice>
       {current ? (
         <CurrentSubscriptionCard
           subscription={current}
@@ -368,7 +378,9 @@ export function CatalogSubscriptionScreen() {
             >
               <Row between>
                 <Txt variant="h3">{plan.tickets_per_month} ingressos por mês</Txt>
-                <Badge tone={isCurrent ? 'lime' : 'blue'}>{isCurrent ? 'ATUAL' : 'MENSAL'}</Badge>
+                <Badge tone={isCurrent ? 'lime' : 'default'}>
+                  {isCurrent ? 'ATUAL' : BETA_SUBSCRIPTION_BADGE}
+                </Badge>
               </Row>
               <View style={{ marginTop: 8 }}>
                 <Row between>
@@ -715,11 +727,30 @@ function OrderSummary({ order }: { order: CheckoutOrder }) {
   );
 }
 
+function BetaSubscriptionCheckoutBlocked() {
+  const nav = useNav();
+  return (
+    <Page title="Assinatura">
+      <StateScreen
+        icon="lock"
+        title={BETA_SUBSCRIPTION_TITLE}
+        text={`${BETA_SUBSCRIPTION_NOTICE} ${BETA_SUBSCRIPTION_DETAIL}`}
+        actions={
+          <Btn tone="primary" onPress={() => nav.go('wallet')}>
+            Voltar aos ingressos
+          </Btn>
+        }
+      />
+    </Page>
+  );
+}
+
 export function CatalogCheckoutScreen() {
   const nav = useNav();
   const { session, billingCatalog, loadBillingCatalog, loadWallet } = useApp();
   const kind: CatalogProductKind =
     nav.params.kind === 'season_pass' ? 'season_pass' : 'subscription';
+  const subscriptionBlocked = kind === 'subscription';
   const code = typeof nav.params.code === 'string' ? nav.params.code : '';
   const initialMethod: CatalogPaymentMethod = nav.params.method === 'card' ? 'card' : 'pix';
   const initialInstallments =
@@ -1061,6 +1092,10 @@ export function CatalogCheckoutScreen() {
     }
   };
 
+  if (subscriptionBlocked) {
+    return <BetaSubscriptionCheckoutBlocked />;
+  }
+
   if ((loadingCatalog && !billingCatalog && session) || (restoring && session)) {
     return (
       <Page title={catalogProductTitle(kind)}>
@@ -1160,16 +1195,14 @@ export function CatalogCheckoutScreen() {
         {state === 'paid' ? (
           <>
             <Notice tone="green" icon="check">
-              Pagamento confirmado.{' '}
-              {kind === 'season_pass'
-                ? 'O Passe de Elite e as recompensas da temporada já estão na sua conta.'
-                : 'A assinatura está ativa e a franquia do mês já foi entregue.'}
+              Pagamento confirmado. O Passe de Elite e as recompensas da temporada já estão na sua
+              conta.
             </Notice>
             <Btn
               tone="primary"
               onPress={() => nav.replace('catalog-manage', { kind, id: orderId(order) })}
             >
-              {kind === 'season_pass' ? 'Ver meu Passe de Elite' : 'Ver minha assinatura'}
+              Ver meu Passe de Elite
             </Btn>
             <Btn
               tone="ghost"
@@ -1201,23 +1234,15 @@ export function CatalogCheckoutScreen() {
     );
   }
 
-  const productTitle =
-    kind === 'subscription'
-      ? planProduct
-        ? `${planProduct.tickets_per_month} ingressos por mês`
-        : 'Assinatura'
-      : (seasonProduct?.label ?? 'Passe de Elite');
-  const productDescription =
-    kind === 'subscription'
-      ? 'Um mês de franquia, entregue de uma vez. Não acumula.'
-      : 'Recompensas da temporada e benefícios do Passe de Elite.';
+  const productTitle = seasonProduct?.label ?? 'Passe de Elite';
+  const productDescription = 'Recompensas da temporada e benefícios do Passe de Elite.';
 
   return (
     <Page title={catalogProductTitle(kind)}>
       <Card>
         <Row between>
           <Txt variant="h3">{productTitle}</Txt>
-          <Badge tone="blue">{kind === 'season_pass' ? 'TEMPORADA' : 'MENSAL'}</Badge>
+          <Badge tone="blue">TEMPORADA</Badge>
         </Row>
         <Row between style={{ marginTop: 10 }}>
           <Txt variant="tiny">Total</Txt>
@@ -1303,9 +1328,7 @@ export function CatalogCheckoutScreen() {
           : `Continuar com ${paymentMethodLabel(method, safeInstallments)}`}
       </Btn>
       <Notice tone="blue" icon="lock">
-        {kind === 'subscription'
-          ? 'A assinatura é de um mês por vez. A franquia não acumula entre meses.'
-          : 'O Passe de Elite vale pela temporada inteira. As recompensas são entregues na temporada.'}
+        O Passe de Elite vale pela temporada inteira. As recompensas são entregues na temporada.
       </Notice>
       <Btn tone="ghost" go={backTarget}>
         Voltar
