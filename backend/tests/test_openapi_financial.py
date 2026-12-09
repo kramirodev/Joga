@@ -22,6 +22,7 @@ def test_openapi_exposes_financial_contract() -> None:
         "receipt_reference",
         "dispute_deadline",
         "reason",
+        "timezone",
     } <= receivable
 
     statement = set(schemas["StatementEntryView"]["properties"])
