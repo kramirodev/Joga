@@ -53,6 +53,7 @@ from app.modules.payments.adapter import SimulatorPspAdapter
 from app.modules.payments.dependency import get_psp_adapter
 from app.modules.pricing import models as pricing_models  # noqa: F401
 from app.modules.pricing.service import seed_default_bands
+from app.modules.privacy import models as privacy_models  # noqa: F401
 from app.modules.profile import models as profile_models  # noqa: F401
 from app.modules.ratelimit import models as ratelimit_models  # noqa: F401
 from app.modules.ratings import models as ratings_models  # noqa: F401
