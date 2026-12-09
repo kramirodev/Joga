@@ -13,6 +13,7 @@
 import type {
   Badge,
   BootstrapEquippedBadge,
+  BootstrapPrivacySummary,
   BootstrapProgressSummary,
   BootstrapSeasonPassSummary,
   BootstrapView,
@@ -49,6 +50,7 @@ export type BootstrapPatch = {
   equippedBadges?: Badge[];
   seasonPass?: BootstrapSeasonPassSummary;
   unreadNotifications?: number;
+  privacy?: BootstrapPrivacySummary | null;
 };
 
 /** Estado mínimo da home que o bootstrap cobre. */
@@ -61,6 +63,7 @@ export type BootstrapHomeState = {
   badges: Badge[];
   seasonPass: SeasonPassState | null;
   unreadNotifications: number;
+  privacy: BootstrapPrivacySummary | null;
 };
 
 const BLOCK_KEYS = [
@@ -184,6 +187,21 @@ export function bootstrapPatch(view: BootstrapView): BootstrapPatch {
   if (notifications) {
     patch.unreadNotifications = notifications.unread_count;
   }
+  // Bloco opcional: ausente (backend antigo) mantém o estado anterior; presente
+  // e indisponível vira `null` (default seguro: não restrito).
+  if (view.privacy !== undefined) {
+    const privacy = view.privacy;
+    if (!privacy || privacy.available !== true) {
+      patch.privacy = null;
+    } else {
+      const shortcut = privacy.can_delete_account;
+      const nested = privacy.data?.can_delete_account;
+      patch.privacy = {
+        can_delete_account:
+          typeof shortcut === 'boolean' ? shortcut : typeof nested === 'boolean' ? nested : null,
+      };
+    }
+  }
 
   return patch;
 }
@@ -302,6 +320,7 @@ export function emptyBootstrapHomeState(): BootstrapHomeState {
     badges: [],
     seasonPass: null,
     unreadNotifications: 0,
+    privacy: null,
   };
 }
 
@@ -333,5 +352,6 @@ export function applyBootstrapHome(
       ? mergeSeasonPass(previous.seasonPass, patch.seasonPass)
       : previous.seasonPass,
     unreadNotifications: patch.unreadNotifications ?? previous.unreadNotifications,
+    privacy: patch.privacy !== undefined ? patch.privacy : previous.privacy,
   };
 }

@@ -394,5 +394,44 @@ test('estado vazio é só o ponto de partida, não um snapshot inventado', () =>
     badges: [],
     seasonPass: null,
     unreadNotifications: 0,
+    privacy: null,
   });
+});
+
+test('bootstrap: bloco privacy ausente não vira restrição', () => {
+  assert.equal(bootstrapPatch(view()).privacy, undefined);
+  assert.equal(applyBootstrapHome(emptyBootstrapHomeState(), view()).privacy, null);
+});
+
+test('bootstrap: atalho de privacy vence e bloco indisponível vira null', () => {
+  assert.deepEqual(
+    bootstrapPatch({
+      ...view(),
+      privacy: {
+        available: true,
+        error: null,
+        can_delete_account: false,
+        data: { can_delete_account: true },
+      },
+    }).privacy,
+    { can_delete_account: false },
+  );
+  assert.deepEqual(
+    bootstrapPatch({
+      ...view(),
+      privacy: {
+        available: true,
+        error: null,
+        data: { can_delete_account: true },
+      },
+    }).privacy,
+    { can_delete_account: true },
+  );
+  assert.equal(
+    bootstrapPatch({
+      ...view(),
+      privacy: { available: false, error: 'unavailable', data: null },
+    }).privacy,
+    null,
+  );
 });

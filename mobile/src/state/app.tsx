@@ -46,6 +46,7 @@ import type {
   Badge,
   BillingCatalog,
   Booking,
+  BootstrapPrivacySummary,
   Clan,
   ClanMember,
   ClanMessage,
@@ -197,6 +198,8 @@ type AppValue = {
   seasonPass: SeasonPassState | null;
   /** `/me/season-pass` respondeu 404: o app cai na UI legada sem erro técnico. */
   seasonPassUnavailable: boolean;
+  /** Bloco de privacidade do bootstrap; ausente = não restrito. */
+  privacy: BootstrapPrivacySummary | null;
   venues: Venue[];
   friends: Friend[];
   friendRequestsIncoming: FriendRequest[];
@@ -364,6 +367,7 @@ export function AppProvider({ children }: PropsWithChildren) {
   /** Passe de Elite: o servidor manda `active`, origem, validade e oferta. */
   const [seasonPass, setSeasonPass] = useState<SeasonPassState | null>(null);
   const [seasonPassUnavailable, setSeasonPassUnavailable] = useState(false);
+  const [privacy, setPrivacy] = useState<BootstrapPrivacySummary | null>(null);
   const [venues, setVenues] = useState<Venue[]>([]);
   const [friends, setFriends] = useState<Friend[]>([]);
   const [friendRequestsIncoming, setFriendRequestsIncoming] = useState<FriendRequest[]>([]);
@@ -751,6 +755,7 @@ export function AppProvider({ children }: PropsWithChildren) {
     setBillingLegacy(false);
     setSeasonPass(null);
     setSeasonPassUnavailable(false);
+    setPrivacy(null);
     setVenues([]);
     setFriends([]);
     setFriendRequestsIncoming([]);
@@ -1923,6 +1928,10 @@ export function AppProvider({ children }: PropsWithChildren) {
       noteBootstrapFresh('seasonPass');
     }
 
+    if (patch.privacy !== undefined) {
+      setPrivacy(patch.privacy);
+    }
+
     const currentQueue = bootstrapQueue(resolution.view);
     if (currentQueue) {
       // Invalida um poll/recarga em voo iniciado antes do snapshot.
@@ -2476,6 +2485,7 @@ export function AppProvider({ children }: PropsWithChildren) {
       billingLegacy,
       seasonPass,
       seasonPassUnavailable,
+      privacy,
       venues,
       friends,
       friendRequestsIncoming,
@@ -2580,6 +2590,7 @@ export function AppProvider({ children }: PropsWithChildren) {
       billingLegacy,
       seasonPass,
       seasonPassUnavailable,
+      privacy,
       venues,
       friends,
       friendRequestsIncoming,
