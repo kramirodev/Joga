@@ -79,6 +79,7 @@ import {
 import { HonorScreen } from './honor';
 import { Text } from '../ui/text';
 import { Muted, Kicker, ScreenHero } from '../ui/editorial';
+import { NotificationBell } from '../ui/NotificationBell';
 import { displayFamily } from '../ui/theme';
 import type { ScreenDef } from './types';
 
@@ -2568,7 +2569,15 @@ function Matches() {
     (match) => !['FINALIZED', 'CANCELLED', 'EXPIRED', 'VOIDED'].includes(match.state),
   )?.id;
   return (
-    <Page brandHeader rightNode={<Muted>Atualizado · 15s</Muted>}>
+    <Page
+      brandHeader
+      rightNode={
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <Muted>Atualizado · 15s</Muted>
+          <NotificationBell />
+        </View>
+      }
+    >
       <ScreenHero
         art="matches"
         artWidth={195}

@@ -36,6 +36,7 @@ import {
 import { displayFamily } from '../ui/theme';
 import { Text } from '../ui/text';
 import { TutorialAnchor } from '../ui/tutorialAnchors';
+import { NotificationBell } from '../ui/NotificationBell';
 import { InsigniasScreen } from './insignias';
 import type { ScreenDef } from './types';
 
@@ -229,7 +230,15 @@ function Season() {
   const claimedLevels = levels.filter((item) => item.claimed).length;
   const nextLevels = levels.filter((item) => !item.claimed && item.level >= level).slice(0, 3);
   return (
-    <Page brandHeader rightNode={<Muted>{`${days} dias restantes`}</Muted>}>
+    <Page
+      brandHeader
+      rightNode={
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <Muted>{`${days} dias restantes`}</Muted>
+          <NotificationBell />
+        </View>
+      }
+    >
       <View style={{ paddingTop: 4, gap: 18 }}>
         {cacheFailed.season || cacheFailed.seasonPass ? (
           <View style={{ gap: 8 }}>
