@@ -366,6 +366,11 @@ function Sheet({
   };
   const item = content[id] ?? content.confirm;
 
+  const routeDef = REGISTRY[id];
+  if (routeDef?.overlay) {
+    return <OverlaySheet def={routeDef} onClose={onClose} />;
+  }
+
   if (id === BETA_MONEY_MODAL_ID) {
     return <BetaMoneySheet onClose={onClose} />;
   }
@@ -393,6 +398,39 @@ function Sheet({
       ) : null}
     </BottomSheetFrame>
   );
+}
+
+/**
+ * Overlay global declarado no registro (hoje: central de notificações).
+ * A tela recebe `closeOverlay` para fechar o sheet antes de navegar.
+ */
+function OverlaySheet({ def, onClose }: { def: ScreenDef; onClose: () => void }) {
+  const title = def.overlay?.title ?? 'Notificações';
+  return (
+    <BottomSheetFrame
+      visible
+      onClose={onClose}
+      title={title}
+      accessibilityLabel={title}
+      footer={<OverlayFooter />}
+    >
+      <OverlayContent def={def} />
+    </BottomSheetFrame>
+  );
+}
+
+function OverlayFooter() {
+  const close = useSheetClose();
+  return (
+    <Btn tone="ghost" onPress={() => close()}>
+      Fechar
+    </Btn>
+  );
+}
+
+function OverlayContent({ def }: { def: ScreenDef }) {
+  const close = useSheetClose();
+  return def.render({ params: {}, closeOverlay: close });
 }
 
 /** Modal único da beta sem dinheiro, aberto por qualquer CTA financeiro. */
@@ -1086,6 +1124,10 @@ function Shell() {
       params: current.params,
       canGoBack,
       go: (id, params) => {
+        if (REGISTRY[id]?.overlay) {
+          setModal({ id });
+          return;
+        }
         if (betaMoneyBlockedRoute(id)) {
           setModal({ id: BETA_MONEY_MODAL_ID });
           return;
@@ -1126,6 +1168,10 @@ function Shell() {
         beginTransition('enter', 'push');
       },
       replace: (id, params) => {
+        if (REGISTRY[id]?.overlay) {
+          setModal({ id });
+          return;
+        }
         if (betaMoneyBlockedRoute(id)) {
           setModal({ id: BETA_MONEY_MODAL_ID });
           return;
@@ -1163,6 +1209,12 @@ function Shell() {
         beginTransition('enter', 'push');
       },
       reset: (id, params) => {
+        // Overlay global (deep link de notificação): abre sobre a aba atual,
+        // sem empilhar nem trocar de aba.
+        if (REGISTRY[id]?.overlay) {
+          setModal({ id });
+          return;
+        }
         const nextTab = REGISTRY[id]?.tab ?? tab;
         setTab(nextTab);
         setTabStacks((previous) => ({

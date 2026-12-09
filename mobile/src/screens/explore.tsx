@@ -3,6 +3,7 @@ import { View } from 'react-native';
 
 import { useTheme } from '../state/context';
 import { Seg, SegBtn } from '../ui/kit';
+import { NotificationBell } from '../ui/NotificationBell';
 import { space } from '../ui/theme';
 import { TutorialAnchor } from '../ui/tutorialAnchors';
 import { LobbiesScreen } from './lobbies';
@@ -25,18 +26,29 @@ function Explore() {
   return (
     <View style={{ flex: 1, backgroundColor: palette.bg }}>
       <TutorialAnchor id="explore-segments">
-        <View style={{ paddingHorizontal: space.screenX, paddingTop: 8 }}>
-          <Seg>
-            <SegBtn on={segment === 'quadras'} onPress={() => setSegment('quadras')}>
-              Quadras
-            </SegBtn>
-            <SegBtn on={segment === 'lobbies'} onPress={() => setSegment('lobbies')}>
-              Lobbies
-            </SegBtn>
-            <SegBtn on={segment === 'rede'} onPress={() => setSegment('rede')}>
-              Rede
-            </SegBtn>
-          </Seg>
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 10,
+            paddingHorizontal: space.screenX,
+            paddingTop: 8,
+          }}
+        >
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Seg>
+              <SegBtn on={segment === 'quadras'} onPress={() => setSegment('quadras')}>
+                Quadras
+              </SegBtn>
+              <SegBtn on={segment === 'lobbies'} onPress={() => setSegment('lobbies')}>
+                Lobbies
+              </SegBtn>
+              <SegBtn on={segment === 'rede'} onPress={() => setSegment('rede')}>
+                Rede
+              </SegBtn>
+            </Seg>
+          </View>
+          <NotificationBell />
         </View>
       </TutorialAnchor>
       {segment === 'quadras' ? <Venues /> : null}

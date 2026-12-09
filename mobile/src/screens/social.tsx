@@ -73,6 +73,10 @@ import {
 import { eloFromProgress } from '../state/elo';
 import { friendChatPreview } from '../state/friendChat';
 import { notificationRouteFor } from '../state/notificationRoutes';
+import {
+  NOTIFICATIONS_OVERLAY_ID,
+  NOTIFICATIONS_OVERLAY_TITLE,
+} from '../state/notificationsOverlay';
 import { friendSearchPrefill } from '../state/profileState';
 import {
   composePlayerQuery,
@@ -82,7 +86,7 @@ import {
 } from '../state/socialState';
 import { useScreenFocus } from '../state/useScreenFocus';
 import { BottomSheetFrame, useSheetClose } from '../ui/BottomSheetFrame';
-import { useNav, useTheme } from '../state/context';
+import { useNav, useTheme, type Params } from '../state/context';
 import { IdentityBadge } from '../ui/IdentityBadge';
 import { catalogVersionOf, identityFromSeed } from '../ui/identity';
 import { emotePlainText } from '../ui/emote';
@@ -90,6 +94,7 @@ import { Icon } from '../ui/icons';
 import { useEditorialArt, Kicker, Muted, SectionTitle } from '../ui/editorial';
 import { PlayerAvatar } from '../ui/PlayerAvatar';
 import { TutorialAnchor } from '../ui/tutorialAnchors';
+import { NotificationBell } from '../ui/NotificationBell';
 import { avatarUrlForUser, friendIsOnline } from '../state/avatar';
 import { displayFamily } from '../ui/theme';
 import {
@@ -122,7 +127,7 @@ import {
 } from '../ui/kit';
 import { divisionLabel, dateOnly, formatTime, number, shortDateTime } from '../ui/datetime';
 import { Text } from '../ui/text';
-import type { ScreenDef } from './types';
+import type { ScreenDef, ScreenProps } from './types';
 
 function apiErrorCode(error: unknown): string {
   return error instanceof ApiError ? error.code : '';
@@ -252,7 +257,6 @@ function Friends() {
     blocks,
     socialFailures,
     loadSocial,
-    unreadNotifications,
   } = useApp();
   const token = session?.accessToken ?? null;
   const { width: screenWidth } = useWindowDimensions();
@@ -612,37 +616,7 @@ function Friends() {
           </Text>
         </Pressable>
       </TutorialAnchor>
-      <View>
-        <IconBtn icon="bell" label="Notificações" go="notifications" />
-        {unreadNotifications > 0 ? (
-          <View
-            pointerEvents="none"
-            style={{
-              position: 'absolute',
-              top: -3,
-              right: -3,
-              minWidth: 18,
-              height: 18,
-              borderRadius: 9,
-              paddingHorizontal: 4,
-              backgroundColor: palette.lime,
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <Text
-              style={{
-                color: palette.brandInk,
-                fontSize: 10,
-                fontWeight: '900',
-                fontVariant: ['tabular-nums'],
-              }}
-            >
-              {unreadNotifications > 9 ? '9+' : unreadNotifications}
-            </Text>
-          </View>
-        ) : null}
-      </View>
+      <NotificationBell />
     </View>
   );
 
@@ -5561,7 +5535,7 @@ type ClanInviteBlock = {
   retryable?: boolean;
 };
 
-function Notifications() {
+export function NotificationsPanel({ closeOverlay }: ScreenProps) {
   const { palette } = useTheme();
   const nav = useNav();
   const {
@@ -5583,11 +5557,20 @@ function Notifications() {
   const [inviteErrors, setInviteErrors] = useState<Record<string, string>>({});
   const [inviteBlocks, setInviteBlocks] = useState<Record<string, ClanInviteBlock>>({});
   const [joined, setJoined] = useState<{ id: string; clanName: string }[]>([]);
-  const [refreshing, setRefreshing] = useState(false);
   const inviteLock = useRef<string | null>(null);
-  const refreshingLock = useRef(false);
   const mounted = useRef(true);
   const actionsLocked = inviteBusy !== null;
+
+  // A central só vive no overlay global: fecha o sheet e só então navega, para
+  // o overlay não ficar por cima da tela de destino. Fora do overlay (uso
+  // direto futuro) navega normalmente.
+  const navigate = (id: string, params?: Params) => {
+    if (closeOverlay) {
+      closeOverlay(() => nav.go(id, params));
+      return;
+    }
+    nav.go(id, params);
+  };
 
   useEffect(() => {
     mounted.current = true;
@@ -5647,27 +5630,6 @@ function Notifications() {
       setFailed(feed.status === 'rejected');
       setLoading(false);
     });
-  };
-
-  // Pull-to-refresh mantém a lista atual na tela enquanto busca; só o indicador
-  // nativo aparece. Em falha, o conteúdo anterior continua visível.
-  const refresh = async () => {
-    if (refreshingLock.current) {
-      return;
-    }
-    refreshingLock.current = true;
-    setRefreshing(true);
-    try {
-      const [feed] = await Promise.allSettled([loadNotifications(), loadInvites()]);
-      if (mounted.current) {
-        setFailed(feed.status === 'rejected');
-      }
-    } finally {
-      refreshingLock.current = false;
-      if (mounted.current) {
-        setRefreshing(false);
-      }
-    }
   };
 
   const clearInviteState = (inviteId: string) => {
@@ -5822,15 +5784,15 @@ function Notifications() {
     const data = item.data ?? {};
     const matchId = typeof data.match_id === 'string' ? data.match_id : undefined;
     if (item.kind.includes('booking')) {
-      nav.go('booking-history');
+      navigate('booking-history');
       return;
     }
     if (item.kind.startsWith('moderation')) {
-      nav.go('moderation-status');
+      navigate('moderation-status');
       return;
     }
     if (item.kind.includes('result')) {
-      nav.go('result-review', matchId ? { matchId } : undefined);
+      navigate('result-review', matchId ? { matchId } : undefined);
       return;
     }
     // Convite de clã é tratado antes de `invite`: ele tem ação própria na
@@ -5839,7 +5801,7 @@ function Notifications() {
       if (item.kind.includes('invite')) {
         return;
       }
-      nav.go('clan');
+      navigate('clan');
       return;
     }
     if (item.kind.includes('invite')) {
@@ -5849,80 +5811,54 @@ function Notifications() {
           : typeof data.id === 'string'
             ? data.id
             : undefined;
-      nav.go('lobby-invite-received', inviteId ? { inviteId } : undefined);
+      navigate('lobby-invite-received', inviteId ? { inviteId } : undefined);
       return;
     }
     if (item.kind.includes('match') || item.kind.includes('lobby')) {
-      nav.go('lobby-detail', matchId ? { matchId } : undefined);
+      navigate('lobby-detail', matchId ? { matchId } : undefined);
       return;
     }
     // Fallback para `kind`/`data` conhecidos que não caíram nas regras acima
     // (ex.: `friend_accepted`). `notifications` é a própria central: não navega.
     const route = notificationRouteFor({ ...data, kind: item.kind });
-    if (route && route.screen !== 'notifications') {
-      nav.go(route.screen, Object.keys(route.params).length ? route.params : undefined);
+    if (route && route.screen !== NOTIFICATIONS_OVERLAY_ID) {
+      navigate(route.screen, Object.keys(route.params).length ? route.params : undefined);
     }
   };
 
   if (loading) {
-    return (
-      <Page brandHeader title="Notificações">
-        <LoadingState label="Buscando notificações." variant="list" />
-      </Page>
-    );
+    return <LoadingState label="Buscando notificações." variant="list" />;
   }
 
   if (failed && invitesFailed) {
     return (
-      <Page brandHeader title="Notificações">
-        <StateScreen
-          icon="wifi-off"
-          title="Não foi possível carregar as notificações"
-          text="Verifique a conexão e tente novamente. Seu histórico continua salvo."
-          actions={
-            <Btn tone="primary" onPress={retry}>
-              Tentar novamente
-            </Btn>
-          }
-        />
-      </Page>
+      <StateScreen
+        icon="wifi-off"
+        title="Não foi possível carregar as notificações"
+        text="Verifique a conexão e tente novamente. Seu histórico continua salvo."
+        actions={
+          <Btn tone="primary" onPress={retry}>
+            Tentar novamente
+          </Btn>
+        }
+      />
     );
   }
 
   if (!notifications.length && !invites.length && !joined.length && !invitesFailed && !failed) {
     return (
-      <Page
-        title="Notificações"
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={() => void refresh()}
-            tintColor={palette.ink}
-            colors={[palette.ink]}
-          />
-        }
-      >
-        <EmptyState
-          title="Nenhuma notificação"
-          text="Prazos, reservas, convites e resultados aparecem aqui."
-        />
-      </Page>
+      <EmptyState
+        title="Nenhuma notificação"
+        text="Prazos, reservas, convites e resultados aparecem aqui."
+      />
     );
   }
 
   return (
-    <Page
-      title="Notificações"
-      sub={unreadNotifications > 0 ? `${unreadNotifications} não lidas` : 'Tudo em dia'}
-      refreshControl={
-        <RefreshControl
-          refreshing={refreshing}
-          onRefresh={() => void refresh()}
-          tintColor={palette.ink}
-          colors={[palette.ink]}
-        />
-      }
-    >
+    <>
+      <Txt variant="tiny">
+        {unreadNotifications > 0 ? `${unreadNotifications} não lidas` : 'Tudo em dia'}
+      </Txt>
       <Row between>
         <Txt variant="h3">Convites de clã{invites.length > 0 ? ` (${invites.length})` : ''}</Txt>
         {invitesFailed ? (
@@ -5945,7 +5881,7 @@ function Notifications() {
         <Card key={`joined-${item.id}`}>
           <Txt variant="sub">Você entrou no clã {item.clanName}.</Txt>
           <Row style={{ marginTop: 8 }}>
-            <Btn tone="primary" small block={false} onPress={() => nav.go('clan')}>
+            <Btn tone="primary" small block={false} onPress={() => navigate('clan')}>
               Abrir clã
             </Btn>
           </Row>
@@ -5985,7 +5921,7 @@ function Notifications() {
                     </Txt>
                   ) : null}
                   {blocked?.showClan ? (
-                    <TextBtn onPress={() => nav.go('clan')}>Ver meu clã</TextBtn>
+                    <TextBtn onPress={() => navigate('clan')}>Ver meu clã</TextBtn>
                   ) : null}
                   {!blocked || !blocked.hideActions ? (
                     <BtnRow>
@@ -6092,7 +6028,7 @@ function Notifications() {
           </CardList>
         </>
       ) : null}
-    </Page>
+    </>
   );
 }
 
@@ -7276,7 +7212,11 @@ export const socialScreens: ScreenDef[] = [
   { id: 'clan-chat', tab: 'social', immersive: true, render: () => <ClanChat /> },
   { id: 'clan-ranking', tab: 'social', render: () => <ClanRanking /> },
   { id: 'ranking', tab: 'social', immersive: true, render: () => <Ranking /> },
-  { id: 'notifications', tab: 'social', render: () => <Notifications /> },
+  {
+    id: NOTIFICATIONS_OVERLAY_ID,
+    overlay: { title: NOTIFICATIONS_OVERLAY_TITLE },
+    render: (props) => <NotificationsPanel {...props} />,
+  },
   { id: 'report-profile', tab: 'social', render: () => <ReportProfile /> },
   { id: 'report-message', tab: 'social', render: () => <ReportMessage /> },
   { id: 'moderation-status', tab: 'social', render: () => <ModerationStatus /> },

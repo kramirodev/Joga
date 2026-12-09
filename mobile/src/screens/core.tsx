@@ -55,6 +55,7 @@ import { AddWindowSheet } from '../ui/AddWindowSheet';
 import { DateField } from '../ui/DateField';
 import { TimeField } from '../ui/TimeField';
 import { TutorialAnchor } from '../ui/tutorialAnchors';
+import { NotificationBell } from '../ui/NotificationBell';
 import {
   Badge,
   Btn,
@@ -178,7 +179,6 @@ function Home() {
     missions,
     hydrated,
     session,
-    unreadNotifications,
     queue,
     catalog,
     cacheFailed,
@@ -334,37 +334,7 @@ function Home() {
           {keyLabel}
         </Text>
       </Pressable>
-      <View>
-        <IconBtn icon="bell" label="Notificações" go="notifications" />
-        {unreadNotifications > 0 ? (
-          <View
-            pointerEvents="none"
-            style={{
-              position: 'absolute',
-              top: -3,
-              right: -3,
-              minWidth: 18,
-              height: 18,
-              borderRadius: 9,
-              paddingHorizontal: 4,
-              backgroundColor: palette.lime,
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <Text
-              style={{
-                color: palette.brandInk,
-                fontSize: 10,
-                fontWeight: '900',
-                fontVariant: ['tabular-nums'],
-              }}
-            >
-              {unreadNotifications > 9 ? '9+' : unreadNotifications}
-            </Text>
-          </View>
-        ) : null}
-      </View>
+      <NotificationBell />
     </View>
   );
   if (session && !hydrated) {
@@ -2283,6 +2253,7 @@ function ProfileMe() {
         brandHeader
         rightNode={
           <View style={{ flexDirection: 'row', gap: 8 }}>
+            <NotificationBell />
             <IconBtn icon="share" label="Compartilhar cartão" onPress={() => setShareOpen(true)} />
             <TutorialAnchor id="profile-settings">
               <IconBtn icon="gear" label="Configurações" go="settings" />
