@@ -43,6 +43,9 @@ import type {
   FinanceEventListResponse,
   FinanceExportFile,
   GeocodingPrecision,
+  InsightsFamilyDetail,
+  InsightsFamilyIndex,
+  InsightsFamilyRequestFilters,
   InsightsOverviewFilters,
   InsightsOverviewResponse,
   MarkAllReadResponse,
@@ -504,6 +507,20 @@ function insightsQuery(filters: InsightsOverviewFilters): URLSearchParams {
   if (filters.sport) query.set("sport", filters.sport);
   if (filters.city) query.set("city", filters.city);
   if (filters.mode) query.set("mode", filters.mode);
+  return query;
+}
+
+/**
+ * Query de uma família de insights. `from`/`to` são obrigatórios no contrato;
+ * `organization_id` só é enviado quando a família suporta o filtro.
+ */
+function insightsFamilyQuery(filters: InsightsFamilyRequestFilters): URLSearchParams {
+  const query = new URLSearchParams();
+  if (filters.from) query.set("from", filters.from);
+  if (filters.to) query.set("to", filters.to);
+  if (filters.organizationId) query.set("organization_id", filters.organizationId);
+  if (filters.limit !== undefined) query.set("limit", String(filters.limit));
+  if (filters.offset !== undefined) query.set("offset", String(filters.offset));
   return query;
 }
 
@@ -1734,6 +1751,29 @@ export const api = {
     const suffix = query.toString();
     return request<InsightsOverviewResponse>(
       `/admin/insights/overview${suffix ? `?${suffix}` : ""}`,
+    );
+  },
+
+  /**
+   * Índice das seis famílias de insights. É estático em relação ao período;
+   * o painel busca uma vez por sessão e usa a disponibilidade para as abas.
+   */
+  getAdminInsightsFamilies(): Promise<InsightsFamilyIndex> {
+    return request<InsightsFamilyIndex>("/admin/insights/families");
+  },
+
+  /**
+   * Agregação de uma família. O backend devolve todas as métricas catalogadas,
+   * com `available: false` e `reason` quando a fonte não existe.
+   */
+  getAdminInsightsFamily(
+    family: string,
+    filters: InsightsFamilyRequestFilters = {},
+  ): Promise<InsightsFamilyDetail> {
+    const query = insightsFamilyQuery(filters);
+    const suffix = query.toString();
+    return request<InsightsFamilyDetail>(
+      `/admin/insights/families/${encodeURIComponent(family)}${suffix ? `?${suffix}` : ""}`,
     );
   },
 };
