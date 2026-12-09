@@ -10,31 +10,31 @@ import { insigniaArtKey } from '../state/insignias';
  * moldura vazada do perfil. A insígnia é usada nos quadros e na lista.
  */
 export const ELO_ART: Record<string, ImageSourcePropType> = {
-  iniciado: require('../../assets/elos/iniciado.png'),
-  competidor: require('../../assets/elos/competidor.png'),
-  campeao: require('../../assets/elos/campeao.png'),
-  coroado: require('../../assets/elos/coroado.png'),
-  lenda: require('../../assets/elos/lenda.png'),
-  'em-colocacao': require('../../assets/elos/em-colocacao.png'),
+  iniciado: require('../../assets/elos/iniciado.webp'),
+  competidor: require('../../assets/elos/competidor.webp'),
+  campeao: require('../../assets/elos/campeao.webp'),
+  coroado: require('../../assets/elos/coroado.webp'),
+  lenda: require('../../assets/elos/lenda.webp'),
+  'em-colocacao': require('../../assets/elos/em-colocacao.webp'),
 };
 
 export const EMBLEM_ART: Record<string, ImageSourcePropType> = {
-  iniciado: require('../../assets/emblemas/iniciado.png'),
-  competidor: require('../../assets/emblemas/competidor.png'),
-  campeao: require('../../assets/emblemas/campeao.png'),
-  coroado: require('../../assets/emblemas/coroado.png'),
-  lenda: require('../../assets/emblemas/lenda.png'),
-  'em-colocacao': require('../../assets/emblemas/em-colocacao.png'),
+  iniciado: require('../../assets/emblemas/iniciado.webp'),
+  competidor: require('../../assets/emblemas/competidor.webp'),
+  campeao: require('../../assets/emblemas/campeao.webp'),
+  coroado: require('../../assets/emblemas/coroado.webp'),
+  lenda: require('../../assets/emblemas/lenda.webp'),
+  'em-colocacao': require('../../assets/emblemas/em-colocacao.webp'),
 };
 
 export const INSIGNIA_ART: Record<string, ImageSourcePropType> = {
-  trono: require('../../assets/insignias/trono.png'),
-  estandarte: require('../../assets/insignias/estandarte.png'),
-  'cacador-de-gigantes': require('../../assets/insignias/cacador-de-gigantes.png'),
-  coringa: require('../../assets/insignias/coringa.png'),
-  'palavra-dada': require('../../assets/insignias/palavra-dada.png'),
-  fundador: require('../../assets/insignias/fundador.png'),
-  'o-honrado': require('../../assets/insignias/o-honrado.png'),
+  trono: require('../../assets/insignias/trono.webp'),
+  estandarte: require('../../assets/insignias/estandarte.webp'),
+  'cacador-de-gigantes': require('../../assets/insignias/cacador-de-gigantes.webp'),
+  coringa: require('../../assets/insignias/coringa.webp'),
+  'palavra-dada': require('../../assets/insignias/palavra-dada.webp'),
+  fundador: require('../../assets/insignias/fundador.webp'),
+  'o-honrado': require('../../assets/insignias/o-honrado.webp'),
 };
 
 /** Ordem local das artes, usada só como prévia quando o servidor não responde. */

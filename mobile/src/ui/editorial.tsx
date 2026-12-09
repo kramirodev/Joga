@@ -24,12 +24,12 @@ const ART: Record<'light' | 'dark', Record<EditorialArtKey, ImageSourcePropType>
   light: {
     home: require('../../assets/editorial/light/home.png'),
     queue: require('../../assets/editorial/light/queue.png'),
-    matches: require('../../assets/editorial/light/matches.png'),
+    matches: require('../../assets/editorial/light/matches.webp'),
     pass: require('../../assets/editorial/light/pass.png'),
-    social: require('../../assets/editorial/light/social.png'),
+    social: require('../../assets/editorial/light/social.webp'),
     socialAlt: require('../../assets/editorial/light/social-alt.png'),
     ranking: require('../../assets/editorial/light/ranking.png'),
-    wallet: require('../../assets/editorial/light/wallet.png'),
+    wallet: require('../../assets/editorial/light/wallet.webp'),
   },
   dark: {
     home: require('../../assets/editorial/dark/home.png'),
