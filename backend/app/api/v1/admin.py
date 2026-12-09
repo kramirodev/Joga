@@ -190,6 +190,26 @@ def _sport_error(exc: Exception) -> HTTPException:
     raise exc
 
 
+def _audit_implicit_sport_activation(
+    session: Session,
+    *,
+    sport: Sport,
+    actor_user_id: UUID,
+    reason: str,
+) -> None:
+    """Registra a publicação do esporte causada por um formato ativo."""
+
+    record_audit(
+        session,
+        actor_user_id=actor_user_id,
+        action="admin.sport.activate",
+        resource_type="sport",
+        resource_id=sport.id,
+        reason=reason,
+        details={"slug": sport.slug, "via": "format"},
+    )
+
+
 def _pricing_error(exc: Exception) -> HTTPException:
     if isinstance(exc, PricingModeRequired):
         return _error(status.HTTP_422_UNPROCESSABLE_CONTENT, "pricing_mode_required")
@@ -559,9 +579,12 @@ def add_admin_sport_format(
     session: Annotated[Session, Depends(get_session)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> AdminSportFormatView:
-    """Adiciona formato ativo; exige preço em todas as faixas ativas."""
+    """Adiciona formato ativo; exige preço e publica o esporte se oculto."""
 
+    reason = clean_reason(payload.reason)
     try:
+        sport = get_sport(session, slug)
+        sport_was_active = sport.active
         row = add_format(
             session,
             slug=slug,
@@ -582,15 +605,23 @@ def add_admin_sport_format(
             action="admin.sport.format.create",
             resource_type="sport_format",
             resource_id=row.id,
-            reason=clean_reason(payload.reason),
+            reason=reason,
             details={
                 "sport_slug": slug,
                 "format_slug": row.slug,
                 "team_size": row.team_size,
                 "version": row.version,
+                "sport_activated": not sport_was_active and sport.active,
                 "ip_hash": request_ip_hash(request, settings),
             },
         )
+        if not sport_was_active and sport.active:
+            _audit_implicit_sport_activation(
+                session,
+                sport=sport,
+                actor_user_id=admin.user_id,
+                reason=reason,
+            )
         session.commit()
     except Exception as exc:  # noqa: BLE001
         session.rollback()
@@ -615,6 +646,7 @@ def update_admin_sport_format(
 
     try:
         sport = get_sport(session, slug)
+        sport_was_active = sport.active
         before = _format_snapshot(get_format(session, sport, format_id))
         row = update_format(
             session,
@@ -635,20 +667,30 @@ def update_admin_sport_format(
             for key in before
             if before[key] != after[key]
         }
+        reason = clean_reason(payload.reason)
+        sport_activated = payload.active is True and not sport_was_active and sport.active
         record_audit(
             session,
             actor_user_id=admin.user_id,
             action="admin.sport.format.update",
             resource_type="sport_format",
             resource_id=row.id,
-            reason=clean_reason(payload.reason),
+            reason=reason,
             details={
                 "sport_slug": slug,
                 "format_slug": row.slug,
                 "changed": changed,
+                "sport_activated": sport_activated,
                 "ip_hash": request_ip_hash(request, settings),
             },
         )
+        if sport_activated:
+            _audit_implicit_sport_activation(
+                session,
+                sport=sport,
+                actor_user_id=admin.user_id,
+                reason=reason,
+            )
         session.commit()
     except Exception as exc:  # noqa: BLE001
         session.rollback()
@@ -669,22 +711,35 @@ def activate_admin_sport_format(
     session: Annotated[Session, Depends(get_session)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> AdminSportFormatView:
+    """Ativa o formato e publica o esporte se ele estava inativo."""
+    reason = clean_reason(payload.reason)
     try:
+        sport = get_sport(session, slug)
+        sport_was_active = sport.active
         row = activate_format(session, slug=slug, format_id=format_id)
+        sport_activated = not sport_was_active and sport.active
         record_audit(
             session,
             actor_user_id=admin.user_id,
             action="admin.sport.format.activate",
             resource_type="sport_format",
             resource_id=row.id,
-            reason=clean_reason(payload.reason),
+            reason=reason,
             details={
                 "sport_slug": slug,
                 "format_slug": row.slug,
                 "active": True,
+                "sport_activated": sport_activated,
                 "ip_hash": request_ip_hash(request, settings),
             },
         )
+        if sport_activated:
+            _audit_implicit_sport_activation(
+                session,
+                sport=sport,
+                actor_user_id=admin.user_id,
+                reason=reason,
+            )
         session.commit()
     except Exception as exc:  # noqa: BLE001
         session.rollback()
