@@ -217,6 +217,11 @@ class Settings(BaseSettings):
     matchmaking_trust_band_expand_minutes: int = Field(default=3, ge=0, le=1440)
     matchmaking_trust_band_any_minutes: int = Field(default=8, ge=0, le=1440)
 
+    # Confiabilidade comercial da quadra (ADR 0090 §5.4). A implementação entra
+    # por flag, em sombra e desligada por padrão: nenhum efeito em descoberta ou
+    # matchmaking até a ativação explícita. A leitura/admin continua funcionando.
+    venue_trust_enforcement_enabled: bool = False
+
     # Fotos de quadra (Fase 12A). O storage local é privado e não é servido
     # estaticamente; produção exige decisão de storage de objetos.
     media_root: str = Field(default="var/media", min_length=1, max_length=500)

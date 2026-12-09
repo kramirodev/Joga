@@ -22,6 +22,7 @@ from app.modules.closed_lobbies.models import (
     ClosedLobbyParticipant,
 )
 from app.modules.closed_lobbies.service import ClosedLobbyService, ticket_balance
+from app.modules.identity.clock import ensure_utc
 from app.modules.identity.sessions import AuthenticatedSession
 from app.modules.matchmaking.models import Lobby, QueueEntry
 from app.modules.matchmaking.service import (
@@ -35,6 +36,8 @@ from app.modules.matchmaking.service import (
     RankedRestricted,
     RegionRequired,
 )
+from app.modules.venue_trust.scoring import BASE_SCORE
+from app.modules.venue_trust.service import VenueTrustService
 
 router = APIRouter(prefix="/matchmaking", tags=["matchmaking"])
 
@@ -218,10 +221,52 @@ def _entry_response(session: Session, entry: QueueEntry) -> QueueEntryResponse:
     )
 
 
+def _trust_ordered_suggestions(
+    session: Session,
+    lobbies: list[ClosedLobby],
+) -> list[ClosedLobby]:
+    """Aplica o score da quadra só como desempate estável entre compatíveis.
+
+    Chamado apenas com ``venue_trust_enforcement_enabled`` ligado. Os critérios
+    duros continuam sendo aplicados por ``suggestions`` (formato, janela,
+    status, vaga). A chave primária existente de ``suggestions`` é
+    ``scheduled_start_at``; este passo a preserva e usa o score somente quando
+    o horário empata. Não remove nem relaxa candidato. Sem score próprio, o
+    valor neutro é ``BASE_SCORE``.
+    """
+
+    venue_ids = {lobby.venue_id for lobby in lobbies if lobby.venue_id is not None}
+    space_ids = {lobby.space_id for lobby in lobbies if lobby.space_id is not None}
+    trust = VenueTrustService(session)
+    venue_scores = trust.venue_scores(venue_ids)
+    space_scores = trust.space_scores(space_ids)
+
+    def score_for(lobby: ClosedLobby) -> float:
+        if lobby.space_id is not None:
+            space_score = space_scores.get(lobby.space_id)
+            if space_score is not None:
+                return space_score
+        if lobby.venue_id is not None:
+            aggregate = venue_scores.get(lobby.venue_id)
+            if aggregate is not None and aggregate.has_own_score:
+                return aggregate.score
+        return BASE_SCORE
+
+    return sorted(
+        lobbies,
+        key=lambda lobby: (
+            ensure_utc(lobby.scheduled_start_at),
+            -score_for(lobby),
+            str(lobby.id),
+        ),
+    )
+
+
 @router.get("/lobby-suggestions", response_model=list[LobbySuggestionView])
 def lobby_suggestions(
     current: Annotated[AuthenticatedSession, Depends(get_current_session)],
     session: Annotated[Session, Depends(get_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
     format_id: Annotated[UUID | None, Query()] = None,
     mode: Annotated[Mode, Query()] = "casual",
     starts_after: Annotated[datetime | None, Query()] = None,
@@ -232,7 +277,10 @@ def lobby_suggestions(
 
     Só ``AUTO`` e ``APPROVAL`` aparecem. ``AUTO`` pode encaixar direto;
     ``APPROVAL`` apenas sinaliza que o jogador pode pedir entrada. Ranqueada
-    devolve lista vazia: lobby fechado nunca participa de ranqueada.
+    devolve lista vazia: lobby fechado nunca participa de ranqueada. O
+    desempate por confiabilidade da quadra só vale com
+    ``JOGA_VENUE_TRUST_ENFORCEMENT_ENABLED`` ligada (ADR 0090 §5.4, desligada
+    por padrão); desligada, a ordem é a de ``suggestions``.
     """
 
     if mode != "casual":
@@ -245,6 +293,8 @@ def lobby_suggestions(
     )
     if not lobbies:
         return []
+    if settings.venue_trust_enforcement_enabled:
+        lobbies = _trust_ordered_suggestions(session, lobbies)
     summaries = lobby_summaries(session, lobbies)
     lobby_ids = [lobby.id for lobby in lobbies]
     member_ids = set(

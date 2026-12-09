@@ -25,6 +25,8 @@ from app.modules.organizations.models import Organization, OrganizationVenue
 from app.modules.pricing.models import PricingBand, PricingBandTicket
 from app.modules.pricing.service import PricingBandError, tickets_for
 from app.modules.profile.models import Sport, SportFormat, UserRegion
+from app.modules.venue_trust.aggregation import is_discoverable
+from app.modules.venue_trust.service import VenueTrustService
 from app.modules.venues.models import (
     VenueAvailability,
     VenueBlackout,
@@ -202,6 +204,8 @@ class VenueDiscoveryService:
         sport_id: uuid.UUID | None = None,
         covered: bool | None = None,
         max_distance_km: int | None = None,
+        include_below_cut: bool = False,
+        enforce_trust: bool = False,
     ) -> VenueCardPage:
         """Vitrine filtrada **no servidor**, antes da paginação.
 
@@ -214,6 +218,14 @@ class VenueDiscoveryService:
         ``422 region_required`` é mais honesto do que devolver uma lista sem
         saber a origem. Estabelecimentos sem coordenada não entram quando o
         filtro de distância está ativo.
+
+        O corte de confiabilidade só vale com ``enforce_trust=True`` (flag
+        ``JOGA_VENUE_TRUST_ENFORCEMENT_ENABLED``, ADR 0090 §5.4, desligada por
+        padrão). Quando ativo, estabelecimento com score derivado próprio abaixo
+        de 30 fica fora da lista; ``include_below_cut`` é a alternativa aditiva
+        e explícita para incluí-lo. O link direto do detalhe e a reserva
+        continuam independentes deste corte. Nenhum campo do payload expõe o
+        score.
         """
         if page < 1:
             raise DiscoveryInvalid("page_invalid")
@@ -317,6 +329,15 @@ class VenueDiscoveryService:
                 str(item[0].id),
             )
         )
+        if enforce_trust and not include_below_cut and candidates:
+            trust_scores = VenueTrustService(self.session).venue_scores(
+                [venue.id for venue, _, _ in candidates]
+            )
+            candidates = [
+                candidate
+                for candidate in candidates
+                if is_discoverable(trust_scores.get(candidate[0].id))
+            ]
 
         total = len(candidates)
         start = (page - 1) * page_size
