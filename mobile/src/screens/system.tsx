@@ -15,7 +15,8 @@ import {
   privacyExportMessage,
   privacyExportSummaryText,
 } from '../state/privacy';
-import { Icon } from '../ui/icons';
+import { Icon, type IconName } from '../ui/icons';
+import { SectionTitle } from '../ui/editorial';
 import {
   Badge,
   Btn,
@@ -41,108 +42,149 @@ import { Text } from '../ui/text';
 import { CardThemePicker } from '../ui/CardThemePicker';
 import type { ScreenDef } from './types';
 
+type SettingsItem = {
+  icon: IconName;
+  title: string;
+  sub: string;
+  go?: string;
+  tutorial?: boolean;
+};
+
 function Settings() {
   const nav = useNav();
   const { palette } = useTheme();
-  const items = [
+  const sections: { title: string; items: SettingsItem[] }[] = [
     {
-      icon: 'bolt' as const,
-      title: 'Personalização',
-      sub: 'Temas, densidade, home, sons e háptica',
-      go: 'customization',
+      title: 'Conta',
+      items: [
+        {
+          icon: 'user',
+          title: 'Editar perfil',
+          sub: 'Nome, foto, insígnias e card',
+          go: 'profile-edit',
+        },
+        {
+          icon: 'mail',
+          title: 'E-mail e senha',
+          sub: 'E-mail de login, senha e recuperação',
+          go: 'credentials',
+        },
+      ],
     },
     {
-      icon: 'user' as const,
-      title: 'Conta e perfil',
-      sub: 'Nome, tag e e-mail',
-      go: 'profile-edit',
+      title: 'Preferências',
+      items: [
+        {
+          icon: 'bolt',
+          title: 'Aparência',
+          sub: 'Tema, card, sons e háptica',
+          go: 'customization',
+        },
+        {
+          icon: 'chat',
+          title: 'Notificações',
+          sub: 'Avisos de partidas, pagamentos e social',
+          go: 'notifications',
+        },
+        {
+          icon: 'eye',
+          title: 'Acessibilidade',
+          sub: 'Fonte, movimento e alvos',
+          go: 'accessibility',
+        },
+      ],
     },
     {
-      icon: 'wallet' as const,
-      title: 'Monetização',
-      sub: 'Requisições e reembolsos',
-      go: 'monetization',
-    },
-    {
-      icon: 'chat' as const,
-      title: 'Notificações',
-      sub: 'Prazos, partidas, pagamentos e social',
-      go: 'notifications',
-    },
-    {
-      icon: 'eye' as const,
       title: 'Privacidade',
-      sub: 'Convites, região e bloqueios',
-      go: 'privacy',
+      items: [
+        {
+          icon: 'eye',
+          title: 'Privacidade',
+          sub: 'Convites, região, histórico e bloqueios',
+          go: 'privacy',
+        },
+        {
+          icon: 'shield',
+          title: 'Segurança e dispositivos',
+          sub: 'Passkeys, dispositivos e sessões',
+          go: 'security',
+        },
+        {
+          icon: 'download',
+          title: 'Privacidade e dados',
+          sub: 'Exportar e apagar seus dados',
+          go: 'privacy-data',
+        },
+      ],
     },
     {
-      icon: 'eye' as const,
-      title: 'Acessibilidade',
-      sub: 'Fonte, movimento e alvos',
-      go: 'accessibility',
-    },
-    {
-      icon: 'shield' as const,
-      title: 'Segurança',
-      sub: 'Passkeys, dispositivos e sessões',
-      go: 'security',
-    },
-    {
-      icon: 'mail' as const,
-      title: 'Credenciais de login',
-      sub: 'E-mail que autentica a conta',
-      go: 'credentials',
-    },
-    {
-      icon: 'download' as const,
-      title: 'Privacidade e dados',
-      sub: 'Exportar e apagar seus dados',
-      go: 'privacy-data',
-    },
-    {
-      icon: 'info' as const,
-      title: 'Termos e privacidade',
-      sub: 'Termos, privacidade e cancelamento',
-      go: 'terms-privacy',
-    },
-    {
-      icon: 'chat' as const,
       title: 'Ajuda e suporte',
-      sub: 'Contestação, moderação e pagamentos',
-      go: 'support',
-    },
-    {
-      icon: 'info' as const,
-      title: 'Sobre o JOGA',
-      sub: 'Versão, licenças e ambiente',
-      go: 'about',
+      items: [
+        {
+          icon: 'chat',
+          title: 'Central de ajuda',
+          sub: 'Prazos, contestação e moderação',
+          go: 'support',
+        },
+        {
+          icon: 'home',
+          title: 'Rever tutorial',
+          sub: 'Passo a passo das telas principais',
+          tutorial: true,
+        },
+        {
+          icon: 'info',
+          title: 'Termos e privacidade',
+          sub: 'Termos, privacidade e cancelamento',
+          go: 'terms-privacy',
+        },
+        {
+          icon: 'info',
+          title: 'Sobre o JOGA',
+          sub: 'Versão e licenças',
+          go: 'about',
+        },
+      ],
     },
   ];
   return (
     <Page brandHeader title="Configurações">
-      <CardList>
-        {items.map((item, index) => (
-          <ListRow
-            key={item.title}
-            last={index === items.length - 1}
-            onPress={() => nav.go(item.go)}
-          >
-            <ListIcon icon={item.icon} />
-            <View style={{ flex: 1 }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
-                  {item.title}
-                </Text>
-              </View>
-              <Text style={{ fontSize: 13, color: palette.muted }}>{item.sub}</Text>
-            </View>
-            <Text style={{ color: palette.muted }}>›</Text>
-          </ListRow>
-        ))}
-      </CardList>
-      <Btn tone="ghost" icon="logout" modal="logout">
-        Sair da conta
-      </Btn>
+      {sections.map((section) => (
+        <View key={section.title} style={{ gap: 10 }}>
+          <SectionTitle>{section.title}</SectionTitle>
+          <CardList>
+            {section.items.map((item, index) => (
+              <ListRow
+                key={item.title}
+                last={index === section.items.length - 1}
+                onPress={() => {
+                  if (item.tutorial) {
+                    nav.startTutorial();
+                    return;
+                  }
+                  if (item.go) {
+                    nav.go(item.go);
+                  }
+                }}
+              >
+                <ListIcon icon={item.icon} />
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
+                    {item.title}
+                  </Text>
+                  <Text style={{ fontSize: 13, color: palette.muted }}>{item.sub}</Text>
+                </View>
+                <Text style={{ color: palette.muted }}>›</Text>
+              </ListRow>
+            ))}
+          </CardList>
+          {section.title === 'Conta' ? (
+            <Btn tone="ghost" icon="logout" modal="logout">
+              Sair da conta
+            </Btn>
+          ) : null}
+        </View>
+      ))}
     </Page>
   );
 }
@@ -571,12 +613,6 @@ function Privacy() {
             title: 'Bloqueios',
             sub: 'Gerencie a partir do perfil do jogador',
             go: 'friends',
-          },
-          {
-            icon: 'chat' as const,
-            title: 'Notificações',
-            sub: 'Prazos, partidas e social',
-            go: 'notifications',
           },
         ].map((item, index, all) => (
           <ListRow key={item.title} last={index === all.length - 1} onPress={() => nav.go(item.go)}>
@@ -1067,24 +1103,6 @@ function Support() {
   const { palette } = useTheme();
   const items = [
     {
-      icon: 'home' as const,
-      title: 'Rever o tutorial',
-      sub: 'Passo a passo das telas principais',
-      replay: true,
-    },
-    {
-      icon: 'lock' as const,
-      title: 'Privacidade e dados',
-      sub: 'Exportar e apagar seus dados',
-      go: 'privacy-data',
-    },
-    {
-      icon: 'clock' as const,
-      title: 'Prazos e faltas',
-      sub: 'Como os prazos funcionam',
-      toast: 'Conteúdo em implantação',
-    },
-    {
       icon: 'shield' as const,
       title: 'Restrição da fila ranqueada',
       sub: 'Contestar a restrição',
@@ -1098,9 +1116,9 @@ function Support() {
     },
     {
       icon: 'wallet' as const,
-      title: 'Pagamentos e reembolsos',
-      sub: 'Pix, ingressos e recibos',
-      go: 'booking-history',
+      title: 'Ingressos e pagamentos',
+      sub: 'Saldo, assinatura e recibos',
+      go: 'wallet',
     },
     {
       icon: 'alert' as const,
@@ -1116,19 +1134,7 @@ function Support() {
           <ListRow
             key={item.title}
             last={index === items.length - 1}
-            onPress={() => {
-              if ('replay' in item && item.replay) {
-                nav.startTutorial();
-                return;
-              }
-              if ('go' in item && typeof item.go === 'string') {
-                nav.go(item.go);
-                return;
-              }
-              if ('toast' in item && typeof item.toast === 'string') {
-                nav.toast(item.toast);
-              }
-            }}
+            onPress={() => nav.go(item.go)}
           >
             <ListIcon icon={item.icon} />
             <View style={{ flex: 1 }}>
@@ -1141,9 +1147,6 @@ function Support() {
           </ListRow>
         ))}
       </CardList>
-      <Btn tone="primary" icon="chat" disabled>
-        Atendimento em implantação
-      </Btn>
       <Notice tone="blue" icon="shield">
         Toda contestação gera registro e possibilidade de revisão humana.
       </Notice>
