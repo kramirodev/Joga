@@ -10,7 +10,7 @@ import { InsigniaMark } from './InsigniaMark';
 import { PlayerAvatar } from './PlayerAvatar';
 import { Text } from './text';
 import { displayFamily, space } from './theme';
-import { ThemeArt } from './themeArtView';
+import { ThemeArt, useThemeArtPrefetch } from './themeArtView';
 import { isSolidCardTheme, DEFAULT_CARD_THEME_ID, themeById } from './themes';
 import { ELO_ART, eloKeyForTier, INSIGNIA_ART } from './tierArt';
 
@@ -102,6 +102,9 @@ export function ProfileCard({
   // app (a mesma paleta da tela), mantendo o layout e o contraste.
   const solid = isSolidCardTheme(requestedCard);
   const theme = themeById(requestedCard);
+  // Aquece a arte do tema conhecido (próprio ou do perfil observado) antes da
+  // captura do cartão compartilhável; a chamada é deduplicada e não bloqueia.
+  useThemeArtPrefetch(solid ? null : theme.art);
   const palette = solid ? appPalette : theme.palette;
   const dark = solid ? appDark : theme.dark;
   const window = useWindowDimensions();

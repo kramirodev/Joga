@@ -135,7 +135,7 @@ function Welcome() {
   const artHeight = artWidth * artRatio;
   const artShiftUp = Math.round(height * 0.04);
   const scrimColor = dark ? palette.bg : authPhoto.scrim;
-  const authArt = require('../../assets/editorial/auth.png');
+  const authArt = require('../../assets/editorial/auth.webp');
   const startSignup = (method: 'signup-email' | 'signup-phone') => {
     setAuth({ purpose: 'registration' });
     nav.go(method);
