@@ -8,6 +8,7 @@ reserva e de agenda passam por aqui; nenhum cliente HTTP escreve evento.
 from __future__ import annotations
 
 import uuid
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -18,13 +19,21 @@ from sqlalchemy.orm import Session
 
 from app.modules.bookings.models import Booking
 from app.modules.identity.clock import ensure_utc, utcnow
+from app.modules.venue_trust.aggregation import (
+    SpaceTrustSample,
+    VenueTrustScore,
+    aggregate_venue_trust,
+)
 from app.modules.venue_trust.models import VenueTrustAccount, VenueTrustEvent
 from app.modules.venue_trust.scoring import (
+    ALGORITHM_VERSION,
     AVAILABILITY_FAILURE,
+    BASE_SCORE,
     BOOKING_COMPLETED_CLEAN,
     BOOKING_REF_SUFFIXES,
     CONTEST_UPHELD,
     EVENT_DELTAS,
+    MIN_QUALIFYING_EVENTS,
     NEGATIVE_EVENT_TYPES,
     ScoringEvent,
     VenueScore,
@@ -321,6 +330,83 @@ class VenueTrustService:
 
         events = self._scoring_events(venue_space_id)
         return score_for_venue(events, ensure_utc(now or utcnow()))
+
+    def space_scores(self, space_ids: Iterable[uuid.UUID]) -> dict[uuid.UUID, float]:
+        """Score atual das quadras pedidas, lido da conta derivada.
+
+        A conta é cache reconstruível do evento; esta leitura não grava nem
+        recalcula nada e ignora contas de outra versão da régua.
+        """
+
+        ids = tuple(dict.fromkeys(space_ids))
+        if not ids:
+            return {}
+        rows = self.session.execute(
+            select(VenueTrustAccount.venue_space_id, VenueTrustAccount.score).where(
+                VenueTrustAccount.venue_space_id.in_(ids),
+                VenueTrustAccount.algorithm_version == ALGORITHM_VERSION,
+            )
+        ).all()
+        return {space_id: float(score) for space_id, score in rows}
+
+    def venue_scores(
+        self,
+        venue_ids: Iterable[uuid.UUID],
+    ) -> dict[uuid.UUID, VenueTrustScore]:
+        """Score derivado dos estabelecimentos pedidos (§2.4 e §5.3).
+
+        A fonte é a conta da quadra; o estabelecimento é média ponderada por
+        eventos com *shrinkage* para a média da rede. Não existe tabela de score
+        por estabelecimento nem escrita: o valor é calculado na leitura.
+        """
+
+        ids = tuple(dict.fromkeys(venue_ids))
+        if not ids:
+            return {}
+        network = self._network_score()
+        samples: dict[uuid.UUID, list[SpaceTrustSample]] = {venue_id: [] for venue_id in ids}
+        rows = self.session.execute(
+            select(
+                VenueSpace.organization_venue_id,
+                VenueTrustAccount.venue_space_id,
+                VenueTrustAccount.score,
+                VenueTrustAccount.qualifying_events,
+            )
+            .join(
+                VenueTrustAccount,
+                VenueTrustAccount.venue_space_id == VenueSpace.id,
+            )
+            .where(
+                VenueSpace.organization_venue_id.in_(ids),
+                VenueTrustAccount.algorithm_version == ALGORITHM_VERSION,
+            )
+        ).all()
+        for venue_id, space_id, score, qualifying_events in rows:
+            samples[venue_id].append(
+                SpaceTrustSample(
+                    space_id=space_id,
+                    score=float(score),
+                    qualifying_events=int(qualifying_events),
+                )
+            )
+        return {
+            venue_id: aggregate_venue_trust(
+                samples[venue_id],
+                network_score=network,
+            )
+            for venue_id in ids
+        }
+
+    def _network_score(self) -> float:
+        """Média das quadras com amostra suficiente; ``BASE_SCORE`` sem rede."""
+
+        value = self.session.scalar(
+            select(func.avg(VenueTrustAccount.score)).where(
+                VenueTrustAccount.qualifying_events >= MIN_QUALIFYING_EVENTS,
+                VenueTrustAccount.algorithm_version == ALGORITHM_VERSION,
+            )
+        )
+        return float(value) if value is not None else BASE_SCORE
 
     def snapshot(
         self,
