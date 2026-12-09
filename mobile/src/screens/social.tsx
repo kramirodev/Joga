@@ -90,6 +90,7 @@ import { emotePlainText } from '../ui/emote';
 import { Icon } from '../ui/icons';
 import { useEditorialArt, Kicker, Muted, SectionTitle } from '../ui/editorial';
 import { PlayerAvatar } from '../ui/PlayerAvatar';
+import { TutorialAnchor } from '../ui/tutorialAnchors';
 import { avatarUrlForUser, friendIsOnline } from '../state/avatar';
 import { displayFamily } from '../ui/theme';
 import {
@@ -593,21 +594,25 @@ function Friends() {
 
   const headerActions = (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-      <Pressable
-        onPress={() => nav.go('add-friend')}
-        accessibilityRole="button"
-        style={({ pressed }) => ({
-          paddingHorizontal: 14,
-          paddingVertical: 8,
-          borderRadius: 999,
-          backgroundColor: palette.lime,
-          opacity: pressed ? 0.85 : 1,
-        })}
-      >
-        <Text style={{ fontSize: 12, lineHeight: 15, fontWeight: '800', color: palette.brandInk }}>
-          + Adicionar amigo
-        </Text>
-      </Pressable>
+      <TutorialAnchor id="social-add">
+        <Pressable
+          onPress={() => nav.go('add-friend')}
+          accessibilityRole="button"
+          style={({ pressed }) => ({
+            paddingHorizontal: 14,
+            paddingVertical: 8,
+            borderRadius: 999,
+            backgroundColor: palette.lime,
+            opacity: pressed ? 0.85 : 1,
+          })}
+        >
+          <Text
+            style={{ fontSize: 12, lineHeight: 15, fontWeight: '800', color: palette.brandInk }}
+          >
+            + Adicionar amigo
+          </Text>
+        </Pressable>
+      </TutorialAnchor>
       <View>
         <IconBtn icon="bell" label="Notificações" go="notifications" />
         {unreadNotifications > 0 ? (
@@ -733,7 +738,9 @@ function Friends() {
         ))}
       </View>
 
-      <LobbyEntryCard />
+      <TutorialAnchor id="social-lobbies">
+        <LobbyEntryCard />
+      </TutorialAnchor>
 
       {loading ? (
         <LoadingState label="Buscando seus amigos." variant="social" />
@@ -758,18 +765,20 @@ function Friends() {
               <TextBtn onPress={() => void refresh()}>Tentar novamente</TextBtn>
             </View>
           ) : null}
-          <Seg>
-            {tabs.map((item) => (
-              <SegBtn
-                key={item}
-                on={tab === item}
-                count={countFor(item)}
-                onPress={() => setTab(item)}
-              >
-                {item}
-              </SegBtn>
-            ))}
-          </Seg>
+          <TutorialAnchor id="social-tabs">
+            <Seg>
+              {tabs.map((item) => (
+                <SegBtn
+                  key={item}
+                  on={tab === item}
+                  count={countFor(item)}
+                  onPress={() => setTab(item)}
+                >
+                  {item}
+                </SegBtn>
+              ))}
+            </Seg>
+          </TutorialAnchor>
           <SegContent value={tab}>
             {tab === 'Conversas' ? (
               chatsStatus === 'loading' && conversations.length === 0 ? (

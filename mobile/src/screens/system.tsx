@@ -1010,6 +1010,12 @@ function Support() {
   const { palette } = useTheme();
   const items = [
     {
+      icon: 'home' as const,
+      title: 'Rever o tutorial',
+      sub: 'Passo a passo das telas principais',
+      replay: true,
+    },
+    {
       icon: 'clock' as const,
       title: 'Prazos e faltas',
       sub: 'Como os prazos funcionam',
@@ -1048,6 +1054,10 @@ function Support() {
             key={item.title}
             last={index === items.length - 1}
             onPress={() => {
+              if ('replay' in item && item.replay) {
+                nav.startTutorial();
+                return;
+              }
               if ('go' in item && typeof item.go === 'string') {
                 nav.go(item.go);
                 return;

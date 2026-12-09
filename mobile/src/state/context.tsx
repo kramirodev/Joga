@@ -19,6 +19,8 @@ export type NavValue = {
   tabTo: (tab: TabKey) => void;
   openModal: (id: string, onConfirm?: () => void) => void;
   toast: (message: string) => void;
+  /** Abre o tutorial guiado do passo 1; sempre disponível em Ajuda. */
+  startTutorial: () => void;
 };
 
 export const NavContext = createContext<NavValue | null>(null);
