@@ -14,6 +14,7 @@ import { useApp } from '../state/app';
 import { useNav, useTheme } from '../state/context';
 import { PaymentPix, paymentState } from '../ui/PaymentPix';
 import { useBetaMoneyGate } from '../ui/betaMoney';
+import { seasonPassEntryLabel, seasonPassEntryTone } from '../ui/seasonPass';
 import { Text } from '../ui/text';
 import {
   cycleStatusLabel,
@@ -352,6 +353,12 @@ function ElitePassCard({ catalog }: { catalog: BillingCatalog | null }) {
   const { seasonPass, seasonPassUnavailable } = useApp();
   const seasonPassLoading = !seasonPass && !seasonPassUnavailable;
   const eliteAvailable = Boolean(seasonPass?.purchase_available && seasonPass?.offer);
+  const eliteEntryLabel = seasonPassEntryLabel({
+    loading: seasonPassLoading,
+    active: seasonPass?.active,
+    status: catalog?.current_season_pass?.status ?? seasonPass?.status,
+    available: seasonPassUnavailable ? Boolean(catalog?.season_pass) : eliteAvailable,
+  });
   if (seasonPassUnavailable) {
     if (!catalog?.season_pass) {
       return null;
@@ -364,11 +371,7 @@ function ElitePassCard({ catalog }: { catalog: BillingCatalog | null }) {
       >
         <Row between>
           <Txt variant="h3">Passe de Elite</Txt>
-          <Badge tone="blue">
-            {catalog.current_season_pass
-              ? catalogStatusLabel(catalog.current_season_pass.status)
-              : 'SEPARADO'}
-          </Badge>
+          <Badge tone={seasonPassEntryTone(eliteEntryLabel)}>{eliteEntryLabel}</Badge>
         </Row>
         <Txt variant="tiny" style={{ marginTop: 4 }}>
           Recompensas da temporada e benefícios do Passe de Elite.
@@ -384,25 +387,7 @@ function ElitePassCard({ catalog }: { catalog: BillingCatalog | null }) {
     <Card tone="blue" onPress={() => nav.go('season-pass')} accessibilityLabel="Ver Passe de Elite">
       <Row between>
         <Txt variant="h3">Passe de Elite</Txt>
-        <Badge
-          tone={
-            seasonPassLoading
-              ? 'default'
-              : seasonPass?.active
-                ? 'lime'
-                : eliteAvailable
-                  ? 'blue'
-                  : 'default'
-          }
-        >
-          {seasonPassLoading
-            ? 'CARREGANDO'
-            : seasonPass?.active
-              ? 'ATIVO'
-              : eliteAvailable
-                ? 'DISPONÍVEL'
-                : 'INDISPONÍVEL'}
-        </Badge>
+        <Badge tone={seasonPassEntryTone(eliteEntryLabel)}>{eliteEntryLabel}</Badge>
       </Row>
       <Txt variant="tiny" style={{ marginTop: 4 }}>
         {seasonPassLoading
@@ -411,18 +396,14 @@ function ElitePassCard({ catalog }: { catalog: BillingCatalog | null }) {
             ? `${seasonPass.source === 'subscription' ? 'Incluído na assinatura' : 'Ativo'}${
                 seasonPass.expires_at ? ` · até ${dateOnly(seasonPass.expires_at)}` : ''
               }`
-            : 'Trilha, cosméticos, CEP e rede em um passe só.'}
+            : 'Você está no tier gratuito. A trilha e o XP continuam valendo.'}
       </Txt>
       {seasonPass?.offer ? (
         <Txt variant="tiny" style={{ marginTop: 3 }}>
           Pix {cents(seasonPass.offer.pix_cents)} · cartão 1x{' '}
           {cents(seasonPass.offer.card_1x_cents)} · 3x {cents(seasonPass.offer.card_3x_cents)}
         </Txt>
-      ) : seasonPassLoading ? null : (
-        <Txt variant="tiny" style={{ marginTop: 3 }}>
-          Compra indisponível agora.
-        </Txt>
-      )}
+      ) : null}
     </Card>
   );
 }

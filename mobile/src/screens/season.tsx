@@ -2,11 +2,10 @@ import { useEffect, useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 
 import { api } from '../api/client';
-import type { TrackLevel } from '../api/types';
+import type { Track, TrackLevel } from '../api/types';
 import { useEntryPerf } from '../perf/useEntryPerf';
 import { useApp } from '../state/app';
 import { useNav, useTheme } from '../state/context';
-import { useNetworkSummary } from '../state/useNetworkSummary';
 import {
   Badge,
   Btn,
@@ -27,11 +26,14 @@ import {
   Txt,
 } from '../ui/kit';
 import { cents, dateOnly, number } from '../ui/datetime';
-import { catalogStatusLabel } from '../ui/catalog';
-import { networkPassState, networkSampleCopy, networkStrongestLead } from '../ui/networkSummary';
 import { Kicker, Muted, ScreenHero, SectionTitle } from '../ui/editorial';
-import { displayFamily } from '../ui/theme';
 import { Icon } from '../ui/icons';
+import {
+  SEASON_PASS_PENDING_LABEL,
+  seasonPassEntryLabel,
+  seasonPassEntryTone,
+} from '../ui/seasonPass';
+import { displayFamily } from '../ui/theme';
 import { Text } from '../ui/text';
 import { TutorialAnchor } from '../ui/tutorialAnchors';
 import { InsigniasScreen } from './insignias';
@@ -47,6 +49,58 @@ const ITEM_DEFS: [number, string, string][] = [
   [26, 'Efeito de perfil', 'pass'],
   [30, 'Insígnia da temporada', 'free'],
 ];
+
+/** Uma linha da trilha já normalizada: a API manda; o fallback cobre a demo. */
+type TrackRow = {
+  level: number;
+  item: string | null;
+  track: string;
+  xpRequired: number;
+  claimed: boolean;
+  available: boolean;
+  freeTickets: number;
+  milestone: boolean;
+};
+
+/**
+ * Fonte única da trilha na temporada e no passe. Sem payload, desenha os 30
+ * níveis do protótipo — nunca uma lista vazia.
+ */
+function buildTrackLevels(track: Track | null, level: number): TrackRow[] {
+  if (track?.levels.length) {
+    return track.levels.map((item: TrackLevel) => ({
+      level: item.level,
+      item: item.item_name,
+      track: item.track,
+      xpRequired: item.xp_required,
+      claimed: item.claimed,
+      available: item.available,
+      freeTickets: item.free_tickets,
+      milestone: MILESTONES.includes(item.level),
+    }));
+  }
+  return Array.from({ length: 30 }, (_, index) => {
+    const n = index + 1;
+    const definition = ITEM_DEFS.find(([itemLevel]) => itemLevel === n);
+    return {
+      level: n,
+      item: definition?.[1] ?? null,
+      track: definition?.[2] ?? 'free',
+      xpRequired: n * 150,
+      claimed: n < level,
+      available: n === level,
+      freeTickets: 0,
+      milestone: MILESTONES.includes(n),
+    };
+  });
+}
+
+/** Texto de uma linha da trilha (item, ingressos ou XP), sem inventar. */
+function trackRowTitle(item: TrackRow): string {
+  if (item.item) return item.item;
+  if (item.freeTickets > 0) return `${item.freeTickets} ingressos`;
+  return `+${number(item.xpRequired)} XP`;
+}
 
 function useSeasonData() {
   const { progress, track, missions, loadSeason } = useApp();
@@ -119,7 +173,7 @@ function Season() {
     cacheFailed,
     refreshCore,
   } = useApp();
-  const networkState = useNetworkSummary(7);
+  const levels = useMemo(() => buildTrackLevels(track, level), [track, level]);
   useEffect(() => {
     if (seasonPassUnavailable && !billingCatalog) {
       loadBillingCatalog().catch(() => undefined);
@@ -165,26 +219,19 @@ function Season() {
   };
   const seasonPassLoading = !seasonPass && !seasonPassUnavailable;
   const eliteAvailable = Boolean(seasonPass?.purchase_available && seasonPass?.offer);
-  const networkSummary = networkState.summary;
-  const networkPass = networkSummary ? networkPassState(networkSummary.pass_only) : null;
-  const networkStrongest = networkSummary ? networkStrongestLead(networkSummary) : null;
-  const networkLine = networkSummary
-    ? `${networkSampleCopy(networkSummary)}${
-        networkStrongest ? ` Onde é mais forte: ${networkStrongest}.` : ''
-      }`
-    : networkState.failed
-      ? 'Não foi possível carregar a rede agora.'
-      : 'Consultando a rede…';
-  const networkEliteLine =
-    networkPass === 'pass_required'
-      ? 'Quadras e horários são grátis. Densidade e ocupação são do Passe de Elite.'
-      : networkPass === 'insufficient_sample'
-        ? 'Amostra insuficiente nesta janela. A liberação volta quando a rede atingir o mínimo.'
-        : 'Quadras, densidade e ocupação em faixas — nenhum jogador é identificado.';
+  const passEntryLabel = seasonPassEntryLabel({
+    loading: seasonPassLoading,
+    active: seasonPass?.active,
+    status: seasonPass?.status,
+    available: eliteAvailable,
+  });
+  const passPending = passEntryLabel === SEASON_PASS_PENDING_LABEL;
+  const claimedLevels = levels.filter((item) => item.claimed).length;
+  const nextLevels = levels.filter((item) => !item.claimed && item.level >= level).slice(0, 3);
   return (
     <Page brandHeader rightNode={<Muted>{`${days} dias restantes`}</Muted>}>
       <View style={{ paddingTop: 4, gap: 18 }}>
-        {cacheFailed.season || cacheFailed.seasonPass || cacheFailed.network ? (
+        {cacheFailed.season || cacheFailed.seasonPass ? (
           <View style={{ gap: 8 }}>
             <Notice tone="orange" icon="wifi-off">
               Mostrando a temporada salva neste aparelho. A atualização falhou; seu progresso não
@@ -266,7 +313,7 @@ function Season() {
           style={{
             paddingTop: 16,
             borderTopWidth: 1,
-            borderTopColor: palette.line,
+            borderTopColor: palette.lineStrong,
             gap: 12,
           }}
         >
@@ -307,119 +354,84 @@ function Season() {
         </TutorialAnchor>
       </View>
 
-      {seasonPassUnavailable ? (
-        billingCatalog?.season_pass ? (
-          <Card tone="blue" onPress={() => nav.go('season-pass')}>
-            <Row between>
-              <Txt variant="h3">Passe de Elite</Txt>
-              <Badge tone="blue">
-                {billingCatalog.current_season_pass
-                  ? catalogStatusLabel(billingCatalog.current_season_pass.status)
-                  : 'OPCIONAL'}
-              </Badge>
-            </Row>
-            <Txt variant="tiny" style={{ marginTop: 4 }}>
-              Recompensas da temporada e benefícios do Passe de Elite.
-            </Txt>
-            <Txt variant="tiny" style={{ marginTop: 3 }}>
-              Pix {cents(billingCatalog.season_pass.pix_cents)}
-            </Txt>
-          </Card>
-        ) : null
-      ) : (
-        <Card tone="blue" onPress={() => nav.go('season-pass')}>
-          <Row between>
-            <Txt variant="h3">Passe de Elite</Txt>
-            <Badge
-              tone={
-                seasonPassLoading
-                  ? 'default'
-                  : seasonPass?.active
-                    ? 'lime'
-                    : eliteAvailable
-                      ? 'blue'
-                      : 'default'
-              }
-            >
-              {seasonPassLoading
-                ? 'CARREGANDO'
-                : seasonPass?.active
-                  ? 'ATIVO'
-                  : eliteAvailable
-                    ? 'DISPONÍVEL'
-                    : 'INDISPONÍVEL'}
-            </Badge>
-          </Row>
-          <Txt variant="tiny" style={{ marginTop: 4 }}>
-            {seasonPassLoading
-              ? 'Buscando o Passe de Elite.'
-              : seasonPass?.active
-                ? `${seasonPass.source === 'subscription' ? 'Incluído na assinatura' : 'Ativo'}${
-                    seasonPass.expires_at ? ` · até ${dateOnly(seasonPass.expires_at)}` : ''
-                  }`
-                : 'Trilha, cosméticos, CEP e rede em um passe só.'}
-          </Txt>
-          {seasonPass?.offer ? (
-            <Txt variant="tiny" style={{ marginTop: 3 }}>
-              Pix {cents(seasonPass.offer.pix_cents)}
-            </Txt>
-          ) : seasonPassLoading ? null : (
-            <Txt variant="tiny" style={{ marginTop: 3 }}>
-              Compra indisponível agora.
-            </Txt>
-          )}
-        </Card>
-      )}
-
-      <View style={{ gap: 10 }}>
-        <Card tone="ink" onPress={() => nav.go('network')} accessibilityLabel="Abrir SISTEMA REDE">
-          <Row between gap={10}>
-            <Badge tone="lime">DADOS DO APP</Badge>
+      <View style={{ gap: 14 }}>
+        <SectionTitle right={<Muted>{`${claimedLevels}/${levels.length} resgatados`}</Muted>}>
+          Sua trilha
+        </SectionTitle>
+        <View
+          style={{
+            borderTopWidth: 1,
+            borderTopColor: palette.lineStrong,
+            borderBottomWidth: 1,
+            borderBottomColor: palette.lineStrong,
+          }}
+        >
+          {nextLevels.length ? (
+            nextLevels.map((item, index) => (
+              <View
+                key={item.level}
+                accessibilityLabel={`Nível ${item.level}, ${trackRowTitle(item)}`}
+                style={{
+                  paddingVertical: 12,
+                  borderTopWidth: index === 0 ? 0 : 1,
+                  borderTopColor: palette.line,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 12,
+                }}
+              >
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text
+                    numberOfLines={1}
+                    style={{
+                      fontSize: 14.5,
+                      lineHeight: 20,
+                      fontWeight: '800',
+                      color: palette.ink,
+                    }}
+                  >
+                    {trackRowTitle(item)}
+                  </Text>
+                  <Text style={{ fontSize: 12.5, lineHeight: 17, color: palette.muted }}>
+                    {`Nível ${item.level} · ${
+                      item.track === 'pass' ? 'Passe de Elite' : 'Grátis'
+                    }${item.milestone ? ' · marco' : ''}${
+                      item.freeTickets > 0 && item.item ? ` · +${item.freeTickets} ingressos` : ''
+                    }`}
+                  </Text>
+                </View>
+                <Text
+                  style={{
+                    fontSize: 12,
+                    lineHeight: 16,
+                    fontWeight: '700',
+                    color: item.available ? palette.ink : palette.muted,
+                    fontVariant: ['tabular-nums'],
+                  }}
+                >
+                  {item.available ? 'Disponível' : `#${String(item.level).padStart(2, '0')}`}
+                </Text>
+              </View>
+            ))
+          ) : (
             <Text
-              style={{
-                fontSize: 10,
-                lineHeight: 14,
-                fontWeight: '800',
-                letterSpacing: 0.6,
-                color: palette.softOnInk,
-              }}
+              style={{ paddingVertical: 14, fontSize: 13, lineHeight: 18, color: palette.muted }}
             >
-              ATUALIZAÇÃO DIÁRIA
+              Você resgatou tudo nesta temporada.
             </Text>
-          </Row>
-          <Text
-            accessibilityRole="header"
-            style={{
-              marginTop: 12,
-              fontFamily: displayFamily,
-              fontSize: 34,
-              lineHeight: 33,
-              letterSpacing: -0.6,
-              textTransform: 'uppercase',
-              color: palette.onInk,
-              includeFontPadding: false,
-            }}
-          >
-            SISTEMA REDE
+          )}
+        </View>
+        <Pressable
+          onPress={() => nav.go('season-track')}
+          accessibilityRole="button"
+          accessibilityLabel="Abrir trilha completa"
+          style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1, alignSelf: 'flex-start' })}
+        >
+          <Text style={{ fontSize: 13, lineHeight: 18, fontWeight: '800', color: palette.ink }}>
+            Abrir trilha completa →
           </Text>
-          <Text style={{ marginTop: 6, fontSize: 13, lineHeight: 18, color: palette.softOnInk }}>
-            {networkLine}
-          </Text>
-          <Text style={{ marginTop: 10, fontSize: 12.5, lineHeight: 17, color: palette.softOnInk }}>
-            {networkEliteLine}
-          </Text>
-          <Text
-            style={{
-              marginTop: 12,
-              fontSize: 12.5,
-              lineHeight: 17,
-              fontWeight: '800',
-              color: palette.onInk,
-            }}
-          >
-            Abrir a rede →
-          </Text>
-        </Card>
+        </Pressable>
       </View>
 
       <View style={{ gap: 10 }}>
@@ -431,9 +443,9 @@ function Season() {
         <View
           style={{
             borderTopWidth: 1,
-            borderTopColor: palette.line,
+            borderTopColor: palette.lineStrong,
             borderBottomWidth: 1,
-            borderBottomColor: palette.line,
+            borderBottomColor: palette.lineStrong,
           }}
         >
           {missions.length ? (
@@ -503,9 +515,10 @@ function Season() {
       <View
         style={{
           flexDirection: 'row',
+          flexWrap: 'wrap',
           alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 10,
+          gap: 16,
+          rowGap: 8,
           paddingTop: 2,
         }}
       >
@@ -526,7 +539,64 @@ function Season() {
             <Text style={{ fontWeight: '800', color: palette.ink }}>{badges.length}</Text> insígnias
           </Text>
         </Pressable>
+        <Pressable onPress={() => nav.go('inventory')} accessibilityRole="button">
+          <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: '800', color: palette.ink }}>
+            Inventário →
+          </Text>
+        </Pressable>
       </View>
+
+      {seasonPassUnavailable ? (
+        billingCatalog?.season_pass ? (
+          <Card tone="blue" onPress={() => nav.go('season-pass')}>
+            <Row between>
+              <Txt variant="h3">Passe de Elite</Txt>
+              <Badge
+                tone={seasonPassEntryTone(
+                  seasonPassEntryLabel({
+                    status: billingCatalog.current_season_pass?.status,
+                    available: true,
+                  }),
+                )}
+              >
+                {seasonPassEntryLabel({
+                  status: billingCatalog.current_season_pass?.status,
+                  available: true,
+                })}
+              </Badge>
+            </Row>
+            <Txt variant="tiny" style={{ marginTop: 4 }}>
+              Recompensas da temporada e benefícios do Passe de Elite.
+            </Txt>
+            <Txt variant="tiny" style={{ marginTop: 3 }}>
+              Pix {cents(billingCatalog.season_pass.pix_cents)}
+            </Txt>
+          </Card>
+        ) : null
+      ) : (
+        <Card tone="blue" onPress={() => nav.go('season-pass')}>
+          <Row between>
+            <Txt variant="h3">Passe de Elite</Txt>
+            <Badge tone={seasonPassEntryTone(passEntryLabel)}>{passEntryLabel}</Badge>
+          </Row>
+          <Txt variant="tiny" style={{ marginTop: 4 }}>
+            {seasonPassLoading
+              ? 'Buscando o Passe de Elite.'
+              : seasonPass?.active
+                ? `${seasonPass.source === 'subscription' ? 'Incluído na assinatura' : 'Ativo'}${
+                    seasonPass.expires_at ? ` · até ${dateOnly(seasonPass.expires_at)}` : ''
+                  }`
+                : passPending
+                  ? 'Pagamento em processamento. O passe libera assim que for confirmado.'
+                  : 'Você está no tier gratuito. A trilha e o XP continuam valendo.'}
+          </Txt>
+          {seasonPass?.offer ? (
+            <Txt variant="tiny" style={{ marginTop: 3 }}>
+              Pix {cents(seasonPass.offer.pix_cents)}
+            </Txt>
+          ) : null}
+        </Card>
+      )}
     </Page>
   );
 }
@@ -539,34 +609,7 @@ function SeasonTrack() {
     useSeasonData();
   const hasPass = seasonPass ? seasonPass.active : !!track?.has_pass;
   const [trailHeight, setTrailHeight] = useState(0);
-  const levels = useMemo(() => {
-    if (track?.levels.length) {
-      return track.levels.map((item: TrackLevel) => ({
-        level: item.level,
-        item: item.item_name,
-        track: item.track,
-        xpRequired: item.xp_required,
-        claimed: item.claimed,
-        available: item.available,
-        freeTickets: item.free_tickets,
-        milestone: MILESTONES.includes(item.level),
-      }));
-    }
-    return Array.from({ length: 30 }, (_, index) => {
-      const n = index + 1;
-      const definition = ITEM_DEFS.find(([itemLevel]) => itemLevel === n);
-      return {
-        level: n,
-        item: definition?.[1] ?? null,
-        track: definition?.[2] ?? 'free',
-        xpRequired: n * 150,
-        claimed: n < level,
-        available: n === level,
-        freeTickets: 0,
-        milestone: MILESTONES.includes(n),
-      };
-    });
-  }, [track, level]);
+  const levels = useMemo(() => buildTrackLevels(track, level), [track, level]);
 
   const openLevel = (levelNumber: number, itemTrack?: string, xpRequired?: number) => {
     if (levelNumber > level + 1) {
@@ -616,7 +659,11 @@ function SeasonTrack() {
     );
   }
 
-  const nextRewardLevel = Math.max(1, Math.min(levels.length, level));
+  // Uma regra só para o rótulo e o botão: o nível que o servidor marcou como
+  // disponível; sem ele, o próximo nível. Nunca "#24" no texto e "#23" no CTA.
+  const claimable = levels.find((item) => item.available && !item.claimed);
+  const seasonComplete = !claimable && level >= levels.length;
+  const nextRewardLevel = claimable?.level ?? Math.min(levels.length, level + 1);
   const nextReward = levels.find((item) => item.level === nextRewardLevel);
   return (
     <Page
@@ -661,7 +708,7 @@ function SeasonTrack() {
         subtitle="Jornada de recompensas exclusivas por conquista e rivalidade em quadra."
       />
 
-      <Card padding={16} style={{ gap: 12 }}>
+      <Card padding={16} style={{ gap: 12, borderColor: palette.lineStrong }}>
         <View
           style={{
             flexDirection: 'row',
@@ -673,8 +720,8 @@ function SeasonTrack() {
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text
               style={{
-                fontSize: 11,
-                lineHeight: 15,
+                fontSize: 12,
+                lineHeight: 16,
                 fontWeight: '800',
                 letterSpacing: 0.4,
                 textTransform: 'uppercase',
@@ -712,7 +759,7 @@ function SeasonTrack() {
         <View
           style={{
             borderTopWidth: 1,
-            borderTopColor: palette.line,
+            borderTopColor: palette.lineStrong,
             paddingTop: 10,
             flexDirection: 'row',
             alignItems: 'center',
@@ -722,30 +769,35 @@ function SeasonTrack() {
         >
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={{ fontSize: 12, lineHeight: 16, color: palette.muted }}>
-              {`Próxima recompensa (#${Math.min(levels.length, level + 1)})`}
+              {seasonComplete ? 'Trilha completa' : `Próxima recompensa (#${nextRewardLevel})`}
             </Text>
             <Text
               numberOfLines={1}
               style={{ fontSize: 13, lineHeight: 18, fontWeight: '800', color: palette.ink }}
             >
-              {levels.find((item) => item.level === Math.min(levels.length, level + 1))?.item ??
-                'Bônus de XP'}
+              {seasonComplete
+                ? 'Você resgatou tudo nesta temporada.'
+                : nextReward
+                  ? trackRowTitle(nextReward)
+                  : 'Bônus de XP'}
             </Text>
           </View>
-          <Btn
-            small
-            block={false}
-            tone="primary"
-            onPress={() =>
-              openLevel(
-                nextRewardLevel,
-                nextReward?.item ? nextReward.track : undefined,
-                nextReward?.xpRequired,
-              )
-            }
-          >
-            {`Resgatar #${String(nextRewardLevel).padStart(2, '0')}`}
-          </Btn>
+          {seasonComplete ? null : (
+            <Btn
+              small
+              block={false}
+              tone="primary"
+              onPress={() =>
+                openLevel(
+                  nextRewardLevel,
+                  nextReward?.item ? nextReward.track : undefined,
+                  nextReward?.xpRequired,
+                )
+              }
+            >
+              {`Resgatar #${String(nextRewardLevel).padStart(2, '0')}`}
+            </Btn>
+          )}
         </View>
       </Card>
 
@@ -771,7 +823,7 @@ function SeasonTrack() {
               bottom: 12,
               width: 2,
               marginLeft: -1,
-              backgroundColor: palette.line,
+              backgroundColor: palette.lineStrong,
             }}
           />
           <View
@@ -801,7 +853,7 @@ function SeasonTrack() {
                   width: '100%',
                   borderRadius: 14,
                   borderWidth: 1,
-                  borderColor: item.milestone ? palette.limeSoft : 'transparent',
+                  borderColor: item.milestone ? palette.limeDeep : palette.lineStrong,
                   backgroundColor: item.milestone ? palette.limeSoft : palette.surface2,
                   padding: 12,
                   gap: 4,
@@ -818,8 +870,8 @@ function SeasonTrack() {
                 >
                   <Text
                     style={{
-                      fontSize: 11,
-                      lineHeight: 15,
+                      fontSize: 12,
+                      lineHeight: 16,
                       fontWeight: '800',
                       color: item.milestone ? palette.limeDeep : palette.muted,
                       fontVariant: ['tabular-nums'],
@@ -851,16 +903,13 @@ function SeasonTrack() {
                     textAlign: isLeft ? 'right' : 'left',
                   }}
                 >
-                  {item.item ??
-                    (item.freeTickets > 0
-                      ? `${item.freeTickets} ingressos`
-                      : `+${item.xpRequired} XP`)}
+                  {trackRowTitle(item)}
                 </Text>
                 {item.freeTickets > 0 && item.item ? (
                   <Text
                     style={{
-                      fontSize: 11,
-                      lineHeight: 15,
+                      fontSize: 12,
+                      lineHeight: 16,
                       color: palette.muted,
                       textAlign: isLeft ? 'right' : 'left',
                     }}
@@ -872,9 +921,9 @@ function SeasonTrack() {
                   {claimed ? (
                     <Text
                       style={{
-                        fontSize: 11,
-                        lineHeight: 15,
-                        fontWeight: '600',
+                        fontSize: 12,
+                        lineHeight: 16,
+                        fontWeight: '700',
                         color: palette.muted,
                       }}
                     >
@@ -903,9 +952,9 @@ function SeasonTrack() {
                   ) : (
                     <Text
                       style={{
-                        fontSize: 11,
-                        lineHeight: 15,
-                        fontWeight: '500',
+                        fontSize: 12,
+                        lineHeight: 16,
+                        fontWeight: '700',
                         color: palette.muted,
                       }}
                     >
@@ -932,7 +981,7 @@ function SeasonTrack() {
                         ? palette.surface
                         : palette.surface2,
                     borderWidth: available ? 2 : claimed ? 0 : 1,
-                    borderColor: available ? palette.lime : palette.line,
+                    borderColor: available ? palette.lime : palette.lineStrong,
                     alignItems: 'center',
                     justifyContent: 'center',
                   }}

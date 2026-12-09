@@ -64,6 +64,7 @@ import {
 } from '../ui/kit';
 import { PaymentPix, paymentState, paymentStateLabel } from '../ui/PaymentPix';
 import { useBetaMoneyGate } from '../ui/betaMoney';
+import { seasonPassEntryLabel, seasonPassEntryTone } from '../ui/seasonPass';
 import { Text } from '../ui/text';
 import type { ScreenDef } from './types';
 import { SeasonPassScreen } from './seasonPass';
@@ -315,6 +316,12 @@ export function CatalogSubscriptionScreen() {
   const active = current ? isPaid(current.status) : false;
   const eliteLoading = !seasonPass && !seasonPassUnavailable;
   const eliteAvailable = Boolean(seasonPass?.purchase_available && seasonPass?.offer);
+  const eliteEntryLabel = seasonPassEntryLabel({
+    loading: eliteLoading,
+    active: seasonPass?.active,
+    status: catalog.current_season_pass?.status,
+    available: seasonPassUnavailable ? Boolean(catalog.season_pass) : eliteAvailable,
+  });
   const openPlan = (code: string) => {
     if (current && !active) {
       if (gate('catalog-manage')) {
@@ -398,27 +405,7 @@ export function CatalogSubscriptionScreen() {
         <Card tone="blue" onPress={() => nav.go('season-pass')}>
           <Row between>
             <Txt variant="h3">Passe de Elite</Txt>
-            <Badge
-              tone={
-                seasonPass?.active
-                  ? 'lime'
-                  : seasonPassUnavailable
-                    ? 'blue'
-                    : eliteAvailable
-                      ? 'blue'
-                      : 'default'
-              }
-            >
-              {eliteLoading
-                ? 'CARREGANDO'
-                : seasonPass?.active
-                  ? 'ATIVO'
-                  : seasonPassUnavailable
-                    ? 'SEPARADO'
-                    : eliteAvailable
-                      ? 'DISPONÍVEL'
-                      : 'INDISPONÍVEL'}
-            </Badge>
+            <Badge tone={seasonPassEntryTone(eliteEntryLabel)}>{eliteEntryLabel}</Badge>
           </Row>
           <Txt variant="tiny" style={{ marginTop: 4 }}>
             {eliteLoading
@@ -589,8 +576,8 @@ export function LegacySeasonPassScreen() {
         <Card tone={isPaid(current.status) ? 'lime' : 'surface'}>
           <Row between>
             <Txt variant="h3">Seu passe</Txt>
-            <Badge tone={isPaid(current.status) ? 'lime' : 'orange'}>
-              {catalogStatusLabel(current.status)}
+            <Badge tone={seasonPassEntryTone(seasonPassEntryLabel({ status: current.status }))}>
+              {seasonPassEntryLabel({ status: current.status })}
             </Badge>
           </Row>
           <Txt variant="tiny" style={{ marginTop: 4 }}>
