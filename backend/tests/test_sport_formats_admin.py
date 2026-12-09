@@ -15,7 +15,7 @@ from app.infrastructure.database.dependency import get_session
 from app.modules.identity.audit import AuditLog
 from app.modules.matchmaking.models import Lobby
 from app.modules.organizations.models import Organization, OrganizationMembership
-from app.modules.profile.models import SportFormat
+from app.modules.profile.models import Sport, SportFormat
 from tests.helpers_results import make_token, make_user
 
 BANDS = ("economica_dia", "economica_noite", "padrao_dia", "padrao_noite", "coberta", "premium")
@@ -320,3 +320,119 @@ def test_format_endpoints_require_platform_admin(client: TestClient, db_session:
         )
         assert forbidden.status_code == 403
         assert forbidden.json() == {"detail": {"code": "forbidden"}}
+
+
+def test_activating_already_active_format_publishes_inactive_sport(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    admin_id, headers = admin_setup(db_session)
+    api = api_client(client, db_session, admin_id=admin_id)
+    sport = create_sport(api, headers, team_size=4)
+    configure_prices(api, headers, 4)
+    format_id = sport["formats"][0]["id"]
+    stored_sport = db_session.scalar(select(Sport).where(Sport.slug == "futsal"))
+    assert stored_sport is not None and stored_sport.active is False
+
+    activated = api.post(
+        f"/api/v1/admin/sports/futsal/formats/{format_id}/activate",
+        headers=headers,
+        json={"reason": "publicar o formato 4x4"},
+    )
+
+    assert activated.status_code == 200, activated.text
+    assert stored_sport.active is True
+    public = api.get("/api/v1/catalog/sports").json()["sports"]
+    assert [item["slug"] for item in public] == ["futsal"]
+    actions = set(db_session.scalars(select(AuditLog.action)))
+    assert "admin.sport.format.activate" in actions
+    assert "admin.sport.activate" in actions
+
+
+def test_adding_format_publishes_inactive_sport(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    admin_id, headers = admin_setup(db_session)
+    api = api_client(client, db_session, admin_id=admin_id)
+    create_sport(api, headers, team_size=5)
+    configure_prices(api, headers, 4)
+
+    created = api.post(
+        "/api/v1/admin/sports/futsal/formats",
+        headers=headers,
+        json={
+            "slug": "futsal-4x4",
+            "name": "Futsal 4x4",
+            "team_size": 4,
+            "duration_minutes": 50,
+            "period_count": 1,
+            "score_model": "goals",
+            "positions": ["goleiro", "fixo", "ala", "pivo"],
+            "reason": "variante 4x4",
+        },
+    )
+
+    assert created.status_code == 201, created.text
+    stored_sport = db_session.scalar(select(Sport).where(Sport.slug == "futsal"))
+    assert stored_sport is not None and stored_sport.active is True
+    public = api.get("/api/v1/catalog/sports").json()["sports"]
+    formats = public[0]["formats"]
+    assert {item["slug"] for item in formats} == {"futsal-5x5", "futsal-4x4"}
+    actions = set(db_session.scalars(select(AuditLog.action)))
+    assert "admin.sport.format.create" in actions
+    assert "admin.sport.activate" in actions
+
+
+def test_patch_activating_format_publishes_inactive_sport(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    admin_id, headers = admin_setup(db_session)
+    api = api_client(client, db_session, admin_id=admin_id)
+    sport = create_sport(api, headers, team_size=4)
+    configure_prices(api, headers, 4)
+    format_id = sport["formats"][0]["id"]
+
+    updated = api.patch(
+        f"/api/v1/admin/sports/futsal/formats/{format_id}",
+        headers=headers,
+        json={"active": True, "reason": "reativar pelo PATCH"},
+    )
+
+    assert updated.status_code == 200, updated.text
+    stored_sport = db_session.scalar(select(Sport).where(Sport.slug == "futsal"))
+    assert stored_sport is not None and stored_sport.active is True
+    public = api.get("/api/v1/catalog/sports").json()["sports"]
+    assert [item["slug"] for item in public] == ["futsal"]
+    actions = set(db_session.scalars(select(AuditLog.action)))
+    assert "admin.sport.format.update" in actions
+    assert "admin.sport.activate" in actions
+
+
+def test_deactivated_sport_stays_hidden_with_active_formats(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    admin_id, headers = admin_setup(db_session)
+    api = api_client(client, db_session, admin_id=admin_id)
+    create_sport(api, headers, team_size=5)
+    activated = api.post(
+        "/api/v1/admin/sports/futsal/activate",
+        headers=headers,
+        json={"reason": "publicar"},
+    )
+    assert activated.status_code == 200, activated.text
+
+    deactivated = api.post(
+        "/api/v1/admin/sports/futsal/deactivate",
+        headers=headers,
+        json={"reason": "ocultar temporariamente"},
+    )
+
+    assert deactivated.status_code == 200, deactivated.text
+    assert deactivated.json()["active"] is False
+    assert len(deactivated.json()["formats"]) == 1
+    assert deactivated.json()["formats"][0]["active"] is True
+    public = api.get("/api/v1/catalog/sports").json()["sports"]
+    assert public == []

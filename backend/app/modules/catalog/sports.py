@@ -143,6 +143,21 @@ def _build_format(sport_id: uuid.UUID, spec: FormatInput) -> SportFormat:
     )
 
 
+def _publish_sport_for_active_format(session: Session, sport: Sport) -> bool:
+    """Publica o esporte quando um formato ativo passa a existir.
+
+    A regra evita o estado inconsistente ``format.active=True`` com
+    ``sport.active=False``, que escondia o esporte do catálogo público. O
+    esporte só é ativado; nunca é desativado por esta função.
+    """
+
+    if sport.active:
+        return False
+    sport.active = True
+    session.flush()
+    return True
+
+
 def create_sport(
     session: Session,
     *,
@@ -153,7 +168,13 @@ def create_sport(
     formats: list[FormatInput],
     category: str = "collective",
 ) -> Sport:
-    """Cria esporte e formatos na mesma transação; nasce inativo."""
+    """Cria esporte e formatos na mesma transação; nasce inativo.
+
+    A criação é um rascunho. Os formatos nascem ativos para permitir configurar
+    preço e ativar o esporte em seguida; enquanto o esporte estiver inativo ele
+    não aparece em ``/sports``. Adicionar ou ativar um formato depois publica o
+    esporte automaticamente.
+    """
 
     normalized = _normalize_slug(slug)
     clean_name = name.strip()
@@ -233,7 +254,11 @@ def format_in_use(session: Session, format_id: uuid.UUID) -> bool:
 
 
 def add_format(session: Session, *, slug: str, spec: FormatInput) -> SportFormat:
-    """Adiciona formato ativo, exigindo preço em todas as faixas ativas."""
+    """Adiciona formato ativo e publica o esporte se ele estava inativo.
+
+    O preço é exigido em todas as faixas ativas. Como o formato já nasce ativo,
+    o esporte não pode continuar oculto no catálogo público.
+    """
 
     sport = get_sport(session, slug)
     format_slug = _normalize_slug(spec.slug)
@@ -253,6 +278,7 @@ def add_format(session: Session, *, slug: str, spec: FormatInput) -> SportFormat
         session.flush()
     except IntegrityError as exc:
         raise FormatSlugConflict from exc
+    _publish_sport_for_active_format(session, sport)
     return row
 
 
@@ -270,7 +296,11 @@ def update_format(
     positions: list[str] | None = None,
     active: bool | None = None,
 ) -> SportFormat:
-    """Edita um formato; ``team_size`` só muda enquanto não houver uso."""
+    """Edita um formato; ``team_size`` só muda enquanto não houver uso.
+
+    Se o PATCH deixar o formato ativo (por exemplo, ``active=true``), o esporte
+    também é publicado caso estivesse inativo.
+    """
 
     sport = get_sport(session, slug)
     row = get_format(session, sport, format_id)
@@ -344,6 +374,9 @@ def update_format(
         changed["active"] = {"before": row.active, "after": active}
         row.active = active
 
+    if active is True:
+        _publish_sport_for_active_format(session, sport)
+
     if changed:
         row.version = _next_version(session, row)
     session.flush()
@@ -351,6 +384,12 @@ def update_format(
 
 
 def activate_format(session: Session, *, slug: str, format_id: uuid.UUID) -> SportFormat:
+    """Ativa o formato e garante o esporte ativo no catálogo.
+
+    Ativar um formato nunca deixa o esporte inativo: se ele estava oculto, é
+    publicado junto. A operação continua exigindo preço configurado.
+    """
+
     sport = get_sport(session, slug)
     row = get_format(session, sport, format_id)
     if not pricing_configured(session, row.team_size):
@@ -359,6 +398,7 @@ def activate_format(session: Session, *, slug: str, format_id: uuid.UUID) -> Spo
         row.active = True
         row.version = _next_version(session, row)
         session.flush()
+    _publish_sport_for_active_format(session, sport)
     return row
 
 
