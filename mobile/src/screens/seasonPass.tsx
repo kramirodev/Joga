@@ -478,11 +478,9 @@ export function SeasonPassScreen() {
       brandHeader
       rightNode={<Muted>{`Temporada ${progress?.season.code?.slice(-2) ?? '26'}`}</Muted>}
       footer={
-        active ? (
-          <Btn tone="primary" onPress={() => nav.go('season-track')}>
-            Abrir a trilha
-          </Btn>
-        ) : undefined
+        <Btn tone={active ? 'primary' : 'ghost'} onPress={() => nav.go('season-track')}>
+          {active ? 'Abrir a trilha' : 'Ver recompensas da temporada'}
+        </Btn>
       }
     >
       <ScreenHero

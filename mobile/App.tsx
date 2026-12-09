@@ -1484,8 +1484,11 @@ function Shell() {
               step={TUTORIAL_STEPS[tutorialIndex] ?? TUTORIAL_STEPS[0]}
               index={tutorialIndex}
               total={TUTORIAL_STEPS.length}
-              statusInset={statusInset}
               bottomInset={showTabBar ? 78 + insets.bottom : insets.bottom}
+              safeBottom={insets.bottom}
+              routeActive={
+                current.id === (TUTORIAL_STEPS[tutorialIndex] ?? TUTORIAL_STEPS[0]).route
+              }
               transitioning={phase !== 'idle'}
               onNext={nextTutorialStep}
               onFinish={finishTutorial}

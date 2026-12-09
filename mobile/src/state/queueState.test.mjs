@@ -185,19 +185,22 @@ test('nível casual: escolha local → servidor → perfil → sem nível invent
   assert.equal(resolveCasualLevel(undefined, undefined, undefined), null);
 });
 
-test('pré-requisitos da fila barram seleção, perfil, nível, quadra, região e agenda', () => {
+test('a fila vence o perfil: seleção completa basta com perfil vazio ou diferente', () => {
   const full = {
     selection: buildSelection(['f1'], {
       f1: { modes: ['casual'], level: 'beginner', court: 'PUBLIC_ONLY' },
     }),
-    profileFormats: ['f1'],
     levelFor: () => 'beginner',
     courtFor: () => 'PUBLIC_ONLY',
     regionRadiusKm: 30,
     availabilityCount: 1,
   };
+  assert.deepEqual(queuePrerequisites({ ...full, profileFormats: [] }), []);
+  assert.deepEqual(queuePrerequisites({ ...full, profileFormats: ['outro-esporte'] }), []);
   assert.deepEqual(queuePrerequisites(full), []);
+});
 
+test('pré-requisitos da fila barram nível, quadra, região e agenda', () => {
   const missing = queuePrerequisites({
     selection: buildSelection(['f1'], { f1: { modes: ['casual'], court: 'ANY' } }),
     profileFormats: [],
@@ -208,13 +211,7 @@ test('pré-requisitos da fila barram seleção, perfil, nível, quadra, região 
   });
   assert.deepEqual(
     missing.map((item) => item.code),
-    [
-      'profile_sport_required',
-      'level_required',
-      'court_required',
-      'region_required',
-      'availability_required',
-    ],
+    ['level_required', 'court_required', 'region_required', 'availability_required'],
   );
   assert.equal(
     queueFailureMessage('profile_sport_required'),

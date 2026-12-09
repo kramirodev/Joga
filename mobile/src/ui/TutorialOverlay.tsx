@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
   AccessibilityInfo,
   StyleSheet,
@@ -13,10 +13,11 @@ import { Appear } from './Appear';
 import { Btn, TextBtn, Txt } from './kit';
 import { Text } from './text';
 import { shadowColor } from './theme';
+import { tutorialHoleRect, type TutorialHole } from './tutorialGeometry';
 import {
   measureTutorialAnchors,
+  measureTutorialView,
   subscribeTutorialAnchors,
-  type TutorialAnchorRect,
 } from './tutorialAnchors';
 
 /** Respiro entre o alvo e o furo/anel do spotlight. */
@@ -29,17 +30,23 @@ const DIM_COLOR = 'rgba(23,25,27,.52)';
  * Overlay do tutorial guiado.
  *
  * Não é `Modal`: fica no nível do `Shell`, cobre a tela e absorve os toques
- * (a única saída é o botão do cartão). O alvo é medido em coordenadas de
- * janela e convertido para o box do overlay; sem alvo válido, o cartão aparece
- * sem furo. Nenhuma animação além do fade do `Appear` (≤100 ms com redução de
- * movimento).
+ * (a única saída é o botão do cartão).
+ *
+ * Geometria: o próprio overlay é medido com `measureInWindow`, e cada âncora é
+ * convertida para coordenadas locais do overlay. Um alvo só vale se estiver na
+ * rota ativa, dentro da janela e acima da tab bar. O furo cerca o retângulo do
+ * alvo com um respiro pequeno; o cartão escolhe o lado com espaço e nunca o
+ * cobre (se nenhum lado couber, o furo encolhe para o topo do alvo).
+ *
+ * Nenhuma animação além do fade do `Appear` (≤100 ms com redução de movimento).
  */
 export function TutorialOverlay({
   step,
   index,
   total,
-  statusInset,
   bottomInset,
+  safeBottom,
+  routeActive,
   transitioning,
   onNext,
   onFinish,
@@ -48,8 +55,12 @@ export function TutorialOverlay({
   step: TutorialStep;
   index: number;
   total: number;
-  statusInset: number;
+  /** Tab bar + inset do sistema: limite inferior da área útil do alvo. */
   bottomInset: number;
+  /** Inset do sistema: o cartão pode cobrir a tab bar, mas não a barra do sistema. */
+  safeBottom: number;
+  /** Falso quando a tela do passo não é mais a rota ativa (ex.: partida achada). */
+  routeActive: boolean;
   /** Transição de tela em andamento: ainda não mede e não deixa avançar. */
   transitioning: boolean;
   onNext: () => void;
@@ -57,27 +68,53 @@ export function TutorialOverlay({
   onSkip: () => void;
 }) {
   const { palette } = useTheme();
-  const { width: windowWidth } = useWindowDimensions();
-  const [size, setSize] = useState({ width: 0, height: 0 });
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const overlayRef = useRef<ComponentRef<typeof View>>(null);
+  const [layout, setLayout] = useState({ width: 0, height: 0 });
   const [cardHeight, setCardHeight] = useState(0);
-  const [rectState, setRectState] = useState<{
+  const [measurement, setMeasurement] = useState<{
     key: string;
-    value: TutorialAnchorRect | null;
-  }>({ key: '', value: null });
+    hole: TutorialHole | null;
+  }>({ key: '', hole: null });
   const measureSeq = useRef(0);
-  const rectKey = `${step.id}:${transitioning ? 'transition' : 'idle'}`;
-  // Troca de passo/transição invalida a medida anterior sem setState síncrono.
-  const rect = rectState.key === rectKey ? rectState.value : null;
+
+  // Dimensões da janela e insets entram na chave: qualquer mudança invalida a
+  // medida anterior e força nova conversão.
+  const measureKey = `${step.id}:${routeActive ? 'active' : 'inactive'}:${bottomInset}:${windowWidth}x${windowHeight}`;
+  const measured = measurement.key === measureKey ? measurement : null;
+  const overlayHeight = layout.height;
+  const hole = transitioning ? null : (measured?.hole ?? null);
 
   const measure = useCallback(() => {
+    if (transitioning) {
+      return;
+    }
     const seq = ++measureSeq.current;
-    const key = rectKey;
-    void measureTutorialAnchors(step.anchors).then((rects) => {
-      if (measureSeq.current === seq) {
-        setRectState({ key, value: rects[0] ?? null });
+    const key = measureKey;
+    void (async () => {
+      const overlay = await measureTutorialView(overlayRef.current);
+      if (!overlay || measureSeq.current !== seq) {
+        return;
       }
-    });
-  }, [rectKey, step.anchors]);
+      const limit = Math.max(0, overlay.height - bottomInset);
+      let nextHole: TutorialHole | null = null;
+      if (routeActive) {
+        const anchors = await measureTutorialAnchors(step.anchors);
+        if (measureSeq.current !== seq) {
+          return;
+        }
+        for (const anchor of anchors) {
+          nextHole = tutorialHoleRect(overlay, anchor, limit, SPOTLIGHT_PAD);
+          if (nextHole) {
+            break;
+          }
+        }
+      }
+      if (measureSeq.current === seq) {
+        setMeasurement({ key, hole: nextHole });
+      }
+    })();
+  }, [bottomInset, measureKey, routeActive, step.anchors, transitioning]);
 
   useEffect(() => {
     if (transitioning) {
@@ -85,9 +122,9 @@ export function TutorialOverlay({
     }
     measure();
     const unsubscribe = subscribeTutorialAnchors(measure);
-    // A tela nova pode montar o alvo depois da transição; uma segunda medida
-    // resolve o caso sem depender de tempo fixo para o resto da vida.
-    const retry = setTimeout(measure, 260);
+    // A tela nova pode montar/rolar o alvo depois da transição; uma segunda
+    // medida resolve o caso sem depender de tempo fixo para o resto da vida.
+    const retry = setTimeout(measure, 300);
     return () => {
       unsubscribe();
       clearTimeout(retry);
@@ -101,53 +138,53 @@ export function TutorialOverlay({
     );
   }, [index, step.body, step.title, total]);
 
-  const overlayWidth = size.width || windowWidth;
-  // A área útil (furo e cartão) termina acima da tab bar para o cartão não
-  // sentar sobre a navegação; o escurecimento cobre a tela inteira.
-  const areaHeight = Math.max(0, size.height - bottomInset);
-  const windowTop = rect ? rect.y - statusInset : 0;
-  const visible = !!rect && areaHeight > 0 && windowTop + rect.height > 0 && windowTop < areaHeight;
-
-  const holeTop = rect && visible ? Math.max(0, windowTop - SPOTLIGHT_PAD) : 0;
-  const hole =
-    rect && visible
-      ? {
-          top: holeTop,
-          bottom: Math.min(
-            areaHeight,
-            // Alvo muito alto (ex.: cartão do perfil) tem o furo limitado para
-            // sobrar espaço para o cartão sem cobrir o próprio alvo.
-            holeTop + Math.max(160, areaHeight * 0.45),
-            windowTop + rect.height + SPOTLIGHT_PAD,
-          ),
-          left: Math.max(0, rect.x - SPOTLIGHT_PAD),
-          right: Math.min(overlayWidth, rect.x + rect.width + SPOTLIGHT_PAD),
-        }
-      : null;
-
-  // O cartão ocupa o maior espaço livre acima/abaixo do alvo. Sem alvo, ou
-  // antes da primeira medição, fica no rodapé.
+  const cardBottomLimit = Math.max(0, overlayHeight - safeBottom);
   const spaceAbove = hole ? Math.max(0, hole.top - CARD_EDGE) : 0;
-  const spaceBelow = hole ? Math.max(0, areaHeight - hole.bottom - CARD_EDGE) : 0;
+  const spaceBelow = hole ? Math.max(0, cardBottomLimit - hole.bottom - CARD_EDGE) : 0;
   const fitsAbove = !!hole && cardHeight > 0 && spaceAbove >= cardHeight + 8;
   const fitsBelow = !!hole && cardHeight > 0 && spaceBelow >= cardHeight + 8;
   const placeTop = fitsAbove || (!!hole && cardHeight > 0 && !fitsBelow && spaceAbove > spaceBelow);
-  const cardPosition = placeTop
-    ? { top: Math.max(CARD_EDGE, (hole?.top ?? 0) - CARD_EDGE - cardHeight) }
-    : { bottom: bottomInset + CARD_EDGE };
+  const cardTop = Math.min(
+    Math.max(CARD_EDGE, (hole?.top ?? 0) - CARD_EDGE - cardHeight),
+    Math.max(CARD_EDGE, cardBottomLimit - cardHeight),
+  );
+  const cardPosition = placeTop ? { top: cardTop } : { bottom: safeBottom + CARD_EDGE };
+
+  // Último recurso: se o cartão ainda encostar no furo (tela muito curta/alvo
+  // muito alto), o furo encolhe para o lado oposto ao cartão. Sem espaço nem
+  // para um recorte mínimo, mostra o cartão sem furo.
+  let visibleHole = hole;
+  if (visibleHole && cardHeight > 0) {
+    if (placeTop) {
+      const cardBottom = cardTop + cardHeight;
+      visibleHole =
+        cardBottom + 8 < visibleHole.bottom - 24
+          ? { ...visibleHole, top: Math.max(visibleHole.top, cardBottom + 8) }
+          : null;
+    } else {
+      const cardTopEdge = cardBottomLimit - CARD_EDGE - cardHeight;
+      visibleHole =
+        cardTopEdge - 8 > visibleHole.top + 24
+          ? { ...visibleHole, bottom: Math.min(visibleHole.bottom, cardTopEdge - 8) }
+          : null;
+    }
+  }
 
   const isLast = index >= total - 1;
   const onLayout = (event: LayoutChangeEvent) => {
     const { width, height } = event.nativeEvent.layout;
-    setSize((current) =>
-      current.width === Math.round(width) && current.height === Math.round(height)
-        ? current
-        : { width: Math.round(width), height: Math.round(height) },
+    const next = { width: Math.round(width), height: Math.round(height) };
+    setLayout((current) =>
+      current.width === next.width && current.height === next.height ? current : next,
     );
+    // A posição do overlay na janela só está pronta depois do layout.
+    requestAnimationFrame(measure);
   };
 
   return (
     <View
+      ref={overlayRef}
+      collapsable={false}
       style={[StyleSheet.absoluteFill, { zIndex: 40, elevation: 40 }]}
       onLayout={onLayout}
       onStartShouldSetResponder={() => true}
@@ -159,24 +196,29 @@ export function TutorialOverlay({
         importantForAccessibility="no-hide-descendants"
         style={StyleSheet.absoluteFill}
       >
-        {hole ? (
+        {visibleHole ? (
           <>
-            <View style={[styles.dim, { top: 0, left: 0, right: 0, height: hole.top }]} />
-            <View style={[styles.dim, { top: hole.bottom, left: 0, right: 0, bottom: 0 }]} />
+            <View style={[styles.dim, { top: 0, left: 0, right: 0, height: visibleHole.top }]} />
+            <View style={[styles.dim, { top: visibleHole.bottom, left: 0, right: 0, bottom: 0 }]} />
             <View
               style={[
                 styles.dim,
-                { top: hole.top, left: 0, width: hole.left, height: hole.bottom - hole.top },
+                {
+                  top: visibleHole.top,
+                  left: 0,
+                  width: visibleHole.left,
+                  height: visibleHole.bottom - visibleHole.top,
+                },
               ]}
             />
             <View
               style={[
                 styles.dim,
                 {
-                  top: hole.top,
-                  left: hole.right,
+                  top: visibleHole.top,
+                  left: visibleHole.right,
                   right: 0,
-                  height: hole.bottom - hole.top,
+                  height: visibleHole.bottom - visibleHole.top,
                 },
               ]}
             />
@@ -184,10 +226,10 @@ export function TutorialOverlay({
               style={[
                 styles.ring,
                 {
-                  top: hole.top,
-                  left: hole.left,
-                  width: Math.max(0, hole.right - hole.left),
-                  height: Math.max(0, hole.bottom - hole.top),
+                  top: visibleHole.top,
+                  left: visibleHole.left,
+                  width: Math.max(0, visibleHole.right - visibleHole.left),
+                  height: Math.max(0, visibleHole.bottom - visibleHole.top),
                   borderColor: palette.lime,
                 },
               ]}

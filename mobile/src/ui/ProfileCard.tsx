@@ -14,6 +14,7 @@ import {
   profileCardMetrics,
   profileCardSeasonBadge,
   profileCardThemeLabel,
+  PROFILE_CARD_BADGE_EMPTY_LABEL,
   PROFILE_CARD_DESIGN_HEIGHT,
   PROFILE_CARD_DESIGN_WIDTH,
   type ProfileCardVariant,
@@ -529,25 +530,15 @@ export function ProfileCard({
             }}
           >
             {chrome.badgeSummary ? (
-              <Pressable
-                onPress={onPressBadges}
-                disabled={!onPressBadges}
-                accessibilityRole={onPressBadges ? 'button' : undefined}
-                accessibilityLabel={chrome.badgeSummary}
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 10,
-                }}
-              >
+              chrome.badgeSummary === PROFILE_CARD_BADGE_EMPTY_LABEL ? (
                 <View
+                  accessible
+                  accessibilityLabel={chrome.badgeSummary}
                   style={{
                     flexDirection: 'row',
                     alignItems: 'center',
+                    justifyContent: 'center',
                     gap: 6,
-                    flex: 1,
-                    minWidth: 0,
                   }}
                 >
                   <Icon name="shield" size={13} color={artText} />
@@ -563,6 +554,7 @@ export function ProfileCard({
                         lineHeight: BADGE_TEXT + 3,
                         fontWeight: '700',
                         color: artText,
+                        textAlign: 'center',
                         includeFontPadding: false,
                       },
                     ]}
@@ -570,27 +562,71 @@ export function ProfileCard({
                     {chrome.badgeSummary}
                   </Text>
                 </View>
-                <Text
-                  numberOfLines={1}
-                  maxFontSizeMultiplier={1}
-                  style={[
-                    artShadow,
-                    {
-                      fontSize: BADGE_TEXT,
-                      lineHeight: BADGE_TEXT + 3,
-                      color: artMuted,
-                      includeFontPadding: false,
-                    },
-                  ]}
+              ) : (
+                <Pressable
+                  onPress={onPressBadges}
+                  disabled={!onPressBadges}
+                  accessibilityRole={onPressBadges ? 'button' : undefined}
+                  accessibilityLabel={chrome.badgeSummary}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 10,
+                  }}
                 >
-                  {chrome.seeAll}
-                </Text>
-              </Pressable>
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 6,
+                      flex: 1,
+                      minWidth: 0,
+                    }}
+                  >
+                    <Icon name="shield" size={13} color={artText} />
+                    <Text
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      maxFontSizeMultiplier={1}
+                      style={[
+                        artShadow,
+                        {
+                          flexShrink: 1,
+                          fontSize: BADGE_TEXT,
+                          lineHeight: BADGE_TEXT + 3,
+                          fontWeight: '700',
+                          color: artText,
+                          includeFontPadding: false,
+                        },
+                      ]}
+                    >
+                      {chrome.badgeSummary}
+                    </Text>
+                  </View>
+                  <Text
+                    numberOfLines={1}
+                    maxFontSizeMultiplier={1}
+                    style={[
+                      artShadow,
+                      {
+                        fontSize: BADGE_TEXT,
+                        lineHeight: BADGE_TEXT + 3,
+                        color: artMuted,
+                        includeFontPadding: false,
+                      },
+                    ]}
+                  >
+                    {chrome.seeAll}
+                  </Text>
+                </Pressable>
+              )
             ) : null}
             <View
               style={{
                 flexDirection: 'row',
                 alignItems: 'center',
+                justifyContent: 'center',
                 gap: 12,
                 marginTop: chrome.badgeSummary ? 8 : 0,
               }}

@@ -2360,7 +2360,7 @@ export function Page({
   };
 
   const backButton =
-    back && nav.canGoBack ? (
+    back && (nav.canGoBack || !!onBack) ? (
       onBack ? (
         <IconBtn icon="back" label="Voltar" plain onPress={onBack} />
       ) : (

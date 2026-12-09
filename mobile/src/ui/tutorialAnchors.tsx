@@ -1,21 +1,17 @@
 import { useEffect, useRef, type ComponentRef, type PropsWithChildren } from 'react';
 import { type StyleProp, View, type ViewStyle } from 'react-native';
 
+import type { TutorialRect } from './tutorialGeometry';
+
 /**
  * Registro de alvos do tutorial.
  *
  * As telas continuam montadas na pilha, então um `TutorialAnchor` pode
- * registrar um id que não está visível. Quem decide é a medição: só vale o
- * retângulo com área dentro da janela. Sem alvo, o tutorial mostra o cartão
- * sem spotlight.
+ * registrar um id de uma tela que está atrás. A visibilidade é decidida pela
+ * conversão para o overlay (rota ativa + retângulo dentro da área útil); sem
+ * alvo válido, o tutorial mostra o cartão sem spotlight.
  */
-export type TutorialAnchorRect = {
-  id: string;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-};
+export type TutorialAnchorRect = TutorialRect & { id: string };
 
 type AnchorNode = ComponentRef<typeof View>;
 
@@ -66,32 +62,46 @@ export function TutorialAnchor({
   );
 }
 
-/** Mede as âncoras na ordem de preferência e devolve a primeira com área. */
+/** `measureInWindow` com timeout: nó desanexado nunca deixa a promessa presa. */
+function measureInWindow(node: AnchorNode, timeoutMs: number): Promise<TutorialRect | null> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (value: TutorialRect | null) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      resolve(value);
+    };
+    const timer = setTimeout(() => finish(null), timeoutMs);
+    node.measureInWindow((x, y, width, height) => {
+      clearTimeout(timer);
+      finish(width > 0 && height > 0 ? { x, y, width, height } : null);
+    });
+  });
+}
+
+/** Mede o próprio container do overlay (origem da conversão das âncoras). */
+export function measureTutorialView(
+  node: AnchorNode | null,
+  timeoutMs = 250,
+): Promise<TutorialRect | null> {
+  return node ? measureInWindow(node, timeoutMs) : Promise.resolve(null);
+}
+
+/** Mede as âncoras na ordem de preferência; a primeira válida vence no overlay. */
 export async function measureTutorialAnchors(
   ids: readonly string[],
   timeoutMs = 250,
 ): Promise<TutorialAnchorRect[]> {
   const measured = await Promise.all(
-    ids.map((id) => {
+    ids.map(async (id) => {
       const node = nodes.get(id);
       if (!node) {
-        return Promise.resolve<TutorialAnchorRect | null>(null);
+        return null;
       }
-      return new Promise<TutorialAnchorRect | null>((resolve) => {
-        let settled = false;
-        const finish = (value: TutorialAnchorRect | null) => {
-          if (settled) {
-            return;
-          }
-          settled = true;
-          resolve(value);
-        };
-        const timer = setTimeout(() => finish(null), timeoutMs);
-        node.measureInWindow((x, y, width, height) => {
-          clearTimeout(timer);
-          finish(width > 0 && height > 0 ? { id, x, y, width, height } : null);
-        });
-      });
+      const rect = await measureInWindow(node, timeoutMs);
+      return rect ? { id, ...rect } : null;
     }),
   );
   return measured.filter((rect): rect is TutorialAnchorRect => rect !== null);

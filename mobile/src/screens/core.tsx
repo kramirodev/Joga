@@ -107,7 +107,7 @@ import { ProfileCard, type ProfileCardData } from '../ui/ProfileCard';
 import { PlayerAvatar } from '../ui/PlayerAvatar';
 import { AvatarSheet } from '../ui/AvatarSheet';
 import type { ScreenDef } from './types';
-import { QueueScreen, QueueSearch, SportsSearch } from './queue';
+import { QueueScreen, QueueSearch } from './queue';
 import { LobbyKeysScreen, lobbyKeyBalance } from './keys';
 import { RegionCep } from './regionCep';
 import { Icon } from '../ui/icons';
@@ -537,7 +537,7 @@ function Home() {
       >
         {[
           { icon: 'cal' as const, label: 'Partidas', go: 'matches' },
-          { icon: 'search' as const, label: 'Esportes', go: 'sports-search' },
+          { icon: 'search' as const, label: 'Esportes', go: 'queue' },
           { icon: 'pin' as const, label: 'Quadras', go: 'venues' },
           { icon: 'clan' as const, label: 'Clã', go: 'clan' },
           { icon: 'trophy' as const, label: 'Ranking', go: 'ranking' },
@@ -3591,7 +3591,6 @@ export const coreScreens: ScreenDef[] = [
   { id: 'home', tab: 'jogar', render: () => <Home /> },
   { id: 'queue', tab: 'jogar', immersive: true, render: () => <QueueScreen /> },
   { id: 'queue-search', tab: 'jogar', immersive: true, render: () => <QueueSearch /> },
-  { id: 'sports-search', tab: 'jogar', immersive: true, render: () => <SportsSearch /> },
   { id: 'lobby-keys', tab: 'jogar', render: () => <LobbyKeysScreen /> },
   { id: 'queue-empty', tab: 'jogar', render: () => <QueueEmpty /> },
   { id: 'queue-restricted', tab: 'jogar', render: () => <QueueRestricted /> },
