@@ -165,7 +165,7 @@ const VENUE_SEARCH_PAGE_SIZE = 50;
 /** Limite do conjunto baixado para a busca textual; não há busca no contrato. */
 const VENUE_SEARCH_CAP = 250;
 
-function Venues() {
+export function Venues() {
   const nav = useNav();
   const { session, profile, catalog, loadCatalog } = useApp();
   const [data, setData] = useState<{
@@ -3488,7 +3488,7 @@ function BookingHistory() {
 }
 
 export const venueScreens: ScreenDef[] = [
-  { id: 'venues', tab: 'jogar', render: () => <Venues /> },
+  { id: 'venues', tab: 'explorar', parent: 'explore', render: () => <Venues /> },
   { id: 'venue-detail', tab: 'jogar', render: () => <VenueDetail /> },
   { id: 'booking-request', tab: 'jogar', render: () => <BookingRequest /> },
   { id: 'booking-t1t2', tab: 'jogar', render: () => <BookingT1T2 /> },

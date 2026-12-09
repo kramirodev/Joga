@@ -1697,6 +1697,6 @@ export function LobbyViewScreen() {
 }
 
 export const lobbyScreens: ScreenDef[] = [
-  { id: 'lobbies', tab: 'social', render: () => <LobbiesScreen /> },
+  { id: 'lobbies', tab: 'explorar', parent: 'explore', render: () => <LobbiesScreen /> },
   { id: 'lobby-view', tab: 'social', render: () => <LobbyViewScreen /> },
 ];

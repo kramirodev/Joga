@@ -3,7 +3,7 @@ import { createContext, useContext } from 'react';
 import { dark, light, type Palette } from '../ui/theme';
 import type { CardThemeId, ThemeId } from '../ui/themes';
 
-export type TabKey = 'jogar' | 'partidas' | 'temporada' | 'social' | 'perfil';
+export type TabKey = 'jogar' | 'partidas' | 'explorar' | 'social' | 'perfil';
 
 export type Params = Record<string, string | number | boolean | null | undefined>;
 

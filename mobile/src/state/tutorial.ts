@@ -50,11 +50,11 @@ export const TUTORIAL_STEPS: readonly TutorialStep[] = [
     body: 'Escolha esporte, nível e quadra. Confirme no fim para começar.',
   },
   {
-    id: 'social-lobbies',
-    route: 'friends',
-    anchors: ['social-lobbies'],
+    id: 'explore-lobbies',
+    route: 'explore',
+    anchors: ['explore-segments'],
     title: 'Lobbies',
-    body: 'Lobbies abertos ficam aqui. Entre em um ou crie o seu.',
+    body: 'Lobbies abertos ficam em Explorar. Entre em um ou crie o seu.',
   },
   {
     id: 'social-chat',

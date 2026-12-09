@@ -947,7 +947,7 @@ function NetworkPanel({ windowDays, region }: { windowDays: NetworkWindowDays; r
   );
 }
 
-function Network() {
+export function Network() {
   const [windowDays, setWindowDays] = useState<NetworkWindowDays>(7);
   const [regionInput, setRegionInput] = useState('');
   const [region, setRegion] = useState('');
@@ -1145,7 +1145,12 @@ export const statsScreens: ScreenDef[] = [
   { id: 'stats-venues', tab: 'perfil', render: () => <StatsVenues /> },
   { id: 'stats-passport', tab: 'perfil', render: () => <StatsPassport /> },
   { id: 'stats-times', tab: 'perfil', render: () => <StatsTimes /> },
-  { id: 'network', tab: 'jogar', render: () => <Network /> },
-  { id: 'network-sample', tab: 'jogar', render: () => <NetworkSample /> },
+  { id: 'network', tab: 'explorar', parent: 'explore', render: () => <Network /> },
+  {
+    id: 'network-sample',
+    tab: 'explorar',
+    parent: 'network',
+    render: () => <NetworkSample />,
+  },
   { id: 'stats-locked', tab: 'jogar', render: () => <StatsLocked /> },
 ];

@@ -36,3 +36,22 @@ export function shouldPush(
   }
   return !(current.id === id && sameParams(current.params, params ?? {}));
 }
+
+/**
+ * Cadeia de `parent` até a raiz, em ordem de empilhamento.
+ *
+ * Usada quando uma tela é aberta por rota global (deep link, notificação,
+ * tutorial): empilhar a origem antes dela dá destino ao voltar do header. Pais
+ * ausentes e ciclos são ignorados; a rota pedida nunca entra na cadeia.
+ */
+export function parentChain(id: string, parentOf: (route: string) => string | undefined): string[] {
+  const chain: string[] = [];
+  const seen = new Set<string>([id]);
+  let cursor = parentOf(id);
+  while (cursor && !seen.has(cursor)) {
+    chain.unshift(cursor);
+    seen.add(cursor);
+    cursor = parentOf(cursor);
+  }
+  return chain;
+}
