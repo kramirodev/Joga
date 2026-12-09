@@ -99,7 +99,6 @@ import {
   roundUpTimeSlot,
   shortDate,
   timeOnly,
-  WEEKDAY_NAMES,
 } from '../ui/datetime';
 import { Text } from '../ui/text';
 import { tierLabel } from '../ui/TierEmblem';
@@ -2170,15 +2169,6 @@ function ProfileMe() {
   const personalClan = profileClanName(clan?.name, hydrated);
   const presence =
     stats?.totals.presence_rate != null ? `${Math.round(stats.totals.presence_rate * 100)}%` : '—';
-  const sports = profile?.sports ?? [];
-  const availability = profile?.availability.length
-    ? profile.availability
-        .map(
-          (window) =>
-            `${WEEKDAY_NAMES[window.weekday - 1]} · ${window.start_time.slice(0, 5)}–${window.end_time.slice(0, 5)}`,
-        )
-        .join(' · ')
-    : 'Nenhum horário cadastrado';
   const division = rating?.provisional
     ? 'Provisório'
     : rating
@@ -2188,31 +2178,6 @@ function ProfileMe() {
   const seasonLabel = seasonLabelFor();
   const qualifier = rating && !rating.provisional ? division.toUpperCase() : 'PROVISÓRIO';
   const record = stats?.totals.matches ?? 0;
-  const openPublicProfile = () => {
-    if (!profile) {
-      nav.toast('Seu perfil ainda está carregando.');
-      return;
-    }
-    nav.go('profile-other', {
-      userId: profile.user_id,
-      name,
-      tag: profile.tag,
-      self: true,
-    });
-  };
-  const copyValue = async (value: string | null | undefined, label: string) => {
-    const clean = value?.trim();
-    if (!clean) {
-      nav.toast(`Sem ${label.toLowerCase()} para copiar ainda.`);
-      return;
-    }
-    try {
-      await Clipboard.setStringAsync(clean);
-      nav.toast(`${label} copiado.`);
-    } catch {
-      nav.toast('Não foi possível copiar agora.');
-    }
-  };
   const seasonEndsAt = progress?.season?.ends_at ?? null;
   const [seasonNow, setSeasonNow] = useState(() => Date.now());
 
@@ -2318,7 +2283,6 @@ function ProfileMe() {
         brandHeader
         rightNode={
           <View style={{ flexDirection: 'row', gap: 8 }}>
-            <IconBtn icon="eye" label="Ver como outro jogador" onPress={openPublicProfile} />
             <IconBtn icon="share" label="Compartilhar cartão" onPress={() => setShareOpen(true)} />
             <TutorialAnchor id="profile-settings">
               <IconBtn icon="gear" label="Configurações" go="settings" />
@@ -2357,140 +2321,134 @@ function ProfileMe() {
           </Row>
         </Card>
 
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12 }}>
-          <Pressable
-            onPress={() => void copyValue(profile?.display_name, 'Nome')}
-            accessibilityRole="button"
-            style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1, paddingVertical: 4 })}
-          >
-            <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: '700', color: palette.ink }}>
-              Copiar nome
-            </Text>
-          </Pressable>
-          <Pressable
-            onPress={() => void copyValue(profile?.tag, 'Tag')}
-            accessibilityRole="button"
-            style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1, paddingVertical: 4 })}
-          >
-            <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: '700', color: palette.ink }}>
-              Copiar tag
-            </Text>
-          </Pressable>
+        <View style={{ gap: 10 }}>
+          <SectionTitle>Meu desempenho</SectionTitle>
+          <CardList>
+            <ListRow onPress={() => nav.go('ranking')}>
+              <ListIcon icon="trophy" />
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>Ranking</Text>
+                <Text style={{ fontSize: 13, color: palette.muted }}>Sua posição por formato</Text>
+              </View>
+              <Text style={{ color: palette.muted }}>›</Text>
+            </ListRow>
+            <ListRow onPress={() => nav.go('stats')}>
+              <ListIcon icon="flame" />
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
+                  Estatísticas
+                </Text>
+                <Text style={{ fontSize: 13, color: palette.muted }}>
+                  Partidas, presença e evolução
+                </Text>
+              </View>
+              <Text style={{ color: palette.muted }}>›</Text>
+            </ListRow>
+            <ListRow onPress={() => nav.go('badges')}>
+              <ListIcon icon="medal" />
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
+                  Insígnias
+                </Text>
+                <Text style={{ fontSize: 13, color: palette.muted }}>
+                  {badges.length ? `${badges.length} conquistadas` : 'Medalhas e conquistas'}
+                </Text>
+              </View>
+              <Text style={{ color: palette.muted }}>›</Text>
+            </ListRow>
+            <ListRow last onPress={() => nav.go('season')}>
+              <ListIcon icon="crown" />
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
+                  Temporada
+                </Text>
+                <Text style={{ fontSize: 13, color: palette.muted }}>Trilha, missões e Passe</Text>
+              </View>
+              <Text style={{ color: palette.muted }}>›</Text>
+            </ListRow>
+          </CardList>
         </View>
 
-        <View style={{ borderBottomWidth: 1, borderBottomColor: palette.line }}>
-          <Pressable
-            onPress={() => nav.go('sports')}
-            accessibilityRole="button"
-            accessibilityLabel="Editar modalidades"
-            style={({ pressed }) => ({
-              paddingVertical: 12,
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 12,
-              opacity: pressed ? 0.7 : 1,
-            })}
-          >
-            <Text style={{ fontSize: 12.5, lineHeight: 17, color: palette.muted }}>
-              Modalidades
-            </Text>
-            <Text
-              numberOfLines={1}
-              style={{
-                flexShrink: 1,
-                fontSize: 13.5,
-                lineHeight: 18,
-                fontWeight: '700',
-                color: palette.ink,
-                textAlign: 'right',
-              }}
-            >
-              {sports.length
-                ? sports.map((sport) => sport.format_name).join(' · ')
-                : 'Nenhuma modalidade cadastrada'}
-            </Text>
-          </Pressable>
-          <Pressable
-            onPress={() => nav.go('availability')}
-            accessibilityRole="button"
-            accessibilityLabel="Editar disponibilidade"
-            style={({ pressed }) => ({
-              paddingVertical: 12,
-              borderTopWidth: 1,
-              borderTopColor: palette.line,
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 12,
-              opacity: pressed ? 0.7 : 1,
-            })}
-          >
-            <Text style={{ fontSize: 12.5, lineHeight: 17, color: palette.muted }}>
-              Disponibilidade
-            </Text>
-            <Text
-              numberOfLines={1}
-              style={{
-                flexShrink: 1,
-                fontSize: 13.5,
-                lineHeight: 18,
-                fontWeight: '700',
-                color: palette.ink,
-                textAlign: 'right',
-              }}
-            >
-              {availability}
-            </Text>
-          </Pressable>
+        <View style={{ gap: 10 }}>
+          <SectionTitle>Ingressos</SectionTitle>
+          <CardList>
+            <ListRow last onPress={() => nav.go('wallet')}>
+              <ListIcon icon="wallet" />
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
+                  Ingressos e assinatura
+                </Text>
+                <Text style={{ fontSize: 13, color: palette.muted }}>
+                  {wallet
+                    ? `${wallet.balance} ingressos · extrato e assinatura`
+                    : 'Saldo, extrato e assinatura'}
+                </Text>
+              </View>
+              <Text style={{ color: palette.muted }}>›</Text>
+            </ListRow>
+          </CardList>
         </View>
 
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-          {[
-            { label: 'Carteira', go: 'wallet' },
-            { label: 'Estatísticas', go: 'stats' },
-            { label: 'Evolução', go: 'stats-evolution' },
-            { label: 'Quadras', go: 'stats-venues' },
-            { label: 'Passaporte', go: 'stats-passport' },
-            { label: 'Horários', go: 'stats-times' },
-            { label: 'Reservas', go: 'booking-history' },
-            { label: 'Clã', go: 'clan' },
-            { label: 'Ranking', go: 'ranking' },
-            { label: 'Personalização', go: 'customization' },
-            { label: 'Configurações', go: 'settings' },
-          ].map((item) => (
-            <Pressable
-              key={item.label}
-              onPress={() => nav.go(item.go)}
-              accessibilityRole="button"
-              style={({ pressed }) => ({
-                paddingHorizontal: 14,
-                paddingVertical: 9,
-                borderRadius: 999,
-                backgroundColor: palette.surface2,
-                opacity: pressed ? 0.8 : 1,
-              })}
-            >
-              <Text
-                style={{ fontSize: 12.5, lineHeight: 15, fontWeight: '600', color: palette.ink }}
-              >
-                {item.label}
-              </Text>
-            </Pressable>
-          ))}
+        <View style={{ gap: 10 }}>
+          <SectionTitle>Minhas reservas</SectionTitle>
+          <CardList>
+            <ListRow last onPress={() => nav.go('booking-history')}>
+              <ListIcon icon="cal" />
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
+                  Histórico de reservas
+                </Text>
+                <Text style={{ fontSize: 13, color: palette.muted }}>
+                  Quadras e horários reservados
+                </Text>
+              </View>
+              <Text style={{ color: palette.muted }}>›</Text>
+            </ListRow>
+          </CardList>
         </View>
 
-        <Pressable
-          onPress={() => nav.go('badges')}
-          accessibilityRole="button"
-          style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1, alignSelf: 'flex-start' })}
-        >
-          <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: '700', color: palette.muted }}>
-            {badges.some((badge) => badge.kind === 'medal')
-              ? 'Medalhas e insígnias →'
-              : 'Nenhuma medalha ainda · ver insígnias →'}
-          </Text>
-        </Pressable>
+        <View style={{ gap: 10 }}>
+          <SectionTitle>Conta</SectionTitle>
+          <CardList>
+            <ListRow onPress={() => nav.go('credentials')}>
+              <ListIcon icon="mail" />
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
+                  E-mail e senha
+                </Text>
+                <Text style={{ fontSize: 13, color: palette.muted }}>Login e recuperação</Text>
+              </View>
+              <Text style={{ color: palette.muted }}>›</Text>
+            </ListRow>
+            <ListRow onPress={() => nav.go('security')}>
+              <ListIcon icon="shield" />
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
+                  Segurança e dispositivos
+                </Text>
+                <Text style={{ fontSize: 13, color: palette.muted }}>
+                  Passkeys, dispositivos e sessões
+                </Text>
+              </View>
+              <Text style={{ color: palette.muted }}>›</Text>
+            </ListRow>
+            <ListRow last onPress={() => nav.go('privacy')}>
+              <ListIcon icon="lock" />
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
+                  Privacidade
+                </Text>
+                <Text style={{ fontSize: 13, color: palette.muted }}>
+                  Convites, região e bloqueios
+                </Text>
+              </View>
+              <Text style={{ color: palette.muted }}>›</Text>
+            </ListRow>
+          </CardList>
+          <Btn tone="ghost" icon="logout" modal="logout">
+            Sair da conta
+          </Btn>
+        </View>
       </Page>
       <CardShareSheet
         visible={shareOpen}
