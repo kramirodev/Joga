@@ -306,29 +306,10 @@ function Season() {
           <Text style={{ fontSize: 12.5, lineHeight: 18, color: palette.muted }}>
             {`Alcance o Nível ${Math.min(totalLevels, level + 1)} para liberar novas recompensas da temporada.`}
           </Text>
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 12,
-              paddingTop: 2,
-            }}
-          >
+          <View style={{ paddingTop: 2 }}>
             <Btn small block={false} tone="primary" onPress={() => nav.go('season-track')}>
               {freeTickets > 0 ? `Resgatar ${freeTickets} ingressos` : 'Ver recompensas'}
             </Btn>
-            <Pressable
-              onPress={() => nav.go('season-track')}
-              accessibilityRole="button"
-              style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
-            >
-              <Text
-                style={{ fontSize: 12.5, lineHeight: 17, fontWeight: '700', color: palette.ink }}
-              >
-                {`Ver trilha (${totalLevels}) →`}
-              </Text>
-            </Pressable>
           </View>
         </TutorialAnchor>
       </View>

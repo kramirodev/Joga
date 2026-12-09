@@ -869,9 +869,25 @@ export function QueueScreen() {
   const stepOneBack =
     hasConfirmed && !(nav.params.from === 'queue-search' && nav.canGoBack) ? backToOverview : null;
 
+  // O header sempre oferece saída; sem pilha (reset/deep link), volta ao início.
+  const leaveQueue = () => {
+    if (nav.canGoBack) {
+      nav.back();
+      return;
+    }
+    nav.reset('home');
+  };
+  const editBack = () => {
+    if (step === 2) {
+      setStep(1);
+      return;
+    }
+    leaveQueue();
+  };
+
   if (syncing) {
     return (
-      <Page title="Buscar partida" sub="Sincronizando suas buscas">
+      <Page title="Buscar partida" sub="Sincronizando suas buscas" onBack={leaveQueue}>
         <LoadingState label="Sincronizando suas buscas…" />
       </Page>
     );
@@ -879,7 +895,7 @@ export function QueueScreen() {
 
   if (showOverview) {
     return (
-      <Page title="Buscar partida" sub="Suas buscas ativas">
+      <Page title="Buscar partida" sub="Suas buscas ativas" onBack={leaveQueue}>
         {syncError ? (
           <View style={{ gap: 8 }}>
             <Notice tone="orange" icon="alert">
@@ -975,6 +991,7 @@ export function QueueScreen() {
   return (
     <Page
       brandHeader
+      onBack={editBack}
       footer={
         step === 1 ? (
           <Btn
@@ -1576,7 +1593,6 @@ export function QueueScreen() {
                   ? 'Atualizar busca'
                   : 'Confirmar busca'}
             </Btn>
-            <TextBtn onPress={() => setStep(1)}>Voltar</TextBtn>
           </>
         )}
       </Appear>
@@ -2028,6 +2044,16 @@ export function QueueSearch() {
     }
   };
 
+  // Sem pilha (deep link/reset), o voltar do header ainda tira o jogador da
+  // tela em vez de virar um botão morto.
+  const leaveSearch = () => {
+    if (nav.canGoBack) {
+      nav.back();
+      return;
+    }
+    nav.reset('home');
+  };
+
   const grouped = useMemo(() => {
     const casual = queue.filter((entry) => entryMode(entry) === 'casual');
     const ranked = queue.filter((entry) => entryMode(entry) === 'ranked');
@@ -2067,14 +2093,14 @@ export function QueueSearch() {
   if (queue.length === 0 && !matchedEntry) {
     if (syncing) {
       return (
-        <Page brandHeader>
+        <Page brandHeader onBack={leaveSearch}>
           <AuthHead step="Fila de jogo" title="Buscas ativas" />
           <LoadingState label="Sincronizando suas buscas…" />
         </Page>
       );
     }
     return (
-      <Page brandHeader>
+      <Page brandHeader onBack={leaveSearch}>
         <AuthHead
           step="Fila de jogo"
           title="Buscas ativas"
@@ -2112,7 +2138,7 @@ export function QueueSearch() {
   const cancelTarget = queue.length;
 
   return (
-    <Page brandHeader>
+    <Page brandHeader onBack={leaveSearch}>
       <AuthHead
         step={`${queue.length} ${queue.length === 1 ? 'busca ativa' : 'buscas ativas'} · fila de jogo`}
         title="Buscas ativas"
@@ -2229,9 +2255,6 @@ export function QueueSearch() {
           {queueNotice ? 'Dispensar aviso' : 'Reler fila'}
         </Btn>
       ) : null}
-      <Btn small tone="ghost" onPress={() => nav.back()}>
-        Voltar
-      </Btn>
     </Page>
   );
 }
