@@ -39,6 +39,7 @@ from app.modules.results import models as results_models  # noqa: F401
 from app.modules.season import models as season_models  # noqa: F401
 from app.modules.social import models as social_models  # noqa: F401
 from app.modules.tickets import models as tickets_models  # noqa: F401
+from app.modules.venue_trust import models as venue_trust_models  # noqa: F401
 from app.modules.venues import models as venues_models  # noqa: F401
 from app.modules.visual import models as visual_models  # noqa: F401
 
