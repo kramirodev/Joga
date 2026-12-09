@@ -245,7 +245,6 @@ export function selectionError(selection: QueueSelection): string | null {
 export type QueuePrerequisiteCode =
   | 'format_required'
   | 'mode_required'
-  | 'profile_sport_required'
   | 'level_required'
   | 'court_required'
   | 'region_required'
@@ -262,16 +261,21 @@ export type QueuePrerequisite = {
  * Tudo o que precisa estar verdadeiro antes de gravar a fila no servidor.
  * É validação local apenas do que o app já sabe; elegibilidade de ranqueada
  * (trust/perfil) continua vindo do backend via `ranked_restricted`.
+ *
+ * A fila vence o perfil: o esporte/nível/quadra escolhidos aqui bastam. O
+ * perfil serve só como default/conveniência (por isso `profileFormats` é
+ * aceito mas não bloqueia nada).
  */
 export function queuePrerequisites(params: {
   selection: QueueSelection;
-  profileFormats: readonly string[];
+  /** Mantido para documentar a precedência: o perfil não bloqueia a fila. */
+  profileFormats?: readonly string[];
   levelFor: (formatId: string, mode: QueueMode) => string | null | undefined;
   courtFor: (formatId: string) => QueueCourtPreference | undefined;
   regionRadiusKm: number | null | undefined;
   availabilityCount: number;
 }): QueuePrerequisite[] {
-  const { selection, profileFormats, levelFor, courtFor } = params;
+  const { selection, levelFor, courtFor } = params;
   const found = new Map<QueuePrerequisiteCode, QueuePrerequisite>();
   const add = (
     code: QueuePrerequisiteCode,
@@ -290,15 +294,8 @@ export function queuePrerequisites(params: {
     if (modes.length === 0) {
       add('mode_required', 'Escolha casual ou ranqueada em cada esporte selecionado.');
     }
-    if (!profileFormats.includes(formatId)) {
-      add(
-        'profile_sport_required',
-        'Complete nível e preferência de quadra deste esporte no perfil.',
-        'sports',
-      );
-    }
     if (modes.includes('casual') && !isQueueLevel(levelFor(formatId, 'casual'))) {
-      add('level_required', 'Defina o nível casual deste esporte no perfil.', 'sports');
+      add('level_required', 'Escolha o nível casual deste esporte na busca.');
     }
     const court = courtFor(formatId);
     // Beta: a fila só busca quadra pública. Particular e tanto faz ficam
@@ -314,7 +311,7 @@ export function queuePrerequisites(params: {
   if (params.availabilityCount === 0) {
     add(
       'availability_required',
-      'Adicione ao menos uma janela de disponibilidade no perfil.',
+      'Adicione ao menos uma janela de disponibilidade antes de buscar.',
       'availability',
     );
   }

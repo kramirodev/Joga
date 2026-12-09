@@ -584,6 +584,7 @@ export function LegacySeasonPassScreen() {
           no Pix
         </Txt>
       </Card>
+      <TextBtn onPress={() => nav.go('season-track')}>Ver recompensas da temporada</TextBtn>
       {current ? (
         <Card tone={isPaid(current.status) ? 'lime' : 'surface'}>
           <Row between>
