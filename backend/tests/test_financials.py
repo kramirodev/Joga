@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 
 import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.api.v1.payments import _receivable_view
 from app.core.config import get_settings
 from app.modules.bookings.models import Booking
 from app.modules.fiscal.models import FiscalDocument
@@ -25,6 +26,7 @@ from app.modules.payments.financial import (
 )
 from app.modules.payments.models import FinancialDispute, VenueRelease
 from app.modules.payments.reconciliation import reconcile
+from app.modules.venues.models import VenueAvailability
 from tests.helpers_results import make_token, make_user
 from tests.test_bookings_api import api_client, bearer, setup_booking
 from tests.test_payments_service import accepted_booking, pay_all
@@ -103,6 +105,25 @@ def test_completion_schedules_release_without_paying_immediately(
     assert filtered.status_code == 200, filtered.text
     assert filtered.json()["receivables"] == []
     assert filtered.json()["total"] == 0
+
+
+def test_receivable_view_keeps_timezone_null_without_inventing_default(
+    client,
+    db_session: Session,
+) -> None:
+    """O fuso ausente fica ``null``; a view não aplica default próprio."""
+
+    api = api_client(client, db_session)
+    context = setup_booking(db_session)
+    accepted, _ = complete_booking(api, context)
+    booking = db_session.get(Booking, uuid.UUID(accepted["id"]))
+    assert booking is not None
+    release = db_session.scalar(select(VenueRelease).where(VenueRelease.booking_id == booking.id))
+    assert release is not None
+
+    view = _receivable_view(release, booking, None, None)
+    assert view.timezone is None
+    assert view.model_dump()["timezone"] is None
 
 
 def test_release_is_idempotent_and_only_after_eligibility(
@@ -348,6 +369,14 @@ def test_statement_and_receivables_expose_two_line_pricing(
 ) -> None:
     api = api_client(client, db_session)
     context = setup_booking(db_session)
+    context["venue"].timezone = "America/Sao_Paulo"
+    availability = db_session.scalar(
+        select(VenueAvailability).where(VenueAvailability.venue_space_id == context["space"].id)
+    )
+    assert availability is not None
+    # 18:00 UTC = 15:00 em São Paulo; ajusta a janela para a reserva continuar válida.
+    availability.start_time = time(14, 0)
+    db_session.commit()
     accepted, _ = complete_booking(api, context)
     organization_id = context["organization"].id
     booking_id = uuid.UUID(accepted["id"])
@@ -364,6 +393,7 @@ def test_statement_and_receivables_expose_two_line_pricing(
     assert item["venue_price_cents"] == 40_000
     assert item["fee_cents"] == 8_000
     assert item["total_cents"] == 48_000
+    assert item["timezone"] == "America/Sao_Paulo"
     assert item["receipt_reference"] is None
     assert item["dispute_deadline"] == (
         aware(release.eligible_at) + timedelta(hours=72)
@@ -403,6 +433,7 @@ def test_statement_and_receivables_expose_two_line_pricing(
     }
     assert body["release"]["status"] == "RELEASED"
     assert body["release"]["receipt_reference"] == f"simulated:{release.id}"
+    assert body["release"]["timezone"] == "America/Sao_Paulo"
     assert body["dispute"] is None
     assert body["fiscal_document"] is None
     ledger_release = next(item for item in body["ledger"] if item["entry_type"] == "VENUE_RELEASE")

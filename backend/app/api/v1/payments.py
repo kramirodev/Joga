@@ -25,6 +25,7 @@ from app.modules.bookings.service import BookingNotFound, BookingService
 from app.modules.fiscal.models import FiscalDocument
 from app.modules.identity.audit import record_audit
 from app.modules.identity.sessions import AuthenticatedSession
+from app.modules.organizations.models import OrganizationVenue
 from app.modules.organizations.permissions import Capability
 from app.modules.organizations.service import (
     Forbidden,
@@ -158,6 +159,8 @@ class ReceivableView(BaseModel):
     receipt_reference: str | None
     dispute_deadline: datetime
     reason: str | None
+    # Fuso do estabelecimento para o painel exibir data/hora corretamente.
+    timezone: str | None = None
 
 
 class ReceivableListResponse(BaseModel):
@@ -309,6 +312,7 @@ def _receivable_view(
     release: VenueRelease,
     booking: Booking,
     dispute_id: UUID | None,
+    timezone: str | None,
 ) -> ReceivableView:
     return ReceivableView(
         booking_id=booking.id,
@@ -327,6 +331,7 @@ def _receivable_view(
         receipt_reference=release.provider_reference,
         dispute_deadline=dispute_deadline(release),
         reason=release.reason,
+        timezone=timezone,
     )
 
 
@@ -636,6 +641,7 @@ def booking_financial(
         .order_by(PaymentRefund.created_at)
     ).all()
     booking_row = booking.booking
+    venue = session.get(OrganizationVenue, booking_row.organization_venue_id)
     release = session.scalar(select(VenueRelease).where(VenueRelease.booking_id == booking_id))
     dispute = session.scalar(
         select(FinancialDispute)
@@ -650,7 +656,12 @@ def booking_financial(
         pricing=_pricing_view(booking_row),
         release=None
         if release is None
-        else _receivable_view(release, booking_row, open_dispute_id),
+        else _receivable_view(
+            release,
+            booking_row,
+            open_dispute_id,
+            venue.timezone if venue is not None else None,
+        ),
         dispute=None if dispute is None else _dispute_view(dispute),
         fiscal_document=None if document is None else _fiscal_view(document),
         ledger=[
@@ -711,7 +722,8 @@ def list_receivables(
     )
     return ReceivableListResponse(
         receivables=[
-            _receivable_view(release, booking, dispute_id) for release, booking, dispute_id in rows
+            _receivable_view(release, booking, dispute_id, timezone)
+            for release, booking, dispute_id, timezone in rows
         ],
         total=financial.count_receivables(organization_id, status=status_filter),
         limit=limit,

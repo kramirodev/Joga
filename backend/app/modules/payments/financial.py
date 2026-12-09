@@ -20,6 +20,7 @@ from app.modules.bookings.service import BookingNotFound
 from app.modules.finance.events import record_event
 from app.modules.identity.audit import record_audit
 from app.modules.identity.clock import utcnow
+from app.modules.organizations.models import OrganizationVenue
 from app.modules.payments.models import FinancialDispute, VenueRelease
 from app.modules.payments.statement import (
     StatementPage,
@@ -226,11 +227,15 @@ class FinancialService:
         status: str | None = None,
         limit: int = 50,
         offset: int = 0,
-    ) -> list[tuple[VenueRelease, Booking, uuid.UUID | None]]:
+    ) -> list[tuple[VenueRelease, Booking, uuid.UUID | None, str | None]]:
         dispute = aliased(FinancialDispute)
         statement = (
-            select(VenueRelease, Booking, dispute.id)
+            select(VenueRelease, Booking, dispute.id, OrganizationVenue.timezone)
             .join(Booking, Booking.id == VenueRelease.booking_id)
+            .outerjoin(
+                OrganizationVenue,
+                OrganizationVenue.id == Booking.organization_venue_id,
+            )
             .outerjoin(
                 dispute,
                 and_(
@@ -250,8 +255,8 @@ class FinancialService:
         if status is not None:
             statement = statement.where(VenueRelease.status == status)
         return [
-            (release, booking, dispute_id)
-            for release, booking, dispute_id in self.session.execute(statement).all()
+            (release, booking, dispute_id, timezone)
+            for release, booking, dispute_id, timezone in self.session.execute(statement).all()
         ]
 
     def count_receivables(
