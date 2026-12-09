@@ -1013,6 +1013,34 @@ export type ChatMessage = {
   sender_avatar_url?: string | null;
 };
 
+/** Mensagem do chat 1:1 entre amigos aceitos (`/me/friend-chats`). */
+export type FriendChatMessage = {
+  id: string;
+  chat_id: string;
+  sender_id: string;
+  body: string;
+  created_at: string;
+};
+
+/**
+ * Conversa na lista de Social, do ponto de vista de quem consulta. O backend já
+ * devolve apenas `friend_name`/`friend_tag` públicos e o último corpo visível.
+ */
+export type FriendChatSummary = {
+  chat_id: string;
+  friend_id: string;
+  friend_name: string | null;
+  friend_tag: string;
+  last_message: FriendChatMessage | null;
+  unread_count: number;
+};
+
+/** Página de mensagens em ordem cronológica; `next_cursor` carrega a mais antiga. */
+export type FriendChatMessagesPage = {
+  messages: FriendChatMessage[];
+  next_cursor: string | null;
+};
+
 export type Friend = {
   user_id: string;
   display_name: string | null;
