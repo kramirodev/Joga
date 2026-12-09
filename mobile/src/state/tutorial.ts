@@ -38,7 +38,7 @@ export const TUTORIAL_STEPS: readonly TutorialStep[] = [
   {
     id: 'queue-how',
     route: 'queue',
-    anchors: ['queue-summary', 'queue-overview'],
+    anchors: ['queue-search-form', 'queue-overview'],
     title: 'Como a busca funciona',
     body: 'A busca procura lobbies que combinam com seus critérios: esporte, nível e distância.',
   },
