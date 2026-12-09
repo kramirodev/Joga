@@ -11,6 +11,7 @@ import {
   tutorialSeenKey,
   writeTutorialSeen,
 } from './tutorial.ts';
+import { tutorialHoleRect } from '../ui/tutorialGeometry.ts';
 
 const baseGate = {
   ready: true,
@@ -116,4 +117,51 @@ test('armazenamento com valor inválido ou com erro conta como não visto', asyn
   };
   assert.equal(await readTutorialSeen(failing, 'u-1'), null);
   assert.equal(await writeTutorialSeen(failing, 'u-1'), false);
+});
+
+test('converte âncora de janela para o furo local do overlay', () => {
+  const overlay = { x: 10, y: 20, width: 400, height: 700 };
+  const anchor = { x: 30, y: 120, width: 100, height: 40 };
+  assert.deepEqual(tutorialHoleRect(overlay, anchor, 600, 6), {
+    left: 14,
+    top: 94,
+    right: 126,
+    bottom: 146,
+  });
+  assert.deepEqual(tutorialHoleRect(overlay, anchor, 600, 0), {
+    left: 20,
+    top: 100,
+    right: 120,
+    bottom: 140,
+  });
+});
+
+test('furo é recortado nas bordas do overlay e da área útil', () => {
+  const overlay = { x: 0, y: 0, width: 400, height: 700 };
+  assert.deepEqual(tutorialHoleRect(overlay, { x: 0, y: 0, width: 50, height: 30 }, 600, 6), {
+    left: 0,
+    top: 0,
+    right: 56,
+    bottom: 36,
+  });
+  // Alvo ultrapassa a tab bar: o furo para no limite útil.
+  assert.deepEqual(tutorialHoleRect(overlay, { x: 100, y: 590, width: 100, height: 40 }, 600, 6), {
+    left: 94,
+    top: 584,
+    right: 206,
+    bottom: 600,
+  });
+});
+
+test('alvo fora da janela, atrás da tab bar ou sem área não vira furo', () => {
+  const overlay = { x: 10, y: 20, width: 400, height: 700 };
+  // Fora à direita.
+  assert.equal(tutorialHoleRect(overlay, { x: 500, y: 100, width: 50, height: 50 }, 600, 6), null);
+  // Inteiro abaixo da área útil (tab bar).
+  assert.equal(tutorialHoleRect(overlay, { x: 100, y: 650, width: 50, height: 40 }, 600, 6), null);
+  // Acima da janela (rolado para fora).
+  assert.equal(tutorialHoleRect(overlay, { x: 100, y: -100, width: 50, height: 40 }, 600, 6), null);
+  // Sem largura/altura.
+  assert.equal(tutorialHoleRect(overlay, { x: 100, y: 100, width: 0, height: 40 }, 600, 6), null);
+  assert.equal(tutorialHoleRect(overlay, { x: 100, y: 100, width: 40, height: 0 }, 600, 6), null);
 });

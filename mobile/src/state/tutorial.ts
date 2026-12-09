@@ -40,7 +40,7 @@ export const TUTORIAL_STEPS: readonly TutorialStep[] = [
     route: 'queue',
     anchors: ['queue-overview'],
     title: 'Como a busca funciona',
-    body: 'O app procura lobbies abertos com esporte, nível e distância parecidos com os seus.',
+    body: 'A busca procura lobbies que combinam com seus critérios: esporte, nível e distância.',
   },
   {
     id: 'queue-edit',
