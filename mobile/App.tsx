@@ -432,7 +432,7 @@ function OverlayContent({ def }: { def: ScreenDef }) {
   return def.render({ params: {}, closeOverlay: close });
 }
 
-/** Modal único da beta sem dinheiro, aberto por qualquer CTA financeiro. */
+/** Modal único do beta para funções que chegam em breve, aberto por qualquer CTA financeiro. */
 function BetaMoneySheet({ onClose }: { onClose: () => void }) {
   return (
     <BottomSheetFrame
