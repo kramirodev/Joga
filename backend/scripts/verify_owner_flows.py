@@ -1272,7 +1272,7 @@ def _give_rating(
 
 
 def verify_ratings(api: TestClient, session: Session, sport_format: SportFormat) -> None:
-    # Promoção: vencedor a 1799 cruza 1800 e vira DIAMOND.
+    # Promoção: vencedor a 1799 cruza 1800 e vira LENDA.
     winner_id, winner_token = make_user(session, sport_format.id, "Promovido")
     loser_id, _ = make_user(session, sport_format.id, "Adversário")
     _give_rating(session, winner_id, sport_format.id, 1799)
@@ -1299,10 +1299,10 @@ def verify_ratings(api: TestClient, session: Session, sport_format: SportFormat)
     ).one()
     check(
         "elos",
-        "vitória em partida ranqueada promove PLATINUM -> DIAMOND",
+        "vitória em partida ranqueada promove COROADO -> LENDA",
         applied.applied == 2
-        and before_division == "PLATINUM"
-        and after_division == "DIAMOND"
+        and before_division == "COROADO"
+        and after_division == "LENDA"
         and account.rating >= 1800,
         (
             f"applied={applied.applied} before={before_division} "
@@ -1333,9 +1333,9 @@ def verify_ratings(api: TestClient, session: Session, sport_format: SportFormat)
     ).one()
     check(
         "elos",
-        "derrota para adversário mais forte rebaixa DIAMOND -> PLATINUM",
-        before_drop.json()["division"] == "DIAMOND"
-        and after_drop.json()["division"] == "PLATINUM"
+        "derrota para adversário mais forte rebaixa LENDA -> COROADO",
+        before_drop.json()["division"] == "LENDA"
+        and after_drop.json()["division"] == "COROADO"
         and drop_account.rating < 1800,
         (
             f"before={before_drop.json()['division']} after={after_drop.json()['division']} "
@@ -1356,7 +1356,7 @@ def verify_ratings(api: TestClient, session: Session, sport_format: SportFormat)
     write_attempt = api.post(
         f"/api/v1/ratings/me?format_id={sport_format.id}",
         headers=bearer(winner_token),
-        json={"division": "DIAMOND", "rating": 3000},
+        json={"division": "LENDA", "rating": 3000},
     )
     expect_status("elos", "cliente não tem rota de escrita de elo", write_attempt, 405)
 
@@ -1385,7 +1385,7 @@ def verify_ratings(api: TestClient, session: Session, sport_format: SportFormat)
             "round": 1,
             "outcome": "TEAM_1",
             "rating": 3000,
-            "division": "DIAMOND",
+            "division": "LENDA",
             "mmr": 9999,
         },
     )

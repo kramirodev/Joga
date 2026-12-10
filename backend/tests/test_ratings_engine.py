@@ -129,15 +129,15 @@ def test_draw_gives_half_score() -> None:
 
 
 def test_divisions_and_placement() -> None:
-    assert division_for(1100, PLACEMENT_MATCHES) == "BRONZE"
-    assert division_for(1300, PLACEMENT_MATCHES) == "SILVER"
-    assert division_for(1500, PLACEMENT_MATCHES) == "GOLD"
-    assert division_for(1700, PLACEMENT_MATCHES) == "PLATINUM"
-    assert division_for(1900, PLACEMENT_MATCHES) == "DIAMOND"
+    assert division_for(1100, PLACEMENT_MATCHES) == "INICIADO"
+    assert division_for(1300, PLACEMENT_MATCHES) == "COMPETIDOR"
+    assert division_for(1500, PLACEMENT_MATCHES) == "CAMPEAO"
+    assert division_for(1700, PLACEMENT_MATCHES) == "COROADO"
+    assert division_for(1900, PLACEMENT_MATCHES) == "LENDA"
     assert division_for(1900, 0) == "PROVISIONAL"
 
     progress = division_progress(1500, PLACEMENT_MATCHES)
-    assert progress["division"] == "GOLD"
+    assert progress["division"] == "CAMPEAO"
     assert progress["provisional"] is False
     assert 0.0 <= float(progress["progress"]) <= 1.0
 

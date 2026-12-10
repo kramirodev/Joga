@@ -24,7 +24,7 @@ PLACEMENT_MATCHES = 5
 # c do Glicko-2 para levar RD de 50 até o teto em 50 períodos.
 RD_INFLATION_C = math.sqrt((MAX_RATING_DEVIATION**2 - MIN_RATING_DEVIATION**2) / PERIODS_TO_MAX_RD)
 
-DIVISIONS = ("BRONZE", "SILVER", "GOLD", "PLATINUM", "DIAMOND")
+DIVISIONS = ("INICIADO", "COMPETIDOR", "CAMPEAO", "COROADO", "LENDA")
 
 
 @dataclass(frozen=True)
@@ -227,14 +227,14 @@ def division_for(rating: float, matches_played: int) -> str:
     if matches_played < PLACEMENT_MATCHES:
         return "PROVISIONAL"
     if rating >= 1800:
-        return "DIAMOND"
+        return "LENDA"
     if rating >= 1600:
-        return "PLATINUM"
+        return "COROADO"
     if rating >= 1400:
-        return "GOLD"
+        return "CAMPEAO"
     if rating >= 1200:
-        return "SILVER"
-    return "BRONZE"
+        return "COMPETIDOR"
+    return "INICIADO"
 
 
 def division_progress(rating: float, matches_played: int) -> dict[str, float | str | bool | None]:
@@ -251,11 +251,11 @@ def division_progress(rating: float, matches_played: int) -> dict[str, float | s
         }
 
     thresholds = {
-        "BRONZE": (0.0, 1200.0),
-        "SILVER": (1200.0, 1400.0),
-        "GOLD": (1400.0, 1600.0),
-        "PLATINUM": (1600.0, 1800.0),
-        "DIAMOND": (1800.0, None),
+        "INICIADO": (0.0, 1200.0),
+        "COMPETIDOR": (1200.0, 1400.0),
+        "CAMPEAO": (1400.0, 1600.0),
+        "COROADO": (1600.0, 1800.0),
+        "LENDA": (1800.0, None),
     }
     low, high = thresholds[division]
     if high is None:
