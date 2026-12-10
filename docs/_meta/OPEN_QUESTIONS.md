@@ -21,7 +21,7 @@ responde, adota-se o default e marca-se **ASSUMED**. Nenhuma decisão aqui alter
 |---|---|---|---|---|
 | D1 | Árvore suja na `main` | `git switch -c docs/ai-first-knowledge` preservando alterações; proibido stash/reset/checkout -- | **ASSUMED e executado** | 22 entradas preservadas; nenhum conteúdo perdido |
 | D2 | `graphify-out/` versionado? | Ignorado no Git; artefato regenerável | **ASSUMED** | Ainda não existe `graphify-out/` |
-| D3 | ADR 0070 duplicado (`0070-assinatura-*` e `0070-pedido-de-entrada-em-cla`) | Renumerar o de clã para 0075 | **ASSUMED** | Executado no Gate 5 com `git mv` + atualização de referências |
+| D3 | ADR 0070 duplicado (`0070-assinatura-*` e `0070-pedido-de-entrada-em-cla`) | Renumerar a de assinatura para 0094; 0070 fica com o pedido de entrada em clã | **RESOLVIDA em 2026-12-10** | A primeira tentativa renumerou o clã para 0075, que já é Supabase; corrigido no PR `docs/` |
 | D4 | Escopo do mapa | `backend/app`, `backend/workers`, `backend/scripts`, `backend/migrations`, `mobile/src`, `web/src` | **ASSUMED e estendido** | Extensão pedida na revisão da medição: 3 das 5 lacunas do GT estavam em scripts/migrations |
 | D5 | Idioma | pt-BR no conteúdo; identificadores em inglês | **ASSUMED** | — |
 | D6 | Canônicos antigos (`JOGA_DOCUMENTACAO_TECNICA.md`, `..._CONCEITO_PRODUTO.md`) | Arquivar com ponteiro para os novos | **ASSUMED** | Feito no Gate 5 via `git mv` |
@@ -48,17 +48,17 @@ arquivos de origem (arquivados) e o conflito fica registrado aqui.
 
 | # | Fontes | Divergência | Estado | Decisão |
 |---|---|---|---|---|
-| C1 | `PLANS.md:38` × `docs/decisions/2026-11-28-catalogo-mensal-e-passe.md` | `PLANS.md` fala em assinatura mensal/trimestral/semestral; a decisão de 28/11 encerra trimestral/semestral e fixa 20/40/70. | ABERTA | Preservar as duas; a decisão de 28/11 é mais recente, mas **não virou ADR**. Formalizar em ADR 0076 (ver C9). |
-| C2 | `docs/ADR/0070-assinatura-*` × `docs/decisions/2026-11-28-catalogo-mensal-e-passe.md` | Tamanhos 20/40/60 × 20/40/70; semestral 40 × passe separado. | ABERTA | Preservar; exige ADR de catálogo. |
-| C3 | `docs/ADR/0070-assinatura-*` §8.1 + CDC art. 49 × `docs/decisions/2026-11-28-catalogo-mensal-e-passe.md` | Reembolso integral em 7 dias × reembolso proporcional ao não usado. | ABERTA | A própria decisão registra o conflito; parecer confirma que a regra proporcional é proposta. Não implementar sem parecer. |
-| C4 | ADR 0043 §2 × ADR 0070 × decisão de 28/11 | Passe: 10/20/30/50 a R$ 3,25 × passe de temporada R$ 42,50. | ABERTA | Três camadas; preservar e formalizar em ADR. |
+| C1 | `PLANS.md:38` × `docs/decisions/2026-11-28-catalogo-mensal-e-passe.md` | `PLANS.md` fala em assinatura mensal/trimestral/semestral; a decisão de 28/11 encerra trimestral/semestral e fixa 20/40/70. | RESOLVIDA por 0079 | A decisão de 28/11 virou a **ADR 0079** (catálogo 20/40/70); a assinatura 20/40/60 ficou como ADR 0094, substituída em parte. |
+| C2 | `docs/ADR/0094-assinatura-*` × `docs/decisions/2026-11-28-catalogo-mensal-e-passe.md` | Tamanhos 20/40/60 × 20/40/70; semestral 40 × passe separado. | RESOLVIDA por 0079 | Catálogo vigente é o da **ADR 0079** (20/40/70, passe separado); a mecânica de franquia da 0094 permanece. |
+| C3 | `docs/ADR/0094-assinatura-*` §8.1 + CDC art. 49 × `docs/decisions/2026-11-28-catalogo-mensal-e-passe.md` | Reembolso integral em 7 dias × reembolso proporcional ao não usado. | RESOLVIDA por decisão do dono | A regra proporcional foi registrada na **ADR 0079 §6** com o risco jurídico aceito; o parecer segue pendente. |
+| C4 | ADR 0043 §2 × ADR 0094 × decisão de 28/11 | Passe: 10/20/30/50 a R$ 3,25 × passe de temporada R$ 42,50. | RESOLVIDA por 0079 | Três camadas reconciliadas na **ADR 0079** (passe separado a R$ 42,50). |
 | C5 | `docs/DATA_MODEL.md:228` × ADR 0046 | Troféus em casuais × somente ranqueadas. | RESOLVIDA por 0046 | Manter a leitura da 0046; o texto técnico antigo fica no arquivo histórico. |
 | C6 | ADR 0052 × ADR 0055 | Quadra pública com receita própria × gratuita. | RESOLVIDA por 0055 | 0052 é histórico; não orienta implementação. |
 | C7 | ADR 0038 × ADR 0039 | Desistência sem reembolso × política consolidada. | RESOLVIDA por 0039 | 0038 é histórico. |
 | C8 | `founder/facts.md` 28/11 × 29/11 | Cartão só 1x × passe em até 3x. | ABERTA | O próprio `facts.md` registra a substituição; preservar as duas datas. |
-| C9 | `_meta/OPEN_QUESTIONS.md` D3 × `founder/facts.md` | D3 reserva 0075 para o ADR de clã; `facts.md` reserva 0075 para o catálogo. | ABERTA | **Decisão deste Gate 4:** seguir D3 (clã → 0075) e reservar **0076** para o catálogo. Registrar em `decisions/ACTIVE.md`. |
+| C9 | `_meta/OPEN_QUESTIONS.md` D3 × `founder/facts.md` | D3 reserva 0075 para o ADR de clã; `facts.md` reserva 0075 para o catálogo. | RESOLVIDA em 2026-12-10 | **0075 é Supabase.** Clã fica em **0070**, assinatura em **0094** e catálogo na **0079**; nenhuma lacuna foi ocupada à força. |
 | C10 | ADR 0049 × ADR 0068 × `PENDENCIAS.md` | NFS-e bloqueada × cadeia proposta × placeholder `pending_manual`. | ABERTA | 0068 é proposta; produção continua bloqueada. Não é contradição de estado. |
-| C11 | `prototypes/redesign/docs/14_SISTEMA_VISUAL_ATUAL.md` §8 × `docs/brand/DESIGN_SYSTEM.md` (06/12/2026) | Doc 14 proíbe verde de sucesso; o design system novo define `success #166534`, `warning #92400E`, `error #B91C1C`. | **DECIDIDA pelo dono em 06/12/2026** | Para as 47 telas do protótipo, vence o protótipo (sem verde de sucesso). Para telas **sem protótipo**, vence `docs/brand/DESIGN_SYSTEM.md`, inclusive as cores semânticas. Registrar a distinção no ticket da tela. |
+| C11 | `prototypes/redesign/docs/14_SISTEMA_VISUAL_ATUAL.md` §8 × `docs/brand/JOGA_EDITORIAL_DESIGN_SYSTEM.md` (06/12/2026) | Doc 14 proíbe verde de sucesso; o design system novo define `success #166534`, `warning #92400E`, `error #B91C1C`. | **DECIDIDA pelo dono em 06/12/2026** | Para as 47 telas do protótipo, vence o protótipo (sem verde de sucesso). Para telas **sem protótipo**, vence `docs/brand/JOGA_EDITORIAL_DESIGN_SYSTEM.md`, inclusive as cores semânticas. Registrar a distinção no ticket da tela. |
 | C12 | `docs/product/ELOS_E_INSIGNIAS.md` (07/12/2026) × `backend/app/modules/ratings/engine.py` (`DIVISIONS`) e `mobile/src/ui/datetime.ts` (`divisionLabel`) | Nomenclatura das divisões: o doc aprovado fixa Iniciado, Competidor, Campeão, Coroado, Lenda e o estado "Em colocação"; o código expõe `BRONZE/SILVER/GOLD/PLATINUM/DIAMOND/PROVISIONAL` e o app rotula Bronze, Prata, Ouro, Platina, Diamante, Provisório. | ABERTA | Atual: código. Futuro: nomes do doc. A troca exige release coordenada — valores de `division`/`next_division`, `divisionLabel()`, docs e arte. Não implementar sem essa release. |
 | C13 | `backend/app/modules/season/service.py:42-47` (branch `feat/backend-finance-events-v1`, `0fe12d4`) × `docs/ESPECIFICACAO_DADOS_FINANCEIROS.md:55`/`:134` | Teto diário de XP: o código aplica `DAILY_XP_CAP = 1_000` fixo, com dia em `America/Sao_Paulo`; a spec prevê `season_rules.daily_xp_cap`, tabela/campo ainda `PLANNED`. | ABERTA | Atual: 1.000 fixo. Futuro: `season_rules.daily_xp_cap`. O valor é provisório; o dono decide o número e a regra por temporada. Não criar o campo sem essa decisão. |
 | C14 | `docs/ADR/0082-chaves-de-lobby-e-criacao-gratuita-de-lobby-fechado.md` §2.4/§10 (07–08/12/2026) × `backend/app/modules/lobby_keys/models.py`, `backend/app/modules/lobby_keys/service.py` e `backend/app/modules/closed_lobbies/service.py` (`main`, `3c97a1e`) | Documentação atrasada: a ADR 0082 ainda diz "nada desta ADR está implementado" e mantém o gate `private_lobby` da ADR 0081, mas o código já tem `lobby_keys`, eventos e reserva/consumo/devolução na criação `AUTO`/`APPROVAL`. | ABERTA | Atual: código. Futuro: atualizar a ADR 0082 (status e §10) e o `PENDENCIAS.md`, sem mudar comportamento de produto. Ver a nota C14 para os três achados operacionais. |
@@ -117,13 +117,16 @@ arquivos de origem (arquivados) e o conflito fica registrado aqui.
   caminhos em banco `*_verify` e imprime a matriz PASS/FAIL (ver
   `backend/scripts/README.md`).
 
-### Observação sobre ADR 0075/0076
+### Observação sobre ADR 0075/0076 (resolvida em 2026-12-10)
 
 A missão pediu renumerar o ADR de clã para 0075 (D3). O `founder/facts.md` (fonte futura)
-reserva 0075 para o catálogo. Para não escolher silenciosamente, adota-se:
+reserva 0075 para o catálogo. Para não escolher silenciosamente, adotava-se:
 
-- **0075** = pedido de entrada em clã (executado por `git mv`).
-- **0076** = catálogo mensal/passe (ainda não escrito; fica em `decisions/ACTIVE.md`).
+- ~~**0075** = pedido de entrada em clã~~ — **inválido: 0075 é `endurecimento-supabase`.**
+- ~~**0076** = catálogo mensal/passe~~ — **formalizado na ADR 0079; 0076 segue lacuna.**
+
+Estado reconciliado: **0070** = pedido de entrada em clã; **0079** = catálogo 20/40/70;
+**0094** = assinatura com franquia (ex-0070); 0076/0077 continuam lacunas.
 
 ## Achados do Gate 6 (revisor independente)
 
@@ -169,6 +172,6 @@ reserva 0075 para o catálogo. Para não escolher silenciosamente, adota-se:
 | W1 | `origin/main` × branches `feat/visual-base-web`, `feat/visual-web-login`, `feat/visual-web-orgs` (e equivalentes mobile) | Os branches partem de `435a683`, não são ancestrais da `main` e foram escritos antes do merge #142. A `main` já contém tokens, fontes, sidebar, login e organizações em versão posterior, além de tema, configurações, financeiro, observabilidade e nav mobile. Aplicar o diff do branch removeria milhares de linhas atuais. | ABERTA | Não mergear nem copiar em massa. Usar `git show`/`git diff` apenas como referência histórica. O Wave-01 parte da `main`. |
 | W2 | `feat/visual-web-login` (`LoginPage.tsx:292-295`) × `main` (`LoginPage.tsx:292-309`) | O branch usa `<picture>` com PNG 382×512 e carrega uma imagem por tema; a `main` usa dois `<img>` 896×1200 (JPG) e o CSS alterna, carregando as duas. O commit `a83de6a` priorizou resolução. | ABERTA | Atual: fidelidade alta com dois `<img>`. Futuro: decidir `<picture>` com assets em alta para carregar só uma imagem. Não regredir a resolução. |
 | W3 | `web/README.md:176-178` × `web/src/styles.css:57-173` | O README descreve “design system dark ... lime/coral, tipografia de sistema”; o código atual tem tema claro/escuro editorial, Anton + Plus Jakarta e um único vermelho `#C62828`. | ABERTA | Atual: código. Futuro: atualizar o README. Não reintroduzir lime/coral nem fonte do sistema. |
-| W4 | `docs/brand/JOGA_EDITORIAL_DESIGN_SYSTEM.md:38-43` × `web/src/styles.css:83-87` | O design system define `success #166534`, `warning #92400E` e `error #B91C1C`; o painel mapeia `success`/`warning` para `--ink` e `danger` para `--accent-text` (“sucesso não é verde”). | ABERTA | Atual: painel sem verde. Futuro: decidir se o painel adota as cores semânticas do design system. Não trocar para verde sem decisão registrada. |
+| W4 | `docs/brand/JOGA_EDITORIAL_DESIGN_SYSTEM.md:46-51` × `web/src/styles.css:83-87` | O design system define `success #166534`, `warning #92400E` e `error #B91C1C`; o painel mapeia `success`/`warning` para `--ink` e `danger` para `--accent-text` (“sucesso não é verde”). | ABERTA | Atual: painel sem verde. Futuro: decidir se o painel adota as cores semânticas do design system. Não trocar para verde sem decisão registrada. |
 | W5 | Branches web (`THIRD_PARTY_NOTICES.md`) × `main` | Os branches adicionam um `THIRD_PARTY_NOTICES.md` na raiz com licenças de Anton, Plus Jakarta e Material Symbols; a `main` tem as licenças por fonte em `web/public/fonts/LICENSE-*`, sem o agregado. | ABERTA | Decidir se o agregado é requisito de distribuição. Não copiar o arquivo do branch cegamente, porque ele também lista ativos mobile. |
 
