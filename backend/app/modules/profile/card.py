@@ -25,7 +25,9 @@ from app.modules.season.service import (
     effective_streak,
     get_progress,
     level_for,
+    progress_rules,
     quarter_bounds,
+    rules_for,
     tier_for,
 )
 from app.modules.stats.service import player_totals
@@ -151,8 +153,14 @@ def build_public_card(
     level: int | None = None
     if season is not None:
         progress = get_progress(session, user_id, season)
-        level = level_for(progress.xp_total if progress is not None else 0)
-        tier = tier_for(level)
+        rules = rules_for(session, season)
+        xp_per_level, max_level = progress_rules(rules)
+        level = level_for(
+            progress.xp_total if progress is not None else 0,
+            xp_per_level=xp_per_level,
+            max_level=max_level,
+        )
+        tier = tier_for(level, rules=rules)
 
     identity = get_identity(session, user_id)
     streak = session.get(WinStreak, user_id)

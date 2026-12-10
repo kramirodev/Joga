@@ -19,7 +19,6 @@ from app.modules.passes.service import has_active_pass
 from app.modules.season.insignias import list_player_insignias
 from app.modules.season.models import Badge, Season, SeasonItem, SeasonTrackLevel
 from app.modules.season.service import (
-    MAX_LEVEL,
     MISSION_DEFINITIONS,
     ClaimError,
     SeasonNotFound,
@@ -32,6 +31,8 @@ from app.modules.season.service import (
     level_for,
     list_badges,
     missions_for,
+    progress_rules,
+    rules_for,
     streak_for,
     tier_for,
     track_for,
@@ -165,15 +166,21 @@ def build_progress(
         return None
     progress = get_progress(session, user_id, season)
     xp_total = progress.xp_total if progress else 0
-    level = level_for(xp_total)
+    rules = rules_for(session, season)
+    xp_per_level, max_level = progress_rules(rules)
+    level = level_for(xp_total, xp_per_level=xp_per_level, max_level=max_level)
     record = streak_for(session, user_id)
 
     return ProgressView(
         season=_season_view(season),
         xp_total=xp_total,
         level=level,
-        tier=tier_for(level),
-        next_level_xp=None if level >= MAX_LEVEL else xp_for_level(level + 1),
+        tier=tier_for(level, rules=rules),
+        next_level_xp=(
+            None
+            if level >= max_level
+            else xp_for_level(level + 1, xp_per_level=xp_per_level, max_level=max_level)
+        ),
         streak=StreakView(
             current=effective_streak(record, now),
             best=record.best_wins,
@@ -208,15 +215,21 @@ def read_track(
     progress = get_progress(session, current.user_id, season)
     xp_total = progress.xp_total if progress else 0
     claimed = claimed_levels(session, current.user_id, season)
-    items = {
-        item.code: item
-        for item in session.scalars(
-            select(SeasonItem).where(SeasonItem.season_id == season.id)
-        ).all()
-    }
+    track = track_for(session, season)
+    # O item é resolvido pelo código, não pela temporada: as temporadas novas
+    # reaproveitam o catálogo existente e não devem perder nome/arte no app.
+    codes = [row.item_code for row in track if row.item_code]
+    items = (
+        {
+            item.code: item
+            for item in session.scalars(select(SeasonItem).where(SeasonItem.code.in_(codes))).all()
+        }
+        if codes
+        else {}
+    )
 
     levels = []
-    for row in track_for(session, season):
+    for row in track:
         item = items.get(row.item_code) if row.item_code else None
         levels.append(
             TrackLevelView(
@@ -231,10 +244,11 @@ def read_track(
             )
         )
 
+    xp_per_level, max_level = progress_rules(rules_for(session, season))
     return TrackView(
         season=_season_view(season),
         xp_total=xp_total,
-        level=level_for(xp_total),
+        level=level_for(xp_total, xp_per_level=xp_per_level, max_level=max_level),
         has_pass=has_active_pass(session, current.user_id, utcnow()),
         levels=levels,
     )

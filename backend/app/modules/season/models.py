@@ -80,6 +80,39 @@ class XpEvent(Base):
     )
 
 
+class SeasonRules(Base):
+    """Parâmetros de progressão da temporada (trilha curta e teto diário).
+
+    ``total_xp`` é o XP do último nível e ``levels_count`` é o número de degraus;
+    o XP por nível é ``total_xp // levels_count`` (2.400 / 8 = 300). Temporadas
+    sem linha usam a trilha legada: 30 níveis, 150 XP por nível e teto de 1.000
+    por dia. A linha é criada por temporada, nunca compartilhada.
+    """
+
+    __tablename__ = "season_rules"
+    __table_args__ = (
+        CheckConstraint("daily_xp_cap > 0", name="daily_xp_cap_positive"),
+        CheckConstraint("total_xp > 0", name="total_xp_positive"),
+        CheckConstraint("levels_count BETWEEN 1 AND 30", name="levels_count_valid"),
+    )
+
+    season_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("seasons.id", ondelete="CASCADE"), primary_key=True
+    )
+    daily_xp_cap: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=500, server_default=text("500")
+    )
+    total_xp: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=2400, server_default=text("2400")
+    )
+    levels_count: Mapped[int] = mapped_column(
+        SmallInteger, nullable=False, default=8, server_default=text("8")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, server_default=func.now()
+    )
+
+
 class SeasonProgress(Base):
     """Projeção de XP e nível por temporada. Reconstruível a partir do ledger."""
 

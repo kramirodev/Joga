@@ -29,6 +29,7 @@ from app.modules.season.models import (
     SeasonClaim,
     SeasonItem,
     SeasonProgress,
+    SeasonRules,
     SeasonTrackLevel,
     WinStreak,
     XpEvent,
@@ -38,13 +39,24 @@ from app.modules.tickets.service import grant
 XP_PER_LEVEL = 150
 MAX_LEVEL = 30
 TIERS: tuple[tuple[int, str], ...] = ((20, "ouro"), (10, "prata"), (0, "bronze"))
+# Cortes da trilha curta: 8 níveis → 1–2 bronze, 3–5 prata, 6–8 ouro.
+SHORT_TRACK_TIERS: tuple[tuple[int, str], ...] = ((6, "ouro"), (3, "prata"), (0, "bronze"))
 
-# Teto diário provisório até ``season_rules.daily_xp_cap`` existir (especificação
-# de dados financeiros §2.4/§2.5). Admin fica fora: é ajuste operacional, não
+# Teto diário padrão das temporadas sem ``season_rules`` (especificação de
+# dados financeiros §2.4/§2.5). Admin fica fora: é ajuste operacional, não
 # progressão. O dia é o de America/Sao_Paulo, como a exibição do produto.
 DAILY_XP_CAP = 1_000
 XP_CAP_EXEMPT_SOURCES = frozenset({"admin"})
 XP_DAY_ZONE = ZoneInfo("America/Sao_Paulo")
+
+# Trilha curta a partir de 2027-Q1: 8 níveis, 300 XP por nível (2.400 no total)
+# e teto de 500 XP por dia. Temporadas anteriores (2026-Q4 inclusive) seguem a
+# trilha legada de 30 níveis e o teto de 1.000.
+SEASON_RULES_V2_FROM = datetime(2027, 1, 1, tzinfo=UTC)
+SHORT_TRACK_LEVELS = 8
+SHORT_TRACK_XP_PER_LEVEL = 300
+SHORT_TRACK_TOTAL_XP = SHORT_TRACK_LEVELS * SHORT_TRACK_XP_PER_LEVEL
+SHORT_TRACK_DAILY_XP_CAP = 500
 
 
 class SeasonError(Exception):
@@ -59,19 +71,88 @@ class XpConflict(SeasonError):
     """Chave de idempotência reutilizada com efeito diferente."""
 
 
-def level_for(xp_total: int) -> int:
-    return min(MAX_LEVEL, max(0, xp_total) // XP_PER_LEVEL)
+def level_for(
+    xp_total: int,
+    *,
+    xp_per_level: int = XP_PER_LEVEL,
+    max_level: int = MAX_LEVEL,
+) -> int:
+    """Nível do XP total. Sem regra explícita, usa o formato legado."""
+
+    return min(max_level, max(0, xp_total) // max(1, xp_per_level))
 
 
-def xp_for_level(level: int) -> int:
-    return min(level, MAX_LEVEL) * XP_PER_LEVEL
+def xp_for_level(
+    level: int,
+    *,
+    xp_per_level: int = XP_PER_LEVEL,
+    max_level: int = MAX_LEVEL,
+) -> int:
+    return min(level, max_level) * xp_per_level
 
 
-def tier_for(level: int) -> str:
-    for floor, name in TIERS:
+def rules_for(session: Session, season: Season) -> SeasonRules | None:
+    """Regra de progressão da temporada; ``None`` na trilha legada."""
+
+    return session.get(SeasonRules, season.id)
+
+
+def progress_rules(rules: SeasonRules | None) -> tuple[int, int]:
+    """(XP por nível, total de níveis) efetivos da temporada."""
+
+    if rules is None:
+        return XP_PER_LEVEL, MAX_LEVEL
+    return max(1, rules.total_xp // rules.levels_count), rules.levels_count
+
+
+def daily_cap_for(rules: SeasonRules | None) -> int:
+    """Teto diário de XP da temporada, com o legado como fallback."""
+
+    return rules.daily_xp_cap if rules is not None else DAILY_XP_CAP
+
+
+def ensure_season_rules(session: Session, season: Season) -> SeasonRules | None:
+    """Garante a regra da trilha curta nas temporadas do novo formato.
+
+    Idempotente. Temporadas que começam antes de 2027-Q1 continuam sem linha de
+    ``season_rules`` e preservam a trilha de 30 níveis e o teto de 1.000.
+    """
+
+    rules = rules_for(session, season)
+    if rules is not None:
+        return rules
+    if ensure_utc(season.starts_at) < SEASON_RULES_V2_FROM:
+        return None
+    try:
+        with session.begin_nested():
+            rules = SeasonRules(
+                season_id=season.id,
+                daily_xp_cap=SHORT_TRACK_DAILY_XP_CAP,
+                total_xp=SHORT_TRACK_TOTAL_XP,
+                levels_count=SHORT_TRACK_LEVELS,
+            )
+            session.add(rules)
+    except IntegrityError:
+        return rules_for(session, season)
+    return rules
+
+
+def tier_for(level: int, *, rules: SeasonRules | None = None) -> str:
+    """Divisão de exibição do nível, com cortes proporcionais na trilha curta.
+
+    A trilha legada mantém 10/20 (prata/ouro); a de 8 níveis usa 3/6, para que
+    os níveis 1–2 sejam bronze, 3–5 prata e 6–8 ouro.
+    """
+
+    tiers = (
+        SHORT_TRACK_TIERS
+        if rules is not None and rules.levels_count == SHORT_TRACK_LEVELS
+        else TIERS
+    )
+    for floor, name in tiers:
         if level >= floor:
             return name
-    return TIERS[-1][1]
+    return tiers[-1][1]
 
 
 def week_start(moment: datetime) -> date:
@@ -90,17 +171,19 @@ def quarter_bounds(now: datetime) -> tuple[int, datetime, datetime]:
 
 
 def seed_current_season(session: Session, now: datetime | None = None) -> Season:
-    """Garante a temporada do trimestre corrente. Idempotente."""
+    """Garante a temporada do trimestre corrente e suas regras. Idempotente."""
 
     moment = now or utcnow()
     quarter, starts, ends = quarter_bounds(moment)
     code = f"{moment.year}-Q{quarter}"
     season = session.scalars(select(Season).where(Season.code == code)).first()
     if season is not None:
+        ensure_season_rules(session, season)
         return season
     season = Season(code=code, starts_at=starts, ends_at=ends, status="active")
     session.add(season)
     session.flush()
+    ensure_season_rules(session, season)
     return season
 
 
@@ -255,6 +338,7 @@ def _record_xp_capped(
     day: date,
     xp_gross: int,
     xp_credited: int,
+    cap: int,
     source: str,
     occurred_at: datetime,
 ) -> None:
@@ -272,7 +356,7 @@ def _record_xp_capped(
             "season": season.code,
             "xp_gross": xp_gross,
             "xp_credited": xp_credited,
-            "cap": DAILY_XP_CAP,
+            "cap": cap,
             "source": source,
         },
         dedupe_key=f"xp.capped:{season.id}:{user_id}:{day.isoformat()}",
@@ -293,13 +377,17 @@ def award_xp(
 ) -> SeasonProgress:
     """Credita XP uma única vez por chave e atualiza a projeção.
 
-    O teto diário (``DAILY_XP_CAP``) limita o XP creditado; o excedente não vira
-    linha em ``xp_events`` e a primeira tentativa acima do teto emite
-    ``xp.capped`` com o bruto e o creditado do dia. ``admin`` fica fora do teto.
+    O teto diário da temporada (``season_rules.daily_xp_cap``, ou o legado
+    ``DAILY_XP_CAP``) limita o XP creditado; o excedente não vira linha em
+    ``xp_events`` e a primeira tentativa acima do teto emite ``xp.capped`` com o
+    bruto e o creditado do dia. ``admin`` fica fora do teto.
     """
 
     if amount <= 0:
         raise SeasonError("amount_invalid")
+    rules = rules_for(session, season)
+    cap = daily_cap_for(rules)
+    xp_per_level, max_level = progress_rules(rules)
     moment = ensure_utc(now or utcnow())
     existing = session.scalars(
         select(XpEvent).where(XpEvent.idempotency_key == idempotency_key)
@@ -320,7 +408,7 @@ def award_xp(
                 season=season,
                 day=xp_day(moment),
             )
-            >= DAILY_XP_CAP
+            >= cap
         ):
             return progress_for(session, user_id, season)
         raise XpConflict("idempotency_key_reused")
@@ -330,7 +418,7 @@ def award_xp(
     credited = amount
     if source not in XP_CAP_EXEMPT_SOURCES:
         earned = daily_xp_earned(session, user_id=user_id, season=season, day=day)
-        remaining = max(0, DAILY_XP_CAP - earned)
+        remaining = max(0, cap - earned)
         credited = min(amount, remaining)
         if credited < amount:
             _record_xp_capped(
@@ -340,6 +428,7 @@ def award_xp(
                 day=day,
                 xp_gross=earned + amount,
                 xp_credited=earned + credited,
+                cap=cap,
                 source=source,
                 occurred_at=moment,
             )
@@ -358,7 +447,7 @@ def award_xp(
             )
         )
         record.xp_total += credited
-        record.level = level_for(record.xp_total)
+        record.level = level_for(record.xp_total, xp_per_level=xp_per_level, max_level=max_level)
     try:
         session.flush()
     except IntegrityError as exc:
@@ -428,6 +517,21 @@ TRACK_ITEMS: tuple[tuple[int, str, str, str, str], ...] = (
 
 FREE_TICKET_LEVELS = (5, 10, 15, 20, 25, 30)
 LOBBY_KEY_LEVELS = (12, 20, 28)
+
+# Mapa da trilha curta (8 níveis), proposta da coordenação para revisão do
+# dono. Cada linha é (índice em ``TRACK_ITEMS``, ingressos grátis, chaves de
+# lobby) do nível 1 ao 8.
+# Os sete itens mantêm a ordem original; nenhum item, arte ou copy é novo.
+SHORT_TRACK_REWARDS: tuple[tuple[int | None, int, int], ...] = (
+    (None, 1, 0),  # N1: 1 ingresso
+    (0, 0, 0),  # N2: Emote Joinha
+    (1, 0, 1),  # N3: Faixa de Cabeça + 1 chave
+    (2, 0, 0),  # N4: Ícone Relâmpago (passe)
+    (3, 1, 0),  # N5: Emote Palmas + 1 ingresso
+    (4, 0, 1),  # N6: Entrada Fumaça (passe) + 1 chave
+    (5, 2, 0),  # N7: Óculos Escuros (passe) + 2 ingressos
+    (6, 0, 1),  # N8: Insígnia da Temporada + 1 chave
+)
 MAX_EQUIPPED_BADGES = 3
 
 
@@ -506,7 +610,14 @@ def honored_badge(session: Session, season: Season) -> Badge:
 
 
 def seed_season_track(session: Session, season: Season) -> None:
-    """Cria itens, insígnia e os 30 degraus da temporada. Idempotente."""
+    """Cria itens, insígnia e os degraus da temporada. Idempotente.
+
+    Temporadas com ``season_rules.levels_count = 8`` recebem a trilha curta
+    (300 XP por nível, 2.400 no total); as demais preservam a trilha legada de
+    30 níveis e 150 XP por nível.
+    """
+
+    rules = ensure_season_rules(session, season)
 
     existing_items = set(session.scalars(select(SeasonItem.code)).all())
     for _level, code, name, category, _track in TRACK_ITEMS:
@@ -525,26 +636,51 @@ def seed_season_track(session: Session, season: Season) -> None:
 
     season_badge(session, season)
 
-    items_by_level = {level: (code, track) for level, code, _n, _c, track in TRACK_ITEMS}
+    if rules is not None and rules.levels_count == SHORT_TRACK_LEVELS:
+        rewards = [
+            (
+                TRACK_ITEMS[item_index][1] if item_index is not None else None,
+                TRACK_ITEMS[item_index][4] if item_index is not None else "free",
+                free_tickets,
+                lobby_keys,
+            )
+            for item_index, free_tickets, lobby_keys in SHORT_TRACK_REWARDS
+        ]
+        levels_count = SHORT_TRACK_LEVELS
+        xp_per_level = max(1, rules.total_xp // rules.levels_count)
+    else:
+        items_by_level = {level: (code, track) for level, code, _n, _c, track in TRACK_ITEMS}
+        rewards = []
+        for level in range(1, MAX_LEVEL + 1):
+            entry = items_by_level.get(level)
+            rewards.append(
+                (
+                    entry[0] if entry else None,
+                    entry[1] if entry else "free",
+                    1 if level in FREE_TICKET_LEVELS else 0,
+                    1 if level in LOBBY_KEY_LEVELS else 0,
+                )
+            )
+        levels_count = MAX_LEVEL
+        xp_per_level = XP_PER_LEVEL
+
     existing_levels = set(
         session.execute(
             select(SeasonTrackLevel.level).where(SeasonTrackLevel.season_id == season.id)
         ).all()
     )
-    for level in range(1, MAX_LEVEL + 1):
+    for level in range(1, levels_count + 1):
         if (level,) in existing_levels:
             continue
-        entry = items_by_level.get(level)
-        item_code: str | None = entry[0] if entry else None
-        track_value = entry[1] if entry else "free"
+        item_code, track_value, free_tickets, lobby_keys = rewards[level - 1]
         session.add(
             SeasonTrackLevel(
                 season_id=season.id,
                 level=level,
-                xp_required=xp_for_level(level),
+                xp_required=level * xp_per_level,
                 item_code=item_code,
-                free_tickets=1 if level in FREE_TICKET_LEVELS else 0,
-                lobby_keys=1 if level in LOBBY_KEY_LEVELS else 0,
+                free_tickets=free_tickets,
+                lobby_keys=lobby_keys,
                 track=track_value,
             )
         )
