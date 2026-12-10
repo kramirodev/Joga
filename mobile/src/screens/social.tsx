@@ -719,15 +719,7 @@ function Friends() {
                   }
                 />
               ) : conversations.length === 0 ? (
-                <EmptyState
-                  title="Nenhuma conversa ainda"
-                  text="Abra o perfil de um amigo e toque em Mensagem para começar."
-                  actions={
-                    <Btn tone="primary" go="add-friend">
-                      Encontrar amigos
-                    </Btn>
-                  }
-                />
+                <EmptyState title="Nenhuma conversa ainda." />
               ) : (
                 <View style={{ gap: 8 }}>
                   {chatsStatus === 'error' ? (
