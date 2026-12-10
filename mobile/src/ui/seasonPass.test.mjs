@@ -7,6 +7,7 @@ import {
   SEASON_PASS_OFFER_LABEL,
   SEASON_PASS_PENDING_LABEL,
   SEASON_PASS_UNAVAILABLE_COPY,
+  entitlementDetail,
   seasonPassAvailability,
   seasonPassEntryLabel,
   seasonPassEntryTone,
@@ -114,4 +115,45 @@ test('erro de compra desligada vira indisponibilidade, não popup de dinheiro', 
     seasonPassPurchaseErrorCopy({ status: 400, code: 'terms_not_accepted' }),
     /Nenhuma cobrança foi feita/i,
   );
+});
+
+test('cada benefício conhecido abre detalhe com o que libera e atalho válido', () => {
+  const aliases = [
+    'season_track',
+    'pass_track',
+    'track',
+    'cosmetics',
+    'cosmetic',
+    'advanced_stats',
+    'stats',
+    'private_lobby',
+    'lobby',
+    'cep_search',
+    'cep',
+    'tickets',
+    'free_tickets',
+  ];
+  for (const code of aliases) {
+    const detail = entitlementDetail(code);
+    assert.ok(detail.title.length > 0, code);
+    assert.ok(detail.summary.length > 12, code);
+    assert.ok(detail.example, code);
+    assert.ok(detail.action?.route, code);
+    // Copy nunca inventa preço.
+    assert.doesNotMatch(`${detail.summary} ${detail.example}`, /R\$|\d+,\d{2}/, code);
+  }
+  assert.equal(entitlementDetail('season_track').action?.route, 'season-track');
+  assert.equal(entitlementDetail('advanced_stats').action?.route, 'network');
+  assert.match(entitlementDetail('advanced_stats').summary, /Rede/);
+  assert.equal(entitlementDetail('cep_search').action?.route, 'region-cep');
+  assert.equal(entitlementDetail('private_lobby').action?.route, 'lobby-create');
+  assert.equal(entitlementDetail('tickets').action?.route, 'wallet');
+});
+
+test('código novo ganha detalhe mínimo, sem atalho e sem função inventada', () => {
+  const detail = entitlementDetail('future_benefit');
+  assert.equal(detail.title, 'Future benefit');
+  assert.match(detail.summary, /Benefício confirmado pelo servidor/);
+  assert.equal(detail.example, null);
+  assert.equal(detail.action, null);
 });

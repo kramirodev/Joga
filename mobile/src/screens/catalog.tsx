@@ -30,7 +30,6 @@ import {
   catalogPlanPrice,
   catalogProductTitle,
   catalogStatusLabel,
-  entitlementLabel,
   installmentValuesLabel,
   normalizeSeasonPassDetail,
   normalizeSubscriptionDetail,
@@ -46,7 +45,6 @@ import {
   type CatalogProductKind,
 } from '../ui/catalog';
 import { cents, dateOnly, shortDateTime } from '../ui/datetime';
-import { Icon } from '../ui/icons';
 import {
   Badge,
   Btn,
@@ -71,6 +69,7 @@ import {
   Txt,
 } from '../ui/kit';
 import { PaymentPix, paymentState, paymentStateLabel } from '../ui/PaymentPix';
+import { PassBenefitList } from '../ui/PassBenefitList';
 import { useBetaMoneyGate } from '../ui/betaMoney';
 import { seasonPassEntryLabel, seasonPassEntryTone } from '../ui/seasonPass';
 import { Text } from '../ui/text';
@@ -448,12 +447,9 @@ export function CatalogSubscriptionScreen() {
   );
 }
 
-const SEASON_BENEFIT_ICONS = ['trophy', 'globe', 'lock', 'shield'] as const;
-
 export function LegacySeasonPassScreen() {
   const nav = useNav();
   const gate = useBetaMoneyGate();
-  const { palette } = useTheme();
   const { billingCatalog, loadBillingCatalog } = useApp();
   const [loading, setLoading] = useState(!billingCatalog);
   const [failed, setFailed] = useState(false);
@@ -614,31 +610,11 @@ export function LegacySeasonPassScreen() {
       <Card>
         <Txt variant="h3">O que vem junto</Txt>
         <View style={{ marginTop: 6 }}>
-          {product.entitlements.map((code, index) => (
-            <View
-              key={`${code}-${index}`}
-              style={{
-                flexDirection: 'row',
-                alignItems: 'flex-start',
-                gap: 10,
-                paddingVertical: 10,
-                borderBottomWidth: index === product.entitlements.length - 1 ? 0 : 1,
-                borderBottomColor: palette.line,
-              }}
-            >
-              <Icon
-                name={SEASON_BENEFIT_ICONS[index % SEASON_BENEFIT_ICONS.length]}
-                size={16}
-                color={palette.ink}
-              />
-              <Text style={{ flex: 1, fontSize: 14, fontWeight: '800', color: palette.ink }}>
-                {entitlementLabel(code)}
-              </Text>
-            </View>
-          ))}
-          {product.entitlements.length === 0 ? (
+          {product.entitlements.length ? (
+            <PassBenefitList codes={product.entitlements} />
+          ) : (
             <Txt variant="tiny">Recompensas da temporada e benefícios do Passe de Elite.</Txt>
-          ) : null}
+          )}
         </View>
       </Card>
       <Card>

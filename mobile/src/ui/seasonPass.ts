@@ -1,4 +1,5 @@
 import type { SeasonPassState } from '../api/types';
+import { entitlementLabel } from './catalog.ts';
 
 /** Regras de apresentação do Passe de Elite. O servidor decide o benefício. */
 
@@ -145,4 +146,84 @@ export function seasonPassPurchaseErrorCopy(error: {
     return 'O pagamento está indisponível agora. Nenhuma cobrança foi aberta.';
   }
   return SEASON_PASS_PURCHASE_ERROR_COPY;
+}
+
+/** Detalhe de um benefício. Copy local; preço e disponibilidade vêm do servidor. */
+export type SeasonPassBenefitDetail = {
+  title: string;
+  /** O que o benefício libera, em uma frase. */
+  summary: string;
+  /** Exemplo curto de uso ou onde encontrá-lo. `null` quando o código é novo. */
+  example: string | null;
+  /** Atalho para a função, só quando a rota existe no app. */
+  action: { label: string; route: string } | null;
+};
+
+type BenefitCopy = Pick<SeasonPassBenefitDetail, 'summary' | 'example' | 'action'>;
+
+const TRACK_BENEFIT: BenefitCopy = {
+  summary:
+    'Abre todas as recompensas da trilha da temporada, inclusive as linhas exclusivas do Passe de Elite.',
+  example:
+    'Na trilha, cada nível entrega uma recompensa; o Passe abre as exclusivas sem mudar o XP.',
+  action: { label: 'Abrir a trilha', route: 'season-track' },
+};
+
+const COSMETICS_BENEFIT: BenefitCopy = {
+  summary: 'Libera os cosméticos e itens da temporada para usar no seu card e no perfil.',
+  example: 'Os itens da temporada ficam disponíveis para equipar enquanto ela durar.',
+  action: { label: 'Ver recompensas', route: 'season-track' },
+};
+
+const ADVANCED_STATS_BENEFIT: BenefitCopy = {
+  summary: 'Libera a leitura paga da Rede: densidade por faixa, quadras mais fortes e ocupação.',
+  example:
+    'Em Explorar > Rede, comparar as faixas de 7 ou 30 dias — sempre agregado, sem identificar jogadores.',
+  action: { label: 'Abrir a Rede', route: 'network' },
+};
+
+const PRIVATE_LOBBY_BENEFIT: BenefitCopy = {
+  summary: 'Permite criar um lobby privado e reunir o grupo antes da partida.',
+  example: 'Criar o lobby, enviar o convite e combinar horário e quadra com quem você chamou.',
+  action: { label: 'Criar lobby', route: 'lobby-create' },
+};
+
+const CEP_BENEFIT: BenefitCopy = {
+  summary: 'Libera a busca por CEP para filtrar quadras pela sua região, sem usar sua localização.',
+  example: 'Informar o CEP e ver as quadras da região na busca e no perfil.',
+  action: { label: 'Buscar por CEP', route: 'region-cep' },
+};
+
+const TICKETS_BENEFIT: BenefitCopy = {
+  summary: 'São os ingressos de recompensa entregues pela trilha do Passe de Elite.',
+  example: 'Os ingressos caem na carteira e valem como crédito em quadra privada.',
+  action: { label: 'Abrir a carteira', route: 'wallet' },
+};
+
+const FALLBACK_BENEFIT: BenefitCopy = {
+  summary: 'Benefício confirmado pelo servidor para esta temporada.',
+  example: null,
+  action: null,
+};
+
+/** Um código novo do servidor nunca some: ganha um detalhe mínimo, sem inventar função. */
+const BENEFIT_DETAILS: Record<string, BenefitCopy> = {
+  season_track: TRACK_BENEFIT,
+  pass_track: TRACK_BENEFIT,
+  track: TRACK_BENEFIT,
+  cosmetics: COSMETICS_BENEFIT,
+  cosmetic: COSMETICS_BENEFIT,
+  advanced_stats: ADVANCED_STATS_BENEFIT,
+  stats: ADVANCED_STATS_BENEFIT,
+  private_lobby: PRIVATE_LOBBY_BENEFIT,
+  lobby: PRIVATE_LOBBY_BENEFIT,
+  cep_search: CEP_BENEFIT,
+  cep: CEP_BENEFIT,
+  tickets: TICKETS_BENEFIT,
+  free_tickets: TICKETS_BENEFIT,
+};
+
+export function entitlementDetail(code: string): SeasonPassBenefitDetail {
+  const copy = BENEFIT_DETAILS[code.trim().toLowerCase()] ?? FALLBACK_BENEFIT;
+  return { title: entitlementLabel(code), ...copy };
 }
