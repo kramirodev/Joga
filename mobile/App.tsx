@@ -98,7 +98,7 @@ import {
   useReducedMotion,
   useSystemReducedMotion,
 } from './src/ui/motion';
-import { dark as baseDark, light as baseLight, shadowColor } from './src/ui/theme';
+import { dark as baseDark, light as baseLight } from './src/ui/theme';
 import { Icon } from './src/ui/icons';
 
 // Mantém o splash nativo até fontes e sessão estarem prontas, para não haver
@@ -170,6 +170,12 @@ const FALLBACK_ENTRIES: Record<'home' | 'welcome', StackEntry> = {
   home: { uid: 'fallback-home', id: 'home', params: {} },
   welcome: { uid: 'fallback-welcome', id: 'welcome', params: {} },
 };
+
+// Altura da tab bar fixa no chão (linha superior + respiro + corpo), sem a
+// safe area. Fonte única para o conteúdo, o toast e o tutorial não ficarem
+// atrás da barra.
+const TAB_BAR_HEIGHT = 65;
+const TAB_BAR_CONTENT_GAP = 13;
 
 function TabButton({
   active,
@@ -262,13 +268,15 @@ function TabBar({
   onSelect: (tab: TabKey) => void;
   bottomInset: number;
 }) {
-  const { palette, dark } = useTheme();
+  const { palette } = useTheme();
   const paddingBottom = Math.max(bottomInset, 6);
   return (
     <View
       style={{
         flexShrink: 0,
-        paddingHorizontal: 16,
+        backgroundColor: palette.surface,
+        borderTopWidth: 1,
+        borderTopColor: palette.line,
         paddingTop: 6,
         paddingBottom,
       }}
@@ -276,20 +284,11 @@ function TabBar({
       <View
         style={{
           minHeight: 58,
-          borderRadius: 18,
-          borderWidth: 1,
-          borderColor: palette.line,
-          backgroundColor: palette.surface,
           flexDirection: 'row',
           alignItems: 'center',
           gap: 2,
           paddingHorizontal: 12,
           paddingVertical: 6,
-          shadowColor,
-          shadowOpacity: dark ? 0 : 0.07,
-          shadowRadius: 16,
-          shadowOffset: { width: 0, height: 6 },
-          elevation: dark ? 0 : 6,
         }}
       >
         {TABS.map((item) => (
@@ -920,9 +919,11 @@ function Shell() {
     signedIn &&
     (app.queue.length > 0 || app.matchedEntry !== null || app.queueNotice !== null);
   const compactQueueIndicator = current.id === 'queue' || current.id === 'queue-search';
-  const toastBottom = (showTabBar ? 80 : 20) + insets.bottom;
+  const toastBottom = (showTabBar ? TAB_BAR_HEIGHT + 15 : 20) + insets.bottom;
   // Fonte única do inset inferior: a tab bar já reserva o espaço do sistema.
-  const contentBottomInset = showTabBar ? 78 + insets.bottom : insets.bottom;
+  const contentBottomInset = showTabBar
+    ? TAB_BAR_HEIGHT + TAB_BAR_CONTENT_GAP + insets.bottom
+    : insets.bottom;
 
   const [anim] = useState(() => new Animated.Value(1));
 
@@ -1560,7 +1561,7 @@ function Shell() {
               step={TUTORIAL_STEPS[tutorialIndex] ?? TUTORIAL_STEPS[0]}
               index={tutorialIndex}
               total={TUTORIAL_STEPS.length}
-              bottomInset={showTabBar ? 78 + insets.bottom : insets.bottom}
+              bottomInset={showTabBar ? TAB_BAR_HEIGHT + insets.bottom : insets.bottom}
               safeBottom={insets.bottom}
               routeActive={
                 current.id === (TUTORIAL_STEPS[tutorialIndex] ?? TUTORIAL_STEPS[0]).route
