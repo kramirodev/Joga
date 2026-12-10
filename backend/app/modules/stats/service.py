@@ -15,10 +15,11 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.modules.bookings.models import Booking
+from app.modules.closed_lobbies.models import ClosedLobby
 from app.modules.identity.clock import ensure_utc, utcnow
 from app.modules.matches.models import Match, MatchParticipant
 from app.modules.matchmaking.models import Lobby
@@ -87,16 +88,22 @@ def player_totals(
     format_id: uuid.UUID | None = None,
 ) -> PlayerTotals:
     statement = (
-        select(MatchParticipant, Match, Lobby.format_id)
+        select(MatchParticipant, Match, func.coalesce(Lobby.format_id, ClosedLobby.format_id))
         .join(Match, Match.id == MatchParticipant.match_id)
-        .join(Lobby, Lobby.id == Match.lobby_id)
+        # Duas origens de partida: matchmaking (``lobby_id``) ou lobby fechado
+        # (``closed_lobby_id``). Ambas guardam o formato; o coalesce escolhe a
+        # que existe sem duplicar linha (cada origem é única por ``matches``).
+        .outerjoin(Lobby, Lobby.id == Match.lobby_id)
+        .outerjoin(ClosedLobby, ClosedLobby.id == Match.closed_lobby_id)
         .where(
             MatchParticipant.user_id == user_id,
             Match.state == "FINALIZED",
         )
     )
     if format_id is not None:
-        statement = statement.where(Lobby.format_id == format_id)
+        statement = statement.where(
+            func.coalesce(Lobby.format_id, ClosedLobby.format_id) == format_id
+        )
 
     totals = PlayerTotals()
     for participant, match, played_format in session.execute(statement):
@@ -128,8 +135,22 @@ def court_history(session: Session, user_id: uuid.UUID) -> list[CourtTotals]:
             Match.scheduled_start_at,
         )
         .join(Match, Match.id == MatchParticipant.match_id)
-        .join(Booking, Booking.lobby_id == Match.lobby_id)
-        .join(VenueSpace, VenueSpace.id == Booking.venue_space_id)
+        # A reserva aponta para o lobby de matchmaking (``lobby_id``) ou para o
+        # lobby fechado (``closed_lobby_id``); o vínculo segue a origem da
+        # partida, e o lobby fechado pode ter quadra sem reserva (categoria
+        # pública), por isso o coalesce com ``closed_lobbies.space_id``.
+        .outerjoin(
+            Booking,
+            or_(
+                Booking.lobby_id == Match.lobby_id,
+                Booking.closed_lobby_id == Match.closed_lobby_id,
+            ),
+        )
+        .outerjoin(ClosedLobby, ClosedLobby.id == Match.closed_lobby_id)
+        .join(
+            VenueSpace,
+            VenueSpace.id == func.coalesce(Booking.venue_space_id, ClosedLobby.space_id),
+        )
         .where(
             MatchParticipant.user_id == user_id,
             MatchParticipant.status == "checked_in",
@@ -190,8 +211,18 @@ def network_cells(
             Match.scheduled_start_at,
             Match.id,
         )
-        .join(Booking, Booking.lobby_id == Match.lobby_id)
-        .join(VenueSpace, VenueSpace.id == Booking.venue_space_id)
+        .outerjoin(
+            Booking,
+            or_(
+                Booking.lobby_id == Match.lobby_id,
+                Booking.closed_lobby_id == Match.closed_lobby_id,
+            ),
+        )
+        .outerjoin(ClosedLobby, ClosedLobby.id == Match.closed_lobby_id)
+        .join(
+            VenueSpace,
+            VenueSpace.id == func.coalesce(Booking.venue_space_id, ClosedLobby.space_id),
+        )
         .where(
             Match.state == "FINALIZED",
             Match.scheduled_start_at >= since,
@@ -232,8 +263,18 @@ def network_venues(
     since = moment - timedelta(days=NETWORK_WINDOW_DAYS)
     statement = (
         select(VenueSpace.id, VenueSpace.name, Match.id)
-        .join(Booking, Booking.lobby_id == Match.lobby_id)
-        .join(VenueSpace, VenueSpace.id == Booking.venue_space_id)
+        .outerjoin(
+            Booking,
+            or_(
+                Booking.lobby_id == Match.lobby_id,
+                Booking.closed_lobby_id == Match.closed_lobby_id,
+            ),
+        )
+        .outerjoin(ClosedLobby, ClosedLobby.id == Match.closed_lobby_id)
+        .join(
+            VenueSpace,
+            VenueSpace.id == func.coalesce(Booking.venue_space_id, ClosedLobby.space_id),
+        )
         .where(
             Match.state == "FINALIZED",
             Match.scheduled_start_at >= since,
