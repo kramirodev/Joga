@@ -11,7 +11,6 @@ import type {
   Passport,
 } from '../api/types';
 import { cache, CACHE_TTL, userCacheKey } from '../cache';
-import { useEntryPerf } from '../perf/useEntryPerf';
 import { useApp } from '../state/app';
 import { eloFromProgress } from '../state/elo';
 import { useTheme, useNav } from '../state/context';
@@ -25,7 +24,6 @@ import {
   CardList,
   EmptyState,
   Field,
-  HeatGrid,
   Input,
   Kv,
   ListRow,
@@ -38,6 +36,7 @@ import {
   Row,
   Seg,
   SegBtn,
+  SegContent,
   StateScreen,
   TextBtn,
   Txt,
@@ -60,44 +59,62 @@ import { formatDateShort, formatTime } from '../ui/datetime';
 import { Text } from '../ui/text';
 import type { ScreenDef } from './types';
 
-function Stats() {
-  const { palette } = useTheme();
+const PERFORMANCE_TABS = ['Resumo', 'Evolução', 'Quadras', 'Passaporte', 'Horários'] as const;
+
+type PerformanceTab = (typeof PERFORMANCE_TABS)[number];
+
+function PerformanceSummary() {
   const nav = useNav();
-  const { network, seasonPass, loadStats, cacheFailed, refreshCore } = useApp();
-  const [retry, setRetry] = useState(0);
-  useEntryPerf('stats', Boolean(network) || Boolean(cacheFailed.stats) || retry > 0);
-  useEffect(() => {
-    loadStats().catch(() => undefined);
-  }, [loadStats, retry]);
-  const venues = (network?.venues ?? []).slice(0, 2).map((item) => ({
-    name: item.name,
-    sub: `${item.level.toLowerCase()} · ${item.matches} partidas`,
-    level: item.level,
-  }));
-  const hasPass = seasonPass ? seasonPass.active : (network?.has_pass ?? false);
-  return (
-    <Page title="Rede">
-      {cacheFailed.stats ? (
-        <View style={{ gap: 8 }}>
-          <Notice tone="orange" icon="wifi-off">
-            Mostrando os números salvos neste aparelho. A atualização falhou.
-          </Notice>
-          <Btn
-            small
-            block={false}
-            tone="ghost"
-            onPress={() => {
-              setRetry((value) => value + 1);
-              void refreshCore({ force: true });
-            }}
-          >
-            Tentar atualizar
+  const { stats, ratings, primaryFormatId, progress } = useApp();
+  const rating = primaryFormatId ? ratings[primaryFormatId] : undefined;
+  if (!stats || stats.totals.matches === 0) {
+    return (
+      <EmptyState
+        title="Ainda sem partidas"
+        text="Seu resumo aparece depois da primeira partida concluída."
+        actions={
+          <Btn tone="primary" icon="search" onPress={() => nav.go('queue', { mode: 'casual' })}>
+            Buscar partida
           </Btn>
+        }
+      />
+    );
+  }
+  const elo = rating ? eloFromProgress(rating.division, rating.progress, rating.provisional) : null;
+  const presence =
+    stats.totals.presence_rate != null ? `${Math.round(stats.totals.presence_rate * 100)}%` : '—';
+  const streak = progress?.streak.current ?? stats.totals.streak_current;
+  const best = progress?.streak.best ?? stats.totals.streak_best;
+  return (
+    <>
+      <Card>
+        <Row between>
+          <Txt variant="h3">Seu jogo</Txt>
+          <Badge tone="blue">{elo?.label ?? 'Sem divisão'}</Badge>
+        </Row>
+        <View style={{ marginTop: 6 }}>
+          <Kv label="Partidas" value={String(stats.totals.matches)} />
+          <Kv label="Vitórias" value={String(stats.totals.wins)} />
+          <Kv label="Empates" value={String(stats.totals.draws)} />
+          <Kv label="Derrotas" value={String(stats.totals.losses)} />
+          <Kv label="Presença" value={presence} />
+          <Kv label="Sequência" value={`${streak} atual · ${best} recorde`} />
         </View>
-      ) : null}
+      </Card>
+      <Notice tone="blue" icon="info">
+        Dados das partidas concluídas. As abas acima mostram evolução, quadras, passaporte e
+        horários.
+      </Notice>
+    </>
+  );
+}
+
+function PerformanceHub() {
+  const [tab, setTab] = useState<PerformanceTab>('Resumo');
+  return (
+    <Page title="Meu desempenho">
       <Card tone="ink">
         <Row between>
-          <Badge tone="lime">DADOS DO APP</Badge>
           <Badge>ATUALIZAÇÃO DIÁRIA</Badge>
         </Row>
         <Txt
@@ -111,114 +128,49 @@ function Stats() {
           Agregado, em faixas. Nenhum jogador é identificado.
         </Txt>
       </Card>
-      <Card>
-        <Row between>
-          <Txt variant="h3">Quadras mais usadas</Txt>
-          <Badge tone="green">GRÁTIS</Badge>
-        </Row>
-        <View style={{ marginTop: 6 }}>
-          {venues.length ? (
-            venues.map((item, index) => (
-              <View
-                key={item.name}
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 10,
-                  paddingVertical: 11,
-                  borderBottomWidth: index === venues.length - 1 ? 0 : 1,
-                  borderBottomColor: palette.line,
-                }}
-              >
-                <View style={{ flex: 1 }}>
-                  <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
-                    {item.name}
-                  </Text>
-                  <Text style={{ fontSize: 13, color: palette.muted }}>{item.sub}</Text>
-                </View>
-                <Badge tone={item.level === 'ALTA' ? 'orange' : 'default'}>{item.level}</Badge>
-              </View>
-            ))
-          ) : (
-            <Txt variant="tiny">Nenhuma quadra com amostra suficiente.</Txt>
-          )}
-        </View>
-      </Card>
-      <Card>
-        <Row between>
-          <Txt variant="h3">Movimento da semana</Txt>
-          <Badge tone="blue">ELITE</Badge>
-        </Row>
-        {hasPass ? (
-          <>
-            <View style={{ marginTop: 10 }}>
-              <HeatGrid />
-            </View>
-            <Txt variant="tiny" style={{ marginTop: 6 }}>
-              Dia × faixa horária. Atualizado diariamente.
-            </Txt>
-          </>
+      <Seg>
+        {PERFORMANCE_TABS.map((item) => (
+          <SegBtn key={item} on={tab === item} onPress={() => setTab(item)}>
+            {item}
+          </SegBtn>
+        ))}
+      </Seg>
+      <SegContent value={tab}>
+        {tab === 'Resumo' ? (
+          <PerformanceSummary />
+        ) : tab === 'Evolução' ? (
+          <EvolutionSection />
+        ) : tab === 'Quadras' ? (
+          <VenuesSection />
+        ) : tab === 'Passaporte' ? (
+          <PassportSection />
         ) : (
-          <Txt variant="tiny" style={{ marginTop: 8 }}>
-            Disponível no Passe de Elite.
-          </Txt>
+          <TimesSection />
         )}
-      </Card>
-      <Card>
-        <Row between>
-          <Txt variant="h3">Onde o jogo é mais forte</Txt>
-          <Badge tone="blue">ELITE</Badge>
-        </Row>
-        {hasPass && venues.length ? (
-          venues.map((item, index) => (
-            <Row key={item.name} between style={{ marginTop: index === 0 ? 8 : 6 }}>
-              <Txt variant="tiny">{item.name}</Txt>
-              <Badge tone="blue">{item.level}</Badge>
-            </Row>
-          ))
-        ) : (
-          <Txt variant="tiny" style={{ marginTop: 8 }}>
-            Disponível no Passe de Elite.
-          </Txt>
-        )}
-      </Card>
-      <Notice tone="blue" icon="info">
-        Plano gratuito vê quadras, horários e movimento; o Passe de Elite vê densidade, quadras mais
-        fortes e ocupação.
-      </Notice>
-      <BtnRow>
-        <Btn tone="primary" onPress={() => nav.go('network')}>
-          Abrir a rede
-        </Btn>
-        <Btn tone="ghost" go="support">
-          Entender regras
-        </Btn>
-      </BtnRow>
+      </SegContent>
     </Page>
   );
 }
 
-function StatsEvolution() {
+function EvolutionSection() {
   const nav = useNav();
   const { ratings, primaryFormatId, profile } = useApp();
   const rating = primaryFormatId ? ratings[primaryFormatId] : undefined;
   if (!rating || rating.matches_played === 0) {
     return (
-      <Page title="Minha evolução">
-        <EmptyState
-          title="Sem partidas ranqueadas"
-          text="Sua evolução aparece depois das primeiras partidas ranqueadas."
-          actions={
-            <Btn tone="primary" icon="search" onPress={() => nav.go('queue', { mode: 'ranked' })}>
-              Buscar ranqueada
-            </Btn>
-          }
-        />
-      </Page>
+      <EmptyState
+        title="Sem partidas ranqueadas"
+        text="Sua evolução aparece depois das primeiras partidas ranqueadas."
+        actions={
+          <Btn tone="primary" icon="search" onPress={() => nav.go('queue', { mode: 'ranked' })}>
+            Buscar ranqueada
+          </Btn>
+        }
+      />
     );
   }
   return (
-    <Page title="Minha evolução">
+    <>
       <Row between>
         <Badge tone="blue">ELITE</Badge>
         <Badge>ATUALIZAÇÃO DIÁRIA</Badge>
@@ -237,11 +189,11 @@ function StatsEvolution() {
         <Kv label="Posição" value={rating.position ? `#${rating.position}` : '—'} />
         <Kv label="Formato" value={profile?.sports[0]?.format_name ?? '—'} />
       </Card>
-    </Page>
+    </>
   );
 }
 
-function StatsVenues() {
+function VenuesSection() {
   const { session, stats, seasonPass, loadStats } = useApp();
   const [courts, setCourts] = useState<CourtHistory[]>([]);
   useEffect(() => {
@@ -273,23 +225,21 @@ function StatsVenues() {
   }, [session, loadStats]);
   if (stats && !(seasonPass ? seasonPass.active : stats.has_pass)) {
     return (
-      <Page title="Minhas quadras">
-        <StateScreen
-          icon="lock"
-          title="Histórico por quadra é do Passe de Elite"
-          text="A evolução, o passaporte e o histórico por quadra fazem parte do Passe de Elite."
-          actions={
-            <>
-              <Btn tone="primary" go="season-pass">
-                Conhecer o Passe de Elite
-              </Btn>
-              <Btn tone="ghost" go="profile-me">
-                Voltar ao perfil
-              </Btn>
-            </>
-          }
-        />
-      </Page>
+      <StateScreen
+        icon="lock"
+        title="Histórico por quadra é do Passe de Elite"
+        text="A evolução, o passaporte e o histórico por quadra fazem parte do Passe de Elite."
+        actions={
+          <>
+            <Btn tone="primary" go="season-pass">
+              Conhecer o Passe de Elite
+            </Btn>
+            <Btn tone="ghost" go="profile-me">
+              Voltar ao perfil
+            </Btn>
+          </>
+        }
+      />
     );
   }
   const rows = courts.map((court) => ({
@@ -300,7 +250,7 @@ function StatsVenues() {
     time: court.last_played_at ? formatTime(court.last_played_at) : '—',
   }));
   return (
-    <Page title="Minhas quadras">
+    <>
       {rows.length ? (
         <CardList>
           {rows.map((row, index) => (
@@ -331,11 +281,11 @@ function StatsVenues() {
       <Notice tone="orange" icon="info">
         Abaixo de 20 partidas, o histórico mostra “amostra pequena” em vez de aproveitamento.
       </Notice>
-    </Page>
+    </>
   );
 }
 
-function StatsPassport() {
+function PassportSection() {
   const { palette } = useTheme();
   const { session, stats, seasonPass, loadStats } = useApp();
   const [passport, setPassport] = useState<Passport | null>(null);
@@ -382,28 +332,26 @@ function StatsPassport() {
   }, [session, loadStats]);
   if (stats && !(seasonPass ? seasonPass.active : stats.has_pass)) {
     return (
-      <Page title="Meu passaporte">
-        <StateScreen
-          icon="lock"
-          title="Passaporte é do Passe de Elite"
-          text="O passaporte de quadras e as estatísticas avançadas fazem parte do Passe de Elite."
-          actions={
-            <>
-              <Btn tone="primary" go="season-pass">
-                Conhecer o Passe de Elite
-              </Btn>
-              <Btn tone="ghost" go="profile-me">
-                Voltar ao perfil
-              </Btn>
-            </>
-          }
-        />
-      </Page>
+      <StateScreen
+        icon="lock"
+        title="Passaporte é do Passe de Elite"
+        text="O passaporte de quadras e as estatísticas avançadas fazem parte do Passe de Elite."
+        actions={
+          <>
+            <Btn tone="primary" go="season-pass">
+              Conhecer o Passe de Elite
+            </Btn>
+            <Btn tone="ghost" go="profile-me">
+              Voltar ao perfil
+            </Btn>
+          </>
+        }
+      />
     );
   }
   const visited = passport?.courts ?? 0;
   return (
-    <Page title="Meu passaporte">
+    <>
       <Card tone="ink">
         <Badge tone="lime">{visited} DE 30</Badge>
         <Txt
@@ -444,27 +392,25 @@ function StatsPassport() {
           text="Seu passaporte começa na primeira partida concluída."
         />
       )}
-    </Page>
+    </>
   );
 }
 
-function StatsTimes() {
+function TimesSection() {
   const nav = useNav();
   const { palette } = useTheme();
   const { stats } = useApp();
   if (!stats || stats.totals.matches === 0) {
     return (
-      <Page title="Meus horários">
-        <EmptyState
-          title="Sem partidas suficientes"
-          text="Seus horários e formatos aparecem depois das primeiras partidas."
-          actions={
-            <Btn tone="primary" icon="search" onPress={() => nav.go('queue', { mode: 'casual' })}>
-              Buscar partida
-            </Btn>
-          }
-        />
-      </Page>
+      <EmptyState
+        title="Sem partidas suficientes"
+        text="Seus horários e formatos aparecem depois das primeiras partidas."
+        actions={
+          <Btn tone="primary" icon="search" onPress={() => nav.go('queue', { mode: 'casual' })}>
+            Buscar partida
+          </Btn>
+        }
+      />
     );
   }
   const formats = stats.by_format.map((item) => ({
@@ -473,48 +419,46 @@ function StatsTimes() {
     value: item.matches,
   }));
   return (
-    <Page title="Meus horários">
-      <Card>
-        <Txt variant="h3">Formatos</Txt>
-        <View style={{ marginTop: 10, gap: 8 }}>
-          {formats.map((format) => (
-            <View key={format.name} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <Text style={{ width: 76, fontSize: 12, color: palette.muted, fontWeight: '700' }}>
-                {format.name}
-              </Text>
+    <Card>
+      <Txt variant="h3">Formatos</Txt>
+      <View style={{ marginTop: 10, gap: 8 }}>
+        {formats.map((format) => (
+          <View key={format.name} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Text style={{ width: 76, fontSize: 12, color: palette.muted, fontWeight: '700' }}>
+              {format.name}
+            </Text>
+            <View
+              style={{
+                flex: 1,
+                height: 14,
+                backgroundColor: palette.progressTrack,
+                borderRadius: 3,
+                overflow: 'hidden',
+              }}
+            >
               <View
                 style={{
-                  flex: 1,
-                  height: 14,
-                  backgroundColor: palette.progressTrack,
-                  borderRadius: 3,
-                  overflow: 'hidden',
+                  height: '100%',
+                  width: `${format.percent}%`,
+                  backgroundColor: palette.lime,
                 }}
-              >
-                <View
-                  style={{
-                    height: '100%',
-                    width: `${format.percent}%`,
-                    backgroundColor: palette.lime,
-                  }}
-                />
-              </View>
-              <Text
-                style={{
-                  width: 30,
-                  textAlign: 'right',
-                  fontSize: 12,
-                  fontWeight: '800',
-                  color: palette.ink,
-                }}
-              >
-                {format.value}
-              </Text>
+              />
             </View>
-          ))}
-        </View>
-      </Card>
-    </Page>
+            <Text
+              style={{
+                width: 30,
+                textAlign: 'right',
+                fontSize: 12,
+                fontWeight: '800',
+                color: palette.ink,
+              }}
+            >
+              {format.value}
+            </Text>
+          </View>
+        ))}
+      </View>
+    </Card>
   );
 }
 
@@ -1117,34 +1061,8 @@ function NetworkSample() {
   );
 }
 
-function StatsLocked() {
-  return (
-    <Page title="Rede">
-      <StateScreen
-        icon="lock"
-        title="Painel completo do Passe de Elite"
-        text="Densidade, quadras mais fortes e ocupação são do Passe de Elite. A lista de quadras, os horários e o movimento continuam livres."
-        actions={
-          <>
-            <Btn tone="primary" go="season-pass">
-              Conhecer o Passe de Elite
-            </Btn>
-            <Btn tone="ghost" go="stats">
-              Voltar à rede
-            </Btn>
-          </>
-        }
-      />
-    </Page>
-  );
-}
-
 export const statsScreens: ScreenDef[] = [
-  { id: 'stats', tab: 'jogar', render: () => <Stats /> },
-  { id: 'stats-evolution', tab: 'perfil', render: () => <StatsEvolution /> },
-  { id: 'stats-venues', tab: 'perfil', render: () => <StatsVenues /> },
-  { id: 'stats-passport', tab: 'perfil', render: () => <StatsPassport /> },
-  { id: 'stats-times', tab: 'perfil', render: () => <StatsTimes /> },
+  { id: 'stats', tab: 'perfil', render: () => <PerformanceHub /> },
   { id: 'network', tab: 'explorar', parent: 'explore', render: () => <Network /> },
   {
     id: 'network-sample',
@@ -1152,5 +1070,4 @@ export const statsScreens: ScreenDef[] = [
     parent: 'network',
     render: () => <NetworkSample />,
   },
-  { id: 'stats-locked', tab: 'jogar', render: () => <StatsLocked /> },
 ];

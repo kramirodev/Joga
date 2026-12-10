@@ -2310,7 +2310,7 @@ function ProfileMe() {
                   Estatísticas
                 </Text>
                 <Text style={{ fontSize: 13, color: palette.muted }}>
-                  Partidas, presença e evolução
+                  Resumo, evolução, quadras e horários
                 </Text>
               </View>
               <Text style={{ color: palette.muted }}>›</Text>
