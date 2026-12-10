@@ -38,6 +38,20 @@ test('roteiro tem 9 passos, ids únicos e rotas conhecidas', () => {
   }
 });
 
+test('busca aponta para as quatro etapas no layout atual', () => {
+  const queueSteps = TUTORIAL_STEPS.filter((step) => step.route === 'queue');
+  assert.deepEqual(
+    queueSteps.map((step) => step.id),
+    ['queue-search', 'queue-start'],
+  );
+  assert.deepEqual(queueSteps[0].anchors, ['queue-steps', 'queue-overview']);
+  assert.deepEqual(queueSteps[1].anchors, ['queue-search-form', 'queue-edit', 'queue-steps']);
+  for (const step of queueSteps) {
+    assert.match(step.body, /esporte/i);
+  }
+  assert.ok(!TUTORIAL_STEPS.some((step) => step.id === 'queue-how'));
+});
+
 test('copy não fala de servidor/infraestrutura, cabe em 90 e não tem emoji', () => {
   for (const step of TUTORIAL_STEPS) {
     assert.ok(step.body.length <= 90, `${step.id}: ${step.body.length} caracteres`);

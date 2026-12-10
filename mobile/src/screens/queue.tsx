@@ -1041,13 +1041,15 @@ export function QueueScreen() {
       ) : null}
 
       <Appear style={{ gap: 14 }}>
-        <View style={{ gap: 8 }}>
-          <Row between>
-            <Txt variant="label">{`Passo ${wizardStep} de 4`}</Txt>
-            <Txt variant="tiny">{QUEUE_WIZARD_TITLES[wizardStep]}</Txt>
-          </Row>
-          <Progress value={wizardProgress(wizardStep)} />
-        </View>
+        <TutorialAnchor id="queue-steps">
+          <View style={{ gap: 8 }}>
+            <Row between>
+              <Txt variant="label">{`Passo ${wizardStep} de 4`}</Txt>
+              <Txt variant="tiny">{QUEUE_WIZARD_TITLES[wizardStep]}</Txt>
+            </Row>
+            <Progress value={wizardProgress(wizardStep)} />
+          </View>
+        </TutorialAnchor>
 
         {wizardStep === 1 ? (
           <TutorialAnchor id="queue-search-form">

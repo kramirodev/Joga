@@ -6,7 +6,7 @@ import {
   View,
   type LayoutChangeEvent,
 } from 'react-native';
-import Svg, { Defs, LinearGradient, Rect as SvgRect, Stop } from 'react-native-svg';
+import Svg, { Defs, FeGaussianBlur, Filter, Mask, Rect as SvgRect } from 'react-native-svg';
 
 import { useTheme } from '../state/context';
 import type { TutorialStep } from '../state/tutorial';
@@ -23,13 +23,15 @@ import {
 
 /** Respiro entre o alvo e o furo do spotlight. */
 const SPOTLIGHT_PAD = 6;
-/** Largura do degradê que suaviza a borda do furo. */
-const HOLE_FEATHER = 26;
+/** Desfoque que suaviza a borda do furo: transição contínua, sem faixas. */
+const HOLE_FEATHER = 14;
+/** Raio dos cantos do furo, na forma dos cards e botões do app. */
+const HOLE_RADIUS = 12;
 /** Margem do cartão em relação às bordas do overlay. */
 const CARD_EDGE = 12;
-const DIM_RGB = '#17191B';
+/** Tema claro: como sempre foi. Tema escuro: mais escuro para focar o alvo. */
 const DIM_OPACITY = 0.52;
-const DIM_COLOR = `rgba(23,25,27,${DIM_OPACITY})`;
+const DIM_OPACITY_DARK = 0.7;
 
 /**
  * Overlay do tutorial guiado.
@@ -72,7 +74,7 @@ export function TutorialOverlay({
   onFinish: () => void;
   onSkip: () => void;
 }) {
-  const { palette } = useTheme();
+  const { palette, dark } = useTheme();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const overlayRef = useRef<ComponentRef<typeof View>>(null);
   const [layout, setLayout] = useState({ width: 0, height: 0 });
@@ -178,21 +180,14 @@ export function TutorialOverlay({
   const isLast = index >= total - 1;
   const dimWidth = layout.width || windowWidth;
   const dimHeight = layout.height || windowHeight;
-  const holeTop = visibleHole?.top ?? 0;
-  const holeBottom = visibleHole?.bottom ?? 0;
+  const dimOpacity = dark ? DIM_OPACITY_DARK : DIM_OPACITY;
+  const dimColor = `rgba(23,25,27,${dimOpacity})`;
   const holeLeft = visibleHole?.left ?? 0;
-  const holeRight = visibleHole?.right ?? 0;
-  const topHeight = Math.max(0, holeTop);
-  const bottomHeight = Math.max(0, dimHeight - holeBottom);
-  const leftWidth = Math.max(0, holeLeft);
-  const rightWidth = Math.max(0, dimWidth - holeRight);
-  const sideHeight = Math.max(0, holeBottom - holeTop);
-  const topSolid =
-    topHeight > 0 ? Math.min(1, Math.max(0, (topHeight - HOLE_FEATHER) / topHeight)) : 0;
-  const bottomSolid = bottomHeight > 0 ? Math.min(1, Math.max(0, HOLE_FEATHER / bottomHeight)) : 0;
-  const leftSolid =
-    leftWidth > 0 ? Math.min(1, Math.max(0, (leftWidth - HOLE_FEATHER) / leftWidth)) : 0;
-  const rightSolid = rightWidth > 0 ? Math.min(1, Math.max(0, HOLE_FEATHER / rightWidth)) : 0;
+  const holeTop = visibleHole?.top ?? 0;
+  const holeWidth = visibleHole ? Math.max(0, visibleHole.right - visibleHole.left) : 0;
+  const holeHeight = visibleHole ? Math.max(0, visibleHole.bottom - visibleHole.top) : 0;
+  // O filtro precisa de espaço além do furo para o desfoque não ser cortado.
+  const blurMargin = HOLE_FEATHER * 3;
 
   const onLayout = (event: LayoutChangeEvent) => {
     const { width, height } = event.nativeEvent.layout;
@@ -219,69 +214,52 @@ export function TutorialOverlay({
         importantForAccessibility="no-hide-descendants"
         style={StyleSheet.absoluteFill}
       >
-        {visibleHole ? (
+        {visibleHole && holeWidth > 0 && holeHeight > 0 ? (
           <Svg width={dimWidth} height={dimHeight} style={StyleSheet.absoluteFill}>
             <Defs>
-              <LinearGradient id="tutorial-dim-top" x1="0" y1="0" x2="0" y2="1">
-                <Stop offset={0} stopColor={DIM_RGB} stopOpacity={DIM_OPACITY} />
-                <Stop offset={topSolid} stopColor={DIM_RGB} stopOpacity={DIM_OPACITY} />
-                <Stop offset={1} stopColor={DIM_RGB} stopOpacity={0} />
-              </LinearGradient>
-              <LinearGradient id="tutorial-dim-bottom" x1="0" y1="0" x2="0" y2="1">
-                <Stop offset={0} stopColor={DIM_RGB} stopOpacity={0} />
-                <Stop offset={bottomSolid} stopColor={DIM_RGB} stopOpacity={DIM_OPACITY} />
-                <Stop offset={1} stopColor={DIM_RGB} stopOpacity={DIM_OPACITY} />
-              </LinearGradient>
-              <LinearGradient id="tutorial-dim-left" x1="0" y1="0" x2="1" y2="0">
-                <Stop offset={0} stopColor={DIM_RGB} stopOpacity={DIM_OPACITY} />
-                <Stop offset={leftSolid} stopColor={DIM_RGB} stopOpacity={DIM_OPACITY} />
-                <Stop offset={1} stopColor={DIM_RGB} stopOpacity={0} />
-              </LinearGradient>
-              <LinearGradient id="tutorial-dim-right" x1="0" y1="0" x2="1" y2="0">
-                <Stop offset={0} stopColor={DIM_RGB} stopOpacity={0} />
-                <Stop offset={rightSolid} stopColor={DIM_RGB} stopOpacity={DIM_OPACITY} />
-                <Stop offset={1} stopColor={DIM_RGB} stopOpacity={DIM_OPACITY} />
-              </LinearGradient>
-            </Defs>
-            {topHeight > 0 ? (
-              <SvgRect
+              <Filter
+                id="tutorial-hole-blur"
+                filterUnits="userSpaceOnUse"
+                x={holeLeft - blurMargin}
+                y={holeTop - blurMargin}
+                width={holeWidth + blurMargin * 2}
+                height={holeHeight + blurMargin * 2}
+              >
+                <FeGaussianBlur stdDeviation={HOLE_FEATHER} />
+              </Filter>
+              <Mask
+                id="tutorial-dim-mask"
+                maskUnits="userSpaceOnUse"
+                maskContentUnits="userSpaceOnUse"
                 x={0}
                 y={0}
                 width={dimWidth}
-                height={topHeight}
-                fill="url(#tutorial-dim-top)"
-              />
-            ) : null}
-            {bottomHeight > 0 ? (
-              <SvgRect
-                x={0}
-                y={holeBottom}
-                width={dimWidth}
-                height={bottomHeight}
-                fill="url(#tutorial-dim-bottom)"
-              />
-            ) : null}
-            {leftWidth > 0 && sideHeight > 0 ? (
-              <SvgRect
-                x={0}
-                y={holeTop}
-                width={leftWidth}
-                height={sideHeight}
-                fill="url(#tutorial-dim-left)"
-              />
-            ) : null}
-            {rightWidth > 0 && sideHeight > 0 ? (
-              <SvgRect
-                x={holeRight}
-                y={holeTop}
-                width={rightWidth}
-                height={sideHeight}
-                fill="url(#tutorial-dim-right)"
-              />
-            ) : null}
+                height={dimHeight}
+              >
+                <SvgRect x={0} y={0} width={dimWidth} height={dimHeight} fill="#FFFFFF" />
+                <SvgRect
+                  x={holeLeft}
+                  y={holeTop}
+                  width={holeWidth}
+                  height={holeHeight}
+                  rx={HOLE_RADIUS}
+                  ry={HOLE_RADIUS}
+                  fill="#000000"
+                  filter="url(#tutorial-hole-blur)"
+                />
+              </Mask>
+            </Defs>
+            <SvgRect
+              x={0}
+              y={0}
+              width={dimWidth}
+              height={dimHeight}
+              fill={dimColor}
+              mask="url(#tutorial-dim-mask)"
+            />
           </Svg>
         ) : (
-          <View style={[styles.dim, StyleSheet.absoluteFill]} />
+          <View style={[styles.dim, { backgroundColor: dimColor }, StyleSheet.absoluteFill]} />
         )}
       </View>
 
@@ -329,7 +307,6 @@ export function TutorialOverlay({
 const styles = StyleSheet.create({
   dim: {
     position: 'absolute',
-    backgroundColor: DIM_COLOR,
   },
   cardWrap: {
     position: 'absolute',
