@@ -30,6 +30,7 @@ from app.modules.matches.models import Match, MatchParticipant
 from app.modules.matches.service import (
     ActionNotAllowed,
     CheckInClosed,
+    ClosedLobbyLeaveRequired,
     InvalidTransition,
     MatchNotFound,
     MatchService,
@@ -54,7 +55,8 @@ class MatchParticipantResponse(BaseModel):
 
 class MatchSummary(BaseModel):
     id: UUID
-    lobby_id: UUID
+    lobby_id: UUID | None
+    closed_lobby_id: UUID | None
     state: str
     scheduled_start_at: datetime
     scheduled_end_at: datetime
@@ -164,6 +166,7 @@ def _summary(
     return MatchSummary(
         id=match.id,
         lobby_id=match.lobby_id,
+        closed_lobby_id=match.closed_lobby_id,
         state=match.state,
         scheduled_start_at=match.scheduled_start_at,
         scheduled_end_at=match.scheduled_end_at,
@@ -239,6 +242,8 @@ def decline_match(
         session.commit()
     except MatchNotFound:
         raise _error("match_not_found", status.HTTP_404_NOT_FOUND) from None
+    except ClosedLobbyLeaveRequired:
+        raise _error("use_closed_lobby_leave", status.HTTP_409_CONFLICT) from None
     except (ActionNotAllowed, InvalidTransition):
         raise _error("action_not_allowed", status.HTTP_409_CONFLICT) from None
     session.refresh(match)

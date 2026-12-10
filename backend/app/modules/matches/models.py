@@ -38,7 +38,7 @@ PARTICIPANT_STATUSES = ("invited", "confirmed", "declined", "checked_in", "no_sh
 
 
 class Match(Base):
-    """Partida vinculada a um lobby, com estado controlado no servidor."""
+    """Partida vinculada a um lobby de matchmaking ou a um lobby fechado."""
 
     __tablename__ = "matches"
     __table_args__ = (
@@ -46,6 +46,10 @@ class Match(Base):
             "state IN ('PENDING_CONFIRMATION', 'READY', 'IN_PROGRESS', 'RESULT_PENDING', "
             "'FINALIZED', 'DISPUTED', 'VOIDED', 'CANCELLED', 'EXPIRED')",
             name="state_valid",
+        ),
+        CheckConstraint(
+            "(lobby_id IS NULL) <> (closed_lobby_id IS NULL)",
+            name="single_lobby_source",
         ),
         CheckConstraint("scheduled_end_at > scheduled_start_at", name="time_order_valid"),
         CheckConstraint(
@@ -65,8 +69,13 @@ class Match(Base):
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
-    lobby_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("lobbies.id", ondelete="CASCADE"), nullable=False, unique=True
+    # Origem única: lobby de matchmaking (``lobby_id``) ou lobby fechado
+    # (``closed_lobby_id``), garantido por ``single_lobby_source``.
+    lobby_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("lobbies.id", ondelete="CASCADE"), nullable=True, unique=True
+    )
+    closed_lobby_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("closed_lobbies.id", ondelete="CASCADE"), nullable=True, unique=True
     )
     state: Mapped[str] = mapped_column(String(24), nullable=False, default="PENDING_CONFIRMATION")
     scheduled_start_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
