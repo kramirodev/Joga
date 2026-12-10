@@ -1,14 +1,14 @@
 /**
- * Beta sem dinheiro: a compra/assinatura comum continua visível, mas abre um
- * modal explicativo em vez de chamar a API. A decisão é pura para poder ser
- * testada. A única exceção é o Passe de Elite (`season-pass`, compra real da
- * demo). As assinaturas mensais continuam bloqueadas.
+ * Beta: a compra/assinatura comum continua visível, mas abre um modal
+ * explicativo em vez de chamar a API. A decisão é pura para poder ser testada.
+ * A única exceção é o Passe de Elite (`season-pass`, compra real da demo). As
+ * assinaturas mensais continuam bloqueadas.
  */
 export const BETA_MONEY_MODAL_ID = 'beta-money';
 
-export const BETA_MONEY_TITLE = 'Dinheiro desativado';
+export const BETA_MONEY_TITLE = 'Em breve';
 
-export const BETA_MONEY_NOTICE = 'Funções com dinheiro estão desabilitadas por enquanto.';
+export const BETA_MONEY_NOTICE = 'Essa função chega em breve.';
 
 export const BETA_MONEY_DETAIL = 'Seus ingressos e créditos continuam válidos.';
 

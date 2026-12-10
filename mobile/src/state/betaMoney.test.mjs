@@ -7,6 +7,7 @@ import {
   BETA_MONEY_MODAL_ID,
   BETA_MONEY_NOTICE,
   BETA_MONEY_ROUTES,
+  BETA_MONEY_TITLE,
   BETA_SUBSCRIPTION_BADGE,
   BETA_SUBSCRIPTION_CTA,
   BETA_SUBSCRIPTION_DETAIL,
@@ -47,8 +48,9 @@ test('beta não bloqueia navegação nem leitura de saldo', () => {
 
 test('modal da beta tem id, texto principal e linha de créditos', () => {
   assert.equal(BETA_MONEY_MODAL_ID, 'beta-money');
-  assert.match(BETA_MONEY_NOTICE, /funções com dinheiro estão desabilitadas/i);
-  assert.match(BETA_MONEY_NOTICE, /por enquanto/i);
+  assert.equal(BETA_MONEY_TITLE, 'Em breve');
+  assert.match(BETA_MONEY_NOTICE, /chega em breve/i);
+  assert.doesNotMatch(BETA_MONEY_NOTICE, /dinheiro/i);
   assert.match(BETA_MONEY_DETAIL, /ingressos e créditos continuam válidos/i);
 });
 
