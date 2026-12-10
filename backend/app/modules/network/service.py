@@ -29,6 +29,7 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.modules.bookings.models import Booking, BookingParticipant
+from app.modules.closed_lobbies.models import ClosedLobby
 from app.modules.identity.clock import ensure_utc, utcnow
 from app.modules.matches.models import Match
 from app.modules.organizations.models import OrganizationVenue
@@ -242,14 +243,33 @@ def _match_rows(
             OrganizationVenue.city,
             OrganizationVenue.state,
         )
-        .join(Booking, Booking.lobby_id == Match.lobby_id)
-        .join(VenueSpace, VenueSpace.id == Booking.venue_space_id)
+        # Reserva da origem da partida: matchmaking (``lobby_id``) ou lobby
+        # fechado (``closed_lobby_id``). A quadra vem da reserva ou, no lobby
+        # fechado de quadra pública, do próprio lobby (sem reserva paga).
+        .outerjoin(
+            Booking,
+            or_(
+                Booking.lobby_id == Match.lobby_id,
+                Booking.closed_lobby_id == Match.closed_lobby_id,
+            ),
+        )
+        .outerjoin(ClosedLobby, ClosedLobby.id == Match.closed_lobby_id)
+        .join(
+            VenueSpace,
+            VenueSpace.id == func.coalesce(Booking.venue_space_id, ClosedLobby.space_id),
+        )
         .join(OrganizationVenue, OrganizationVenue.id == VenueSpace.organization_venue_id)
         .where(
             Match.state == "FINALIZED",
             Match.scheduled_start_at >= since,
             Match.scheduled_start_at < until,
-            Booking.status.in_(ACTIVE_BOOKING_STATUSES),
+            # A partida só é contada se a reserva que a sustenta não foi
+            # cancelada; o lobby fechado público não tem reserva e continua
+            # válido pela quadra registrada nele.
+            or_(
+                Booking.status.in_(ACTIVE_BOOKING_STATUSES),
+                and_(Booking.id.is_(None), ClosedLobby.space_id.is_not(None)),
+            ),
             *_region_clause(region),
         )
     )

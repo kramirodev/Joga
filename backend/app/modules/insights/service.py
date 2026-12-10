@@ -133,19 +133,45 @@ def _has_unsupported_filter(scope: _Scope, supported: frozenset[str]) -> bool:
 
 
 def _apply_match_dimensions(statement: Any, scope: _Scope) -> Any:
-    """Aplica esporte/cidade/modo a uma consulta que já junta ``lobbies``."""
+    """Aplica esporte/cidade/modo a uma consulta que já junta as duas origens.
+
+    A partida vem de ``lobbies`` (matchmaking) ou de ``closed_lobbies`` (lobby
+    fechado). Formato e cidade são resolvidos por ``coalesce``/``or`` entre as
+    duas fontes, sem duplicar a linha da partida.
+    """
 
     if scope.sport_id is not None:
-        statement = statement.join(SportFormat, SportFormat.id == Lobby.format_id).where(
-            SportFormat.sport_id == scope.sport_id
-        )
+        statement = statement.join(
+            SportFormat,
+            SportFormat.id == func.coalesce(Lobby.format_id, ClosedLobby.format_id),
+        ).where(SportFormat.sport_id == scope.sport_id)
     if scope.city_lower is not None:
-        statement = statement.join(Venue, Venue.id == Lobby.venue_id).where(
-            func.lower(Venue.city) == scope.city_lower
+        statement = (
+            statement.outerjoin(Venue, Venue.id == Lobby.venue_id)
+            .outerjoin(OrganizationVenue, OrganizationVenue.id == ClosedLobby.venue_id)
+            .where(
+                or_(
+                    func.lower(Venue.city) == scope.city_lower,
+                    func.lower(OrganizationVenue.city) == scope.city_lower,
+                )
+            )
         )
     if scope.mode is not None:
-        statement = statement.where(Lobby.mode == scope.mode)
+        if scope.mode == "casual":
+            # O lobby fechado é sempre casual (nunca ranqueado); entra no filtro
+            # casual sem ter ``mode`` próprio.
+            statement = statement.where(or_(Lobby.mode == "casual", ClosedLobby.id.is_not(None)))
+        else:
+            statement = statement.where(Lobby.mode == scope.mode)
     return statement
+
+
+def _match_sources(statement: Any) -> Any:
+    """Junta as duas origens possíveis de uma partida, uma única vez cada."""
+
+    return statement.outerjoin(Lobby, Lobby.id == Match.lobby_id).outerjoin(
+        ClosedLobby, ClosedLobby.id == Match.closed_lobby_id
+    )
 
 
 def _matches_played(scope: _Scope) -> int:
@@ -157,42 +183,33 @@ def _matches_played(scope: _Scope) -> int:
         )
         .exists()
     )
-    statement = (
-        select(func.count(Match.id))
-        .select_from(Match)
-        .join(Lobby, Lobby.id == Match.lobby_id)
-        .where(
-            Match.state == "FINALIZED",
-            _in_window(Match.finalized_at, scope.start, scope.end),
-            presence,
-        )
+    statement = _match_sources(select(func.count(Match.id)).select_from(Match)).where(
+        Match.state == "FINALIZED",
+        _in_window(Match.finalized_at, scope.start, scope.end),
+        presence,
     )
     return int(scope.session.scalar(_apply_match_dimensions(statement, scope)) or 0)
 
 
 def _unique_players(scope: _Scope) -> int:
-    statement = (
+    statement = _match_sources(
         select(func.count(func.distinct(MatchParticipant.user_id)))
         .select_from(Match)
-        .join(Lobby, Lobby.id == Match.lobby_id)
         .join(MatchParticipant, MatchParticipant.match_id == Match.id)
-        .where(
-            Match.state == "FINALIZED",
-            _in_window(Match.finalized_at, scope.start, scope.end),
-            MatchParticipant.status == "checked_in",
-        )
+    ).where(
+        Match.state == "FINALIZED",
+        _in_window(Match.finalized_at, scope.start, scope.end),
+        MatchParticipant.status == "checked_in",
     )
     return int(scope.session.scalar(_apply_match_dimensions(statement, scope)) or 0)
 
 
 def _no_show_rate(scope: _Scope) -> float | None:
-    base = (
+    base = _match_sources(
         select(func.count(MatchParticipant.id))
         .select_from(MatchParticipant)
         .join(Match, Match.id == MatchParticipant.match_id)
-        .join(Lobby, Lobby.id == Match.lobby_id)
-        .where(_in_window(Match.scheduled_start_at, scope.start, scope.end))
-    )
+    ).where(_in_window(Match.scheduled_start_at, scope.start, scope.end))
     expected = int(
         scope.session.scalar(
             _apply_match_dimensions(
