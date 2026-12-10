@@ -497,12 +497,16 @@ def test_public_category_confirms_without_paid_booking(
     assert db_session.scalar(select(func.count()).select_from(Booking)) == 0
     assert db_session.scalar(select(func.count()).select_from(TicketLedgerEntry)) == 0
 
+    # Q-64: ``CONFIRMED`` é público e imutável; cancelar não é escolha do dono.
     cancelled = api.post(
         f"/api/v1/closed-lobbies/{lobby_id}/cancel",
         headers=bearer(str(context["owner_token"])),
     )
-    assert cancelled.status_code == 200, cancelled.text
-    assert cancelled.json()["status"] == "CANCELLED"
+    assert cancelled.status_code == 409, cancelled.text
+    assert error_code(cancelled) == "confirmed_lobby"
+    stored = db_session.get(ClosedLobby, UUID(str(lobby_id)))
+    assert stored is not None
+    assert stored.status == "CONFIRMED"
 
 
 def test_poll_must_be_executed_with_a_winning_category(
