@@ -5,19 +5,24 @@ import {
   DEFAULT_LOBBY_FILTERS,
   discoverableLobby,
   forgetLobbyForUser,
+  lobbyActiveFilterCount,
   lobbyCourtLabel,
   lobbyCreateFailure,
   lobbyErrorCopy,
   lobbyFilterParams,
+  lobbyMatchesTime,
   lobbyModesForFilter,
   lobbyModeLabel,
   lobbyRequestStatusLabel,
   lobbySpotsLabel,
   lobbyStatusLabel,
-  lobbyWindowParams,
+  lobbyTimeParams,
   mergeLobbies,
+  profileWindowRanges,
   rememberLobbyForUser,
   rememberedLobbiesForUser,
+  todayKeyInZone,
+  zonedWallClockToInstant,
 } from './lobbies.ts';
 
 const NOW = new Date('2026-12-08T12:00:00.000Z');
@@ -58,7 +63,7 @@ test('filtros usam só parâmetros que o servidor aceita', () => {
     lobbyFilterParams(
       {
         sportId: 'sport-1',
-        window: '24h',
+        time: { mode: 'custom', date: '2026-12-08', start: '18:00', end: '22:00' },
         courtType: 'PRIVATE',
         level: 'beginner',
         mode: 'AUTO',
@@ -69,18 +74,148 @@ test('filtros usam só parâmetros que o servidor aceita', () => {
       sport_id: 'sport-1',
       court_type: 'PRIVATE',
       level: 'beginner',
-      starts_after: '2026-12-08T12:00:00.000Z',
-      starts_before: '2026-12-09T12:00:00.000Z',
+      // 18:00–22:00 em America/Sao_Paulo (UTC-3).
+      starts_after: '2026-12-08T21:00:00.000Z',
+      starts_before: '2026-12-09T01:00:00.000Z',
     },
   );
 });
 
-test('janela de horário não inventa limites quando é "qualquer"', () => {
-  assert.deepEqual(lobbyWindowParams('any', NOW), {});
-  assert.deepEqual(lobbyWindowParams('7d', NOW), {
-    starts_after: '2026-12-08T12:00:00.000Z',
-    starts_before: '2026-12-15T12:00:00.000Z',
+test('janela própria não inventa limite quando está desligada ou incompleta', () => {
+  assert.deepEqual(lobbyTimeParams({ mode: 'off' }, NOW), {});
+  assert.deepEqual(
+    lobbyTimeParams({ mode: 'custom', date: '2026-12-08', start: '18:00', end: '' }, NOW),
+    {},
+  );
+  assert.deepEqual(
+    lobbyTimeParams({ mode: 'custom', date: '2026-12-99', start: '18:00', end: '22:00' }, NOW),
+    {},
+  );
+});
+
+test('janela própria que vira o dia termina no dia seguinte', () => {
+  assert.deepEqual(
+    lobbyTimeParams({ mode: 'custom', date: '2026-12-08', start: '22:00', end: '02:00' }, NOW),
+    {
+      // 22:00 do dia 8 até 02:00 do dia 9, no fuso de São Paulo.
+      starts_after: '2026-12-09T01:00:00.000Z',
+      starts_before: '2026-12-09T05:00:00.000Z',
+    },
+  );
+});
+
+test('horário do perfil usa o envelope das janelas da semana', () => {
+  const availability = [
+    {
+      weekday: 2,
+      start_time: '18:00:00',
+      end_time: '22:00:00',
+      timezone: 'America/Sao_Paulo',
+    },
+  ];
+  const ranges = profileWindowRanges(availability, NOW);
+  assert.equal(ranges.length, 1);
+  assert.equal(ranges[0].after.toISOString(), '2026-12-08T21:00:00.000Z');
+  assert.equal(ranges[0].before.toISOString(), '2026-12-09T01:00:00.000Z');
+  assert.deepEqual(lobbyTimeParams({ mode: 'profile' }, NOW, availability), {
+    starts_after: '2026-12-08T21:00:00.000Z',
+    starts_before: '2026-12-09T01:00:00.000Z',
   });
+
+  const twoDays = [
+    ...availability,
+    {
+      weekday: 4,
+      start_time: '07:00:00',
+      end_time: '09:00:00',
+      timezone: 'America/Sao_Paulo',
+    },
+  ];
+  assert.deepEqual(lobbyTimeParams({ mode: 'profile' }, NOW, twoDays), {
+    starts_after: '2026-12-08T21:00:00.000Z',
+    starts_before: '2026-12-10T12:00:00.000Z',
+  });
+});
+
+test('horário do perfil sem janelas não vira consulta com data inventada', () => {
+  assert.deepEqual(lobbyTimeParams({ mode: 'profile' }, NOW, []), {});
+  assert.deepEqual(profileWindowRanges([], NOW), []);
+});
+
+test('lobby fora das janelas do perfil não passa na conferência local', () => {
+  const availability = [
+    {
+      weekday: 2,
+      start_time: '18:00:00',
+      end_time: '22:00:00',
+      timezone: 'America/Sao_Paulo',
+    },
+  ];
+  assert.equal(
+    lobbyMatchesTime({ mode: 'profile' }, '2026-12-08T23:00:00.000Z', availability, NOW),
+    true,
+  );
+  assert.equal(
+    lobbyMatchesTime({ mode: 'profile' }, '2026-12-09T02:00:00.000Z', availability, NOW),
+    false,
+  );
+  assert.equal(
+    lobbyMatchesTime(
+      { mode: 'custom', date: '2026-12-08', start: '18:00', end: '22:00' },
+      '2026-12-09T02:00:00.000Z',
+      availability,
+      NOW,
+    ),
+    true,
+  );
+  assert.equal(lobbyMatchesTime({ mode: 'off' }, 'sem-data', [], NOW), true);
+});
+
+test('dia local respeita a virada de data do fuso', () => {
+  assert.equal(
+    todayKeyInZone('America/Sao_Paulo', new Date('2026-12-09T02:00:00.000Z')),
+    '2026-12-08',
+  );
+  assert.equal(
+    todayKeyInZone('America/Sao_Paulo', new Date('2026-12-09T03:00:00.000Z')),
+    '2026-12-09',
+  );
+});
+
+test('conversão de relógio local acerta o horário de verão', () => {
+  assert.equal(
+    zonedWallClockToInstant('2026-03-08', '01:30', 'America/New_York').toISOString(),
+    '2026-03-08T06:30:00.000Z',
+  );
+  assert.equal(
+    zonedWallClockToInstant('2026-03-08', '03:30', 'America/New_York').toISOString(),
+    '2026-03-08T07:30:00.000Z',
+  );
+  assert.equal(zonedWallClockToInstant('2026-12-99', '18:00'), null);
+});
+
+test('contador de filtros só conta o que está válido', () => {
+  assert.equal(lobbyActiveFilterCount(DEFAULT_LOBBY_FILTERS), 0);
+  assert.equal(
+    lobbyActiveFilterCount({
+      sportId: 'sport-1',
+      time: { mode: 'custom', date: '2026-12-08', start: '18:00', end: '' },
+      courtType: 'PRIVATE',
+      level: 'any',
+      mode: 'all',
+    }),
+    2,
+  );
+  assert.equal(
+    lobbyActiveFilterCount({
+      sportId: 'sport-1',
+      time: { mode: 'profile' },
+      courtType: 'PRIVATE',
+      level: 'beginner',
+      mode: 'AUTO',
+    }),
+    5,
+  );
 });
 
 test('modo "todos" consulta as duas listas; modo específico consulta uma', () => {
