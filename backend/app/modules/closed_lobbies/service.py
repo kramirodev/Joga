@@ -89,6 +89,7 @@ from app.modules.lobby_keys.service import (
     hold_for_lobby,
     release_for_lobby,
 )
+from app.modules.matches.service import create_match_for_closed_lobby
 from app.modules.matchmaking.models import QueueEntry
 from app.modules.notifications.service import NotificationService
 from app.modules.organizations.models import Organization, OrganizationVenue
@@ -1588,6 +1589,7 @@ class ClosedLobbyService:
             lobby.booking_id = None
             lobby.status = "CONFIRMED"
             consume_for_lobby(self.session, lobby.id, now=moment, actor_user_id=user_id)
+            self._ensure_match_for_closed_lobby(lobby, moment)
         else:
             try:
                 bundle = BookingService(self.session).create_for_closed_lobby(
@@ -2296,6 +2298,8 @@ class ClosedLobbyService:
         """
 
         if lobby.booking_id is None or lobby.status == "CONFIRMED":
+            if lobby.status == "CONFIRMED":
+                self._ensure_match_for_closed_lobby(lobby, moment)
             return lobby.status == "CONFIRMED"
         rows = self.settlements(lobby.id)
         active_rows = [row for row in rows if row.status != "KICKED"]
@@ -2352,8 +2356,28 @@ class ClosedLobbyService:
         if booking.status == "CONFIRMED":
             lobby.status = "CONFIRMED"
             consume_for_lobby(self.session, lobby.id, now=moment)
+            self._ensure_match_for_closed_lobby(lobby, moment)
             return True
         return False
+
+    def _ensure_match_for_closed_lobby(
+        self,
+        lobby: ClosedLobby,
+        moment: datetime,
+    ) -> None:
+        """Cria uma única partida casual para o lobby fechado confirmado.
+
+        O lobby fechado sempre foi ``CONFIRMED`` sem ``Match``; a partida
+        entra no histórico e habilita check-in/resultado/honra. A criação é
+        idempotente por ``closed_lobby_id`` e não toca em MMR/OP.
+        """
+
+        create_match_for_closed_lobby(
+            self.session,
+            lobby,
+            self.participants(lobby.id),
+            now=moment,
+        )
 
     def _release_settlement_holds(self, lobby_id: uuid.UUID) -> None:
         """Devolve holds de todas as partes, sem tocar consumo já efetivado."""

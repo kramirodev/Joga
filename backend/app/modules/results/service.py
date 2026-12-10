@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.modules.clans.service import record_match_trophies
+from app.modules.closed_lobbies.models import ClosedLobby
 from app.modules.identity.clock import ensure_utc, utcnow
 from app.modules.matches.models import Match, MatchParticipant
 from app.modules.matches.service import MatchNotFound, MatchService, transition
@@ -332,7 +333,13 @@ class ResultsService:
         qualify_for_finalized_match(self._session, match, now=now)
 
     def _apply_rating(self, match: Match, moment: datetime) -> None:
-        """Aplica o MMR do modo do lobby na mesma transação da finalização."""
+        """Aplica o MMR do modo do lobby na mesma transação da finalização.
+
+        Partida de lobby fechado é sempre casual e não entra na distribuição de
+        MMR (ADR 0081); o resultado fica só no histórico da partida.
+        """
+        if match.closed_lobby_id is not None:
+            return
         lobby = self._session.get(Lobby, match.lobby_id)
         if lobby is None:
             return
@@ -391,12 +398,12 @@ class ResultsService:
                 won=won,
                 played_at=moment,
             )
-        lobby = self._session.get(Lobby, match.lobby_id)
-        if lobby is not None:
+        sport_format = self._match_format(match)
+        if sport_format is not None:
             record_match_trophies(
                 self._session,
                 match_id=match.id,
-                format_id=lobby.format_id,
+                format_id=sport_format.id,
                 season_id=season.id,
                 results=trophy_results,
                 now=moment,
@@ -912,14 +919,24 @@ class ResultsService:
             raise DrawNotAllowed("formato não permite empate")
 
     def _format_allows_draw(self, match: Match) -> bool:
-        lobby = self._session.get(Lobby, match.lobby_id)
-        if lobby is None:
-            return False
-        sport_format = self._session.get(SportFormat, lobby.format_id)
+        sport_format = self._match_format(match)
         if sport_format is None:
             return False
         sport = self._session.get(Sport, sport_format.sport_id)
         return format_allows_draw(sport.slug if sport else None)
+
+    def _match_format(self, match: Match) -> SportFormat | None:
+        """Formato da partida, venha ela do matchmaking ou do lobby fechado."""
+
+        if match.closed_lobby_id is not None:
+            closed = self._session.get(ClosedLobby, match.closed_lobby_id)
+            format_id = closed.format_id if closed is not None else None
+        else:
+            lobby = self._session.get(Lobby, match.lobby_id)
+            format_id = lobby.format_id if lobby is not None else None
+        if format_id is None:
+            return None
+        return self._session.get(SportFormat, format_id)
 
     def _dispute_for(self, match: Match, dispute_id: uuid.UUID) -> MatchDispute:
         dispute = self._session.get(MatchDispute, dispute_id)
