@@ -1615,7 +1615,7 @@ export function EmptyState({
   actions,
 }: {
   title: string;
-  text: string;
+  text?: string;
   actions?: ReactNode;
 }) {
   const { palette } = useTheme();
@@ -1639,9 +1639,11 @@ export function EmptyState({
         <Txt variant="h3" align="center">
           {title}
         </Txt>
-        <Txt variant="sub" align="center" style={{ maxWidth: 280 }}>
-          {text}
-        </Txt>
+        {text ? (
+          <Txt variant="sub" align="center" style={{ maxWidth: 280 }}>
+            {text}
+          </Txt>
+        ) : null}
         {actions ? <View style={{ width: '100%', gap: 8, marginTop: 6 }}>{actions}</View> : null}
       </View>
     </Appear>
