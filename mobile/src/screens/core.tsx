@@ -238,7 +238,9 @@ function Home() {
     (match) => !['CANCELLED', 'EXPIRED', 'FINALIZED', 'VOIDED'].includes(match.state),
   );
   const start = nextMatch ? new Date(nextMatch.scheduled_start_at) : null;
-  const level = progress?.level ?? 0;
+  // Nível nunca 0: `trailSummary` só devolve nível real; sem dado, `null`.
+  const level = trail.level;
+  const levelText = !hydrated ? 'Nível carregando…' : level != null ? `Nível ${level}` : 'Nível —';
   const tier = progress?.tier ?? 'Bronze';
   const xp = progress?.xp_total ?? 0;
   const maxLevelXp = track?.levels[track.levels.length - 1]?.xp_required ?? 4500;
@@ -517,7 +519,7 @@ function Home() {
               Sua trilha
             </Text>
             <Text style={{ fontSize: 15, lineHeight: 21, fontWeight: '800', color: palette.ink }}>
-              {trail.level != null ? `Nível ${trail.level}` : 'Trilha da temporada'}
+              {levelText}
             </Text>
             <Text style={{ fontSize: 13, lineHeight: 18, color: palette.muted }}>
               {trail.reward
@@ -644,7 +646,7 @@ function Home() {
             }}
           >
             <Text style={{ fontSize: 14, lineHeight: 19, fontWeight: '800', color: palette.ink }}>
-              {`Temporada ${progress?.season.code?.slice(-2) ?? '04'} · Nível ${level}`}
+              {`Temporada ${progress?.season.code?.slice(-2) ?? '04'} · ${levelText}`}
             </Text>
             <Text
               style={{
@@ -2283,9 +2285,11 @@ function ProfileMe() {
                 Sua trilha
               </Text>
               <Text style={{ fontSize: 13, lineHeight: 18, color: palette.muted }}>
-                {trail.level != null
-                  ? `Nível ${trail.level}${trail.xp != null ? ` · ${number(trail.xp)} XP` : ''}`
-                  : 'Nível e recompensas da temporada'}
+                {!hydrated
+                  ? 'Nível carregando…'
+                  : trail.level != null
+                    ? `Nível ${trail.level}${trail.xp != null ? ` · ${number(trail.xp)} XP` : ''}`
+                    : 'Nível e recompensas da temporada'}
               </Text>
             </View>
             <Text style={{ fontSize: 18, lineHeight: 20, color: palette.muted }}>→</Text>

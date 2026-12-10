@@ -15,6 +15,8 @@ from app.modules.analytics.events import (
     QUEUE_MATCH_INVALIDATED,
     AnalyticsRecorder,
 )
+from app.modules.bookings.models import BookingParticipant
+from app.modules.closed_lobbies.models import ClosedLobby, ClosedLobbyParticipant
 from app.modules.identity.clock import ensure_utc, utcnow
 from app.modules.matches.models import Match, MatchParticipant, MatchStateTransition
 from app.modules.matchmaking.models import Lobby, LobbyParticipant, QueueEntry
@@ -67,6 +69,10 @@ class InvalidTransition(MatchError):
 
 class ActionNotAllowed(MatchError):
     """Ação não permitida no estado atual."""
+
+
+class ClosedLobbyLeaveRequired(ActionNotAllowed):
+    """Partida de lobby fechado não aceita recusa; sair/cancelar é pelo lobby."""
 
 
 class CheckInClosed(MatchError):
@@ -130,6 +136,58 @@ def create_match_for_lobby(
         data={"match_id": str(match.id), "lobby_id": str(match.lobby_id)},
         now=current,
     )
+    return match
+
+
+def create_match_for_closed_lobby(
+    session: Session,
+    lobby: ClosedLobby,
+    participants: Sequence[ClosedLobbyParticipant],
+    *,
+    now: datetime | None = None,
+) -> Match:
+    """Cria a partida casual do lobby fechado já confirmado (ADR 0081).
+
+    O lobby fechado não passa por matchmaking e a reserva já está confirmada,
+    então a partida nasce ``READY`` com todos os participantes ``confirmed``:
+    não há segunda confirmação, só o check-in único da partida. A criação é
+    idempotente por ``closed_lobby_id``; repetir a confirmação devolve a
+    partida existente. Sem MMR e sem OP: o resultado só registra histórico,
+    check-in, XP/missões e honra pelos fluxos normais da partida.
+    """
+
+    existing = session.scalar(select(Match).where(Match.closed_lobby_id == lobby.id))
+    if existing is not None:
+        return existing
+    current = ensure_utc(now or utcnow())
+    start = ensure_utc(lobby.scheduled_start_at)
+    end = ensure_utc(lobby.scheduled_end_at)
+    match = Match(
+        lobby_id=None,
+        closed_lobby_id=lobby.id,
+        state="READY",
+        scheduled_start_at=start,
+        scheduled_end_at=end,
+        confirmation_deadline=min(current + CONFIRMATION_WINDOW, start - CONFIRMATION_LEAD),
+        check_in_opens_at=start - CHECK_IN_OPEN_LEAD,
+        check_in_deadline=start - CHECK_IN_CLOSE_LEAD,
+        substitution_deadline=start - SUBSTITUTION_LEAD,
+    )
+    session.add(match)
+    session.flush()
+    for item in participants:
+        session.add(
+            MatchParticipant(
+                match_id=match.id,
+                user_id=item.user_id,
+                team=item.team,
+                level=item.level,
+                status="confirmed",
+                confirmed_at=current,
+            )
+        )
+    session.flush()
+    _record(session, match, None, "READY", None, "closed_lobby_confirmed")
     return match
 
 
@@ -300,6 +358,11 @@ class MatchService:
     ) -> Match:
         match = self.get_for_user(match_id, user_id)
         self._lock(match)
+        if match.closed_lobby_id is not None:
+            # A reserva do lobby fechado já está confirmada; a saída é pelo
+            # lobby (sair/cancelar), nunca declinando a partida e deixando a
+            # reserva órfã.
+            raise ClosedLobbyLeaveRequired("saia ou cancele pelo lobby fechado")
         participant = self._participant(match_id, user_id)
         assert participant is not None
         if participant.status == "declined":
@@ -341,9 +404,42 @@ class MatchService:
         participant.checked_in_at = current
         participant.updated_at = utcnow()
         self._session.flush()
+        self._sync_closed_lobby_presence(match, user_id, current)
         if current <= ensure_utc(match.scheduled_start_at):
             self._record_on_time_checkin(user_id, current)
         return match
+
+    def _sync_closed_lobby_presence(
+        self, match: Match, user_id: uuid.UUID, moment: datetime
+    ) -> None:
+        """Único check-in do lobby fechado também marca a presença da reserva.
+
+        A conclusão da reserva usa ``BookingParticipant.presence_status`` para
+        XP/trust (``BookingService.complete``). Sem esta sincronização o
+        jogador que faz check-in na partida ficaria ``NO_SHOW`` no fechamento
+        de presença. Não existe uma segunda chamada no app.
+        """
+
+        if match.closed_lobby_id is None:
+            return
+        lobby = self._session.get(ClosedLobby, match.closed_lobby_id)
+        if lobby is None or lobby.booking_id is None:
+            return
+        booking_participant = self._session.scalar(
+            select(BookingParticipant).where(
+                BookingParticipant.booking_id == lobby.booking_id,
+                BookingParticipant.user_id == user_id,
+                BookingParticipant.active.is_(True),
+            )
+        )
+        if booking_participant is None:
+            return
+        if booking_participant.presence_status != "PRESENT":
+            booking_participant.presence_status = "PRESENT"
+            booking_participant.presence_method = "MATCH_CHECK_IN"
+            booking_participant.presence_confirmed_at = moment
+            booking_participant.updated_at = utcnow()
+            self._session.flush()
 
     def _record_on_time_checkin(self, user_id: uuid.UUID, moment: datetime) -> None:
         """Missão semanal de pontualidade (ADR 0043 §4). Silenciosa sem temporada."""
@@ -424,13 +520,20 @@ class MatchService:
         )
 
     def _ready_to_start(self, match: Match) -> bool:
+        active = active_participants(match.id, self._session)
+        if match.closed_lobby_id is not None:
+            # Lobby fechado não tem formato/roster de matchmaking: vale quem
+            # fez o check-in único da partida, desde que os dois times existam
+            # para o resultado ser apurável.
+            if not active or any(item.status != "checked_in" for item in active):
+                return False
+            return all(any(item.team == team for item in active) for team in (1, 2))
         lobby = self._session.get(Lobby, match.lobby_id)
         if lobby is None:
             return False
         sport_format = self._session.get(SportFormat, lobby.format_id)
         if sport_format is None:
             return False
-        active = active_participants(match.id, self._session)
         if len(active) != sport_format.total_participants:
             return False
         if any(item.status != "checked_in" for item in active):
@@ -456,6 +559,15 @@ class MatchService:
             return 0
 
         invited = 0
+        if match.closed_lobby_id is not None:
+            # Lobby fechado não busca suplente na fila: quem não fez check-in
+            # fica ausente e a partida segue com os presentes.
+            for participant in missing:
+                participant.status = "no_show"
+                participant.updated_at = utcnow()
+            self._session.flush()
+            return 0
+
         lobby = self._session.get(Lobby, match.lobby_id)
         if lobby is None:
             return 0
