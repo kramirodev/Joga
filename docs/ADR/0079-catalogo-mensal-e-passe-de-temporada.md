@@ -8,7 +8,7 @@
 - **Data:** 2026-11-28
 - **Decisores:** responsável pelo produto (decisão) e parecer financeiro
   (`docs/PARECER_FINANCEIRO_ASSINATURA_2026-11-28.md`).
-- **Substitui parcialmente:** **ADR 0070** (catálogo de 7 SKUs, durações
+- **Substitui parcialmente:** **ADR 0094** (catálogo de 7 SKUs, durações
   trimestral/semestral, passe embutido, 6x) e **ADR 0043 §2** (passe trimestral
   pago, tamanhos 10/20/30/50, preço único de R$ 3,25).
 - **Relaciona:** ADR 0042 (ingresso, tabela 2D e piso de 10%), ADR 0040 (repasse
@@ -21,14 +21,14 @@
 > **Nota de numeração.** Esta ADR usa **0079**. O parecer sugeria “ADR 0075”, mas
 > 0075 já é `0075-endurecimento-supabase-public-schema.md`. 0076 e 0077 são
 > lacunas livres em `origin/main` e ficam preservadas como lacuna; 0078 é
-> observabilidade. Além disso, existem **dois arquivos 0070** no acervo
-> (`0070-assinatura-com-franquia-mensal-expiravel.md` e
-> `0070-pedido-de-entrada-em-cla.md`) — colisão de numeração a resolver em rodada
-> própria, sem renumerar nenhum dos dois agora.
+> observabilidade. A ADR de assinatura, que ocupava `0070` junto com o pedido de
+> entrada em clã, foi renumerada para **0094** em 2026-12-10 (PR `docs/`):
+> `0070` fica com o pedido de entrada em clã e todas as referências desta ADR à
+> assinatura apontam para 0094.
 
 ## Contexto
 
-A ADR 0070 substituiu os pacotes avulsos da ADR 0042 e o passe da ADR 0043 por um
+A ADR 0094 substituiu os pacotes avulsos da ADR 0042 e o passe da ADR 0043 por um
 único produto de assinatura com sete SKUs: mensal 20/40/60, trimestral 20/40/60 e
 um semestral 40, com franquia mensal expirável, passe embutido na assinatura e
 parcelamento em até 6x no semestral. A ADR 0043, por sua vez, definiu temporada
@@ -57,7 +57,7 @@ e provisão de chargeback de 0,5%.
 Em 28/11/2026 o dono ajustou duas decisões sobre a mesma direção: (a) o **passe**
 pode ser pago em **até 3x** no cartão, mantendo a **assinatura em 1x** e o **6x
 fora**; (b) o **reembolso proporcional ao não usado entra no app** por decisão do
-dono, com o conflito com o CDC art. 49 e a ADR 0070 §8.1 registrado e o risco
+dono, com o conflito com o CDC art. 49 e a ADR 0094 §8.1 registrado e o risco
 jurídico aceito de forma consciente — sem parecer que aprove a regra.
 
 ## Decisão
@@ -88,7 +88,7 @@ jurídico aceito de forma consciente — sem parecer que aprove a regra.
 5. **O plano de 70 fica em R$ 3,10, não em R$ 3,00.** A R$ 3,00 ele cai para
    7,8%–9,7% em células padrão (6x6 econômica dia/noite, 5x5 padrão dia). A
    R$ 3,10 todas as células padrão ficam ≥ 11,5% e o 4x4 premium em 10,2%.
-6. O piso absoluto de R$ 3,00 da ADR 0070 §1 continua valendo como regra geral,
+6. O piso absoluto de R$ 3,00 da ADR 0094 §1 continua valendo como regra geral,
    mas o catálogo não usa o piso: usa R$ 3,10 no plano de maior volume.
 
 ### 2. Cartão: assinatura somente 1x; passe em até 3x
@@ -169,13 +169,13 @@ jurídico aceito de forma consciente — sem parecer que aprove a regra.
 ### 5. Franquia, consumo e expiração
 
 1. A franquia da assinatura é **mensal** e **não acumula**: o não usado expira no
-   fim do mês (ADR 0070 §4 permanece).
+   fim do mês (ADR 0094 §4 permanece).
 2. Os tickets grátis da temporada (free e passe) **expiram no fim da temporada** e
    são franquia, não crédito comprado.
 3. Crédito comprado antes desta ADR continua **sem validade** (ADR 0049); os dois
    regimes coexistem enquanto houver saldo legado.
 4. Ticket de assinatura e ticket grátis continuam **pessoais e intransferíveis**.
-5. Ordem de consumo e devolução por reserva cancelada seguem a ADR 0070 §5.
+5. Ordem de consumo e devolução por reserva cancelada seguem a ADR 0094 §5.
 
 ### 6. Reembolso proporcional ao não usado (decisão do dono)
 
@@ -193,7 +193,7 @@ jurídico aceito de forma consciente — sem parecer que aprove a regra.
    tickets resgatados → R$ 13,33 menos a taxa; 12 tickets resgatados →
    reembolso zero.
 4. **Decisão do dono: a regra proporcional entra no app.** Mesmo com o conflito
-   com o **CDC art. 49** e a **ADR 0070 §8.1**, o dono decidiu que o app e o
+   com o **CDC art. 49** e a **ADR 0094 §8.1**, o dono decidiu que o app e o
    painel passam a exibir e aplicar a regra proporcional ao não usado. **Isto não
    é aprovação jurídica:** o parecer jurídico segue pendente e pode exigir
    mudança. O risco é **consciente e aceito** pelo dono e fica registrado nesta
@@ -255,7 +255,7 @@ jurídico aceito de forma consciente — sem parecer que aprove a regra.
    (c) reembolso proporcional no app e no painel, com texto de risco e Termos;
    (d) recorrência no cartão só com o contrato do MP confirmado.
 3. Enquanto a fase (a) não entra em produção, o catálogo vigente continua o da
-   ADR 0070.
+   ADR 0094.
 4. O parecer fiscal é condição para **escalar**, não para o piloto. O parecer
    jurídico é condição para **consolidar** a regra de reembolso — que já entra no
    app por decisão do dono, com o risco registrado em §6 e nos conflitos.
@@ -264,10 +264,10 @@ jurídico aceito de forma consciente — sem parecer que aprove a regra.
 
 | # | Conflito | Onde | Situação |
 |---|---|---|---|
-| 1 | **CDC art. 49 × reembolso proporcional (decisão do dono).** CDC e ADR 0070 §8.1 preveem reembolso integral em 7 dias; a regra proporcional ao não usado vai para o app por decisão do dono, sem parecer que a aprove. | ADR 0070 §8.1; CDC art. 49; §6 desta ADR | **Decisão do dono em 2026-11-28, com risco jurídico registrado e aceito.** Jurídico pendente; a regra entra no app com texto/consentimento e é reversível. **Não é aprovação jurídica.** |
+| 1 | **CDC art. 49 × reembolso proporcional (decisão do dono).** CDC e ADR 0094 §8.1 preveem reembolso integral em 7 dias; a regra proporcional ao não usado vai para o app por decisão do dono, sem parecer que a aprove. | ADR 0094 §8.1; CDC art. 49; §6 desta ADR | **Decisão do dono em 2026-11-28, com risco jurídico registrado e aceito.** Jurídico pendente; a regra entra no app com texto/consentimento e é reversível. **Não é aprovação jurídica.** |
 | 2 | **6x × 1x × 3x.** O dono pediu 6x; o parecer modelou 6x com gross-up e 6x com juros; a decisão fixou 1x na assinatura e, no ajuste de 28/11, **3x somente no passe**. | §2; parecer §3, §4 e §12 | **Fechado: 6x fora; 3x só no passe; assinatura em 1x.** Reabertura exige análise financeira nova. |
 | 3 | **Fiscal 6% × 15,5% e base de cálculo.** 6% sobre a comissão é a conta; Anexo V (15,5%) é o stress. Se a base for a receita cheia, o plano de 70 fica em 2,4% e o passe no premium em 7,5%. | ADR 0049; §8 | **Aberto — pendente de parecer fiscal.** Precificação do 70 e do passe depende disso. |
-| 4 | **Numeração de ADR.** O parecer manda formalizar em “0075”, que já é Supabase; 0076/0077 são lacunas; existem dois arquivos 0070 (assinatura e pedido de entrada em clã). | `docs/ADR/` | **Aberto — esta ADR usa 0079.** Renumeração/desambiguação do 0070 fica para rodada própria; nenhum arquivo é renumerado aqui. |
+| 4 | **Numeração de ADR.** O parecer mandava formalizar em “0075”, que já é Supabase; 0076/0077 são lacunas; a assinatura e o pedido de entrada em clã disputavam 0070. | `docs/ADR/` | **Resolvido em 2026-12-10:** a assinatura virou **ADR 0094** e **0070** fica com o pedido de entrada em clã. 0076/0077 seguem lacunas. |
 | 5 | **Mecânica dos 12 tickets do passe.** A ADR 0043 §2.1 dá 2 tickets a cada 5 níveis (teto 12); a decisão de 28/11 fala em “6 grátis + 6 do passe”. | ADR 0043 §2.1; §4, item 4 desta ADR | **Aberto — decidir se os 6 extras são fixos ou distribuídos por nível.** |
 | 6 | **Passe a R$ 42,50 no premium.** O preço fecha na referência, mas cai a 7,5% no 4x4 premium com 15,5%. | §4, item 6; parecer §6 | **Aberto — restringir faixa ou subir para R$ 49,90.** |
 | 7 | **Bundle 20 + passe.** O cliente que pagava R$ 204/temporada passa a pagar R$ 246,50 (+20,8%). | §4; parecer §7 | **Risco comercial registrado**, não conflito documental. |
@@ -384,7 +384,7 @@ jurídico aceito de forma consciente — sem parecer que aprove a regra.
 
 ## Documentos a atualizar (fora do escopo desta rodada)
 
-1. `docs/ADR/0070-assinatura-com-franquia-mensal-expiravel.md` — status:
+1. `docs/ADR/0094-assinatura-com-franquia-mensal-expiravel.md` — status:
    substituído parcialmente por esta ADR (catálogo, durações, parcelamento e
    passe embutido). **§8.1 (reembolso) precisa de emenda:** por decisão do dono,
    o app passa a aplicar a regra proporcional desta ADR, com o risco registrado.
@@ -408,6 +408,6 @@ jurídico aceito de forma consciente — sem parecer que aprove a regra.
 | 5 | Mecânica dos 12 tickets do passe (fixos × por nível) | P1 | Produto |
 | 6 | Pro-rata da venda do passe no meio da temporada | P1 | Produto |
 | 7 | Confirmar que a base legada está vazia e regra de migração | P1 | Dados |
-| 8 | Desambiguação da numeração 0070 e uso das lacunas 0076/0077 | P2 | Documentação |
+| 8 | Desambiguação da numeração 0070 — **resolvida**: assinatura → 0094, clã fica em 0070 | — | **Feito em 2026-12-10** |
 | 9 | NFS-e/recibo do passe e da assinatura | P2 | ADR 0068 + fiscal |
 | 10 | Termos de Uso, checkout e política de reembolso alinhados à decisão do dono | **P0** | Jurídico + produto |

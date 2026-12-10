@@ -16,7 +16,8 @@ from app.modules.matchmaking.models import Lobby
 from app.modules.venues.models import VenueSpace
 from tests.helpers_results import build_match, make_format, make_token, make_user
 
-MATCH_AT = datetime(2026, 11, 10, 22, 0, tzinfo=UTC)  # 19h em São Paulo
+_MATCH_DAY = datetime.now(UTC).replace(hour=22, minute=0, second=0, microsecond=0)
+MATCH_AT = _MATCH_DAY - timedelta(days=7)  # 19h em São Paulo
 
 
 def api_client(client: TestClient, db_session: Session) -> TestClient:
