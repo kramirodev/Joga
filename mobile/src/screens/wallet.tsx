@@ -599,7 +599,7 @@ function Wallet() {
                 }
               }}
             >
-              Ver passe
+              Ver assinatura
             </Btn>
           }
         />
@@ -2080,7 +2080,7 @@ function RefundTickets() {
 }
 
 export const walletScreens: ScreenDef[] = [
-  { id: 'wallet', tab: 'perfil', immersive: true, render: () => <Wallet /> },
+  { id: 'wallet', tab: 'perfil', render: () => <Wallet /> },
   { id: 'wallet-breakdown', tab: 'perfil', render: () => <WalletBreakdown /> },
   { id: 'match-cost', tab: 'jogar', render: () => <MatchCost /> },
   { id: 'payment-email', tab: 'perfil', render: () => <PaymentEmail /> },
