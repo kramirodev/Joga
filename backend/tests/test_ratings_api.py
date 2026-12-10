@@ -126,7 +126,7 @@ def test_player_card_shows_division_and_position(
 
     assert response.status_code == 200
     body = response.json()
-    assert body["division"] == "PLATINUM"
+    assert body["division"] == "COROADO"
     assert body["provisional"] is False
     assert body["position"] == 1
     assert body["progress"] == 0.75
@@ -168,8 +168,8 @@ def test_ranking_orders_by_mmr_and_excludes_provisional(
     assert body["total"] == 2
     assert [entry["display_name"] for entry in body["entries"]] == ["Alta", "Baixa"]
     assert [entry["position"] for entry in body["entries"]] == [1, 2]
-    assert body["entries"][0]["division"] == "DIAMOND"
-    assert body["entries"][1]["division"] == "GOLD"
+    assert body["entries"][0]["division"] == "LENDA"
+    assert body["entries"][1]["division"] == "CAMPEAO"
     assert "rating" not in body["entries"][0]
 
 

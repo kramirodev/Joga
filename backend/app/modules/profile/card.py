@@ -35,11 +35,11 @@ MAX_CARD_BADGES = 3
 
 # Rótulos que o cartão do dono exibe (mobile: divisionLabel(division).toUpperCase()).
 DIVISION_LABELS: dict[str, str] = {
-    "BRONZE": "BRONZE",
-    "SILVER": "PRATA",
-    "GOLD": "OURO",
-    "PLATINUM": "PLATINA",
-    "DIAMOND": "DIAMANTE",
+    "INICIADO": "INICIADO",
+    "COMPETIDOR": "COMPETIDOR",
+    "CAMPEAO": "CAMPEÃO",
+    "COROADO": "COROADO",
+    "LENDA": "LENDA",
     "PROVISIONAL": "PROVISÓRIO",
 }
 

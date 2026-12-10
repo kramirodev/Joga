@@ -220,7 +220,7 @@ def test_public_card_matches_owner_snapshot(
     }
     assert card["tier"] == "prata"
     assert card["level"] == 10
-    assert card["qualifier"] == "PRATA"
+    assert card["qualifier"] == "COMPETIDOR"
     assert card["season_label"] == expected_season_label()
     assert card["record"] == 1
     assert card["win_streak"] == 3
