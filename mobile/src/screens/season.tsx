@@ -6,6 +6,7 @@ import type { Track, TrackLevel } from '../api/types';
 import { useEntryPerf } from '../perf/useEntryPerf';
 import { useApp } from '../state/app';
 import { useNav, useTheme } from '../state/context';
+import { trailSummary } from '../state/trailSummary';
 import {
   Badge,
   Btn,
@@ -133,8 +134,11 @@ function useSeasonData() {
       .catch(() => setFailed(true))
       .finally(() => setLoaded(true));
   };
-  const xp = progress?.xp_total ?? 3450;
-  const level = progress?.level ?? 23;
+  // Mesma regra da Home (Q-32): nível 0/negativo é ausência de dado, nunca um
+  // número para exibir.
+  const trail = trailSummary(track, progress?.level, progress?.xp_total ?? track?.xp_total);
+  const xp = trail.xp ?? 0;
+  const level = trail.level;
   const tier = progress?.tier ?? 'Ouro';
   const maxXp = track?.levels[track.levels.length - 1]?.xp_required ?? 4500;
   const percent = Math.min(100, Math.round((xp / Math.max(1, maxXp)) * 100));
@@ -174,7 +178,7 @@ function Season() {
     cacheFailed,
     refreshCore,
   } = useApp();
-  const levels = useMemo(() => buildTrackLevels(track, level), [track, level]);
+  const levels = useMemo(() => buildTrackLevels(track, level ?? 0), [track, level]);
   useEffect(() => {
     if (seasonPassUnavailable && !billingCatalog) {
       loadBillingCatalog().catch(() => undefined);
@@ -228,7 +232,9 @@ function Season() {
   });
   const passPending = passEntryLabel === SEASON_PASS_PENDING_LABEL;
   const claimedLevels = levels.filter((item) => item.claimed).length;
-  const nextLevels = levels.filter((item) => !item.claimed && item.level >= level).slice(0, 3);
+  const nextLevels = levels
+    .filter((item) => !item.claimed && item.level >= (level ?? 0))
+    .slice(0, 3);
   return (
     <Page
       brandHeader
@@ -260,7 +266,7 @@ function Season() {
               gap: 8,
             }}
           >
-            <Kicker tone="muted">{`Temporada ${seasonCode.slice(-2)} · ${level}/${totalLevels}`}</Kicker>
+            <Kicker tone="muted">{`Temporada ${seasonCode.slice(-2)} · ${level ?? '—'}/${totalLevels}`}</Kicker>
             <Text
               style={{
                 fontSize: 12,
@@ -298,7 +304,7 @@ function Season() {
                 includeFontPadding: false,
               }}
             >
-              {`NÍVEL ${level}`}
+              {level != null ? `NÍVEL ${level}` : 'NÍVEL —'}
             </Text>
             <View style={{ alignItems: 'flex-end', paddingBottom: 4 }}>
               <Text style={{ fontSize: 12, lineHeight: 16, color: palette.muted }}>Próximo</Text>
@@ -311,7 +317,7 @@ function Season() {
                   fontVariant: ['tabular-nums'],
                 }}
               >
-                {Math.min(totalLevels, level + 1)}
+                {level != null ? Math.min(totalLevels, level + 1) : '—'}
               </Text>
             </View>
           </View>
@@ -358,7 +364,9 @@ function Season() {
           </View>
           <Progress value={percent} tone="ink" />
           <Text style={{ fontSize: 12.5, lineHeight: 18, color: palette.muted }}>
-            {`Alcance o Nível ${Math.min(totalLevels, level + 1)} para liberar novas recompensas da temporada.`}
+            {level != null
+              ? `Alcance o Nível ${Math.min(totalLevels, level + 1)} para liberar novas recompensas da temporada.`
+              : 'Alcance o próximo nível para liberar novas recompensas da temporada.'}
           </Text>
         </TutorialAnchor>
       </View>
@@ -618,10 +626,11 @@ function SeasonTrack() {
     useSeasonData();
   const hasPass = seasonPass ? seasonPass.active : !!track?.has_pass;
   const [trailHeight, setTrailHeight] = useState(0);
-  const levels = useMemo(() => buildTrackLevels(track, level), [track, level]);
+  const currentLevel = level ?? 0;
+  const levels = useMemo(() => buildTrackLevels(track, currentLevel), [track, currentLevel]);
 
   const openLevel = (levelNumber: number, itemTrack?: string, xpRequired?: number) => {
-    if (levelNumber > level + 1) {
+    if (levelNumber > currentLevel + 1) {
       nav.go('level-locked-xp', {
         level: levelNumber,
         xpRequired: xpRequired ?? levelNumber * 150,
@@ -671,8 +680,8 @@ function SeasonTrack() {
   // Uma regra só para o rótulo e o botão: o nível que o servidor marcou como
   // disponível; sem ele, o próximo nível. Nunca "#24" no texto e "#23" no CTA.
   const claimable = levels.find((item) => item.available && !item.claimed);
-  const seasonComplete = !claimable && level >= levels.length;
-  const nextRewardLevel = claimable?.level ?? Math.min(levels.length, level + 1);
+  const seasonComplete = !claimable && level != null && level >= levels.length;
+  const nextRewardLevel = claimable?.level ?? Math.min(levels.length, currentLevel + 1);
   const nextReward = levels.find((item) => item.level === nextRewardLevel);
   return (
     <Page
@@ -695,7 +704,7 @@ function SeasonTrack() {
               fontVariant: ['tabular-nums'],
             }}
           >
-            {`${level} / ${levels.length}`}
+            {`${level ?? '—'} / ${levels.length}`}
           </Text>
         </View>
       }

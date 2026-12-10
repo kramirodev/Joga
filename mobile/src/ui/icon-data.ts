@@ -234,6 +234,24 @@ export const ICONS: Record<string, IconChild[]> = {
       },
     },
   ],
+  mail: [
+    {
+      tag: 'rect',
+      attrs: {
+        x: '3',
+        y: '5',
+        width: '18',
+        height: '14',
+        rx: '2',
+      },
+    },
+    {
+      tag: 'path',
+      attrs: {
+        d: 'm3 7 9 6 9-6',
+      },
+    },
+  ],
   send: [
     {
       tag: 'path',
