@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.core.config import DEFAULT_TOKEN_HASH_SECRET
 from app.infrastructure.database.dependency import get_session
 from app.modules.identity.sessions import SessionService
+from app.modules.op.models import PlayerSeasonOp
 from app.modules.profile.models import UserProfile
 from app.modules.ratings.models import ALGORITHM_VERSION, RatingAccount, SeasonPlacement
 from app.modules.season.models import Season
@@ -215,3 +216,89 @@ def test_unknown_format_returns_404(client: TestClient, db_session: Session) -> 
 
     assert response.status_code == 404
     assert response.json() == {"detail": {"code": "format_not_found"}}
+
+
+def _active_season(session: Session) -> Season:
+    season = session.scalars(select(Season).where(Season.status == "active")).first()
+    assert season is not None
+    return season
+
+
+def test_my_rating_exposes_op_placement_state(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    api = api_client(client, db_session)
+    user_id, token = make_user_with_token(db_session)
+    _, sport_format = make_format(db_session)
+    season = _active_season(db_session)
+    db_session.add(
+        PlayerSeasonOp(
+            user_id=user_id,
+            format_id=sport_format.id,
+            season_id=season.id,
+            elo=None,
+            subdivision=None,
+            op=0,
+            placement_matches=2,
+        )
+    )
+    db_session.commit()
+
+    response = api.get(
+        f"/api/v1/ratings/me?format_id={sport_format.id}",
+        headers=bearer(token),
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["elo"] is None
+    assert body["subdivision"] is None
+    assert body["op"] == 0
+    assert body["in_placement"] is True
+    assert body["placement_matches_played"] == 2
+    assert body["in_legend"] is False
+    assert body["placed_at"] is None
+    assert "mmr" not in body
+    assert "rating" not in body
+
+
+def test_my_rating_exposes_op_elo_and_subdivision(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    api = api_client(client, db_session)
+    user_id, token = make_user_with_token(db_session)
+    _, sport_format = make_format(db_session)
+    add_account(db_session, user_id, sport_format.id, rating=1500)
+    season = _active_season(db_session)
+    placed_at = datetime(2026, 11, 6, tzinfo=UTC)
+    db_session.add(
+        PlayerSeasonOp(
+            user_id=user_id,
+            format_id=sport_format.id,
+            season_id=season.id,
+            elo="COMPETIDOR",
+            subdivision=3,
+            op=40,
+            placement_matches=5,
+            placed_at=placed_at,
+        )
+    )
+    db_session.commit()
+
+    response = api.get(
+        f"/api/v1/ratings/me?format_id={sport_format.id}",
+        headers=bearer(token),
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["elo"] == "COMPETIDOR"
+    assert body["subdivision"] == 3
+    assert body["op"] == 40
+    assert body["in_placement"] is False
+    assert body["placement_matches_played"] == 5
+    assert body["in_legend"] is False
+    assert body["placed_at"] is not None
+    assert "mmr" not in body

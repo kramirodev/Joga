@@ -1,8 +1,9 @@
 """Modelos de OP: pontuação visível por temporada (ADR 0092).
 
-Esta fase cria apenas o estado e o ledger. Cálculo, colocação, promoção/queda,
-Lenda por vagas, reset e integração com resultados ficam para as fases
-seguintes; nenhum código existente lê ou escreve estas tabelas ainda.
+O estado e o ledger nasceram na fase A; a fase B acrescenta a contagem de
+colocação por temporada/modalidade e o tipo do evento. Promoção/queda com
+carry, Lenda, reset, no-show e a integração com a finalização de partida ficam
+para as fases seguintes.
 """
 
 from __future__ import annotations
@@ -58,6 +59,7 @@ class PlayerSeasonOp(Base):
             name="subdivision_valid",
         ),
         CheckConstraint("op >= 0", name="op_non_negative"),
+        CheckConstraint("placement_matches BETWEEN 0 AND 5", name="placement_matches_range"),
         Index("ix_player_season_op_format_season_op", "format_id", "season_id", "op"),
     )
 
@@ -79,6 +81,13 @@ class PlayerSeasonOp(Base):
     lenda: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=text("false")
     )
+    # Partidas de colocação da temporada/modalidade (0..5). Fonte do OP; o
+    # estado de colocação termina em Iniciado IV com 0 OP.
+    placement_matches: Mapped[int] = mapped_column(
+        SmallInteger, nullable=False, default=0, server_default="0"
+    )
+    # Preenchido na 5ª partida de colocação; NULL enquanto está em colocação.
+    placed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -115,6 +124,10 @@ class OpEvent(Base):
     )
     match_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("matches.id", ondelete="SET NULL"), nullable=True
+    )
+    # ``placement`` (colocação) ou ``ranked_match`` (partida já colocada).
+    event_type: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="ranked_match", server_default="ranked_match"
     )
     delta: Mapped[int] = mapped_column(Integer, nullable=False)
     op_after: Mapped[int] = mapped_column(Integer, nullable=False)

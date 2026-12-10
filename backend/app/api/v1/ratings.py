@@ -15,6 +15,7 @@ from app.infrastructure.database.dependency import get_session
 from app.modules.avatar.public import avatar_urls_for
 from app.modules.identity.clock import utcnow
 from app.modules.identity.sessions import AuthenticatedSession
+from app.modules.op.service import OpService
 from app.modules.profile.models import SportFormat
 from app.modules.ratings.engine import (
     DEFAULT_RATING,
@@ -39,6 +40,15 @@ class MyRatingResponse(BaseModel):
     position: int | None
     matches_played: int
     last_rated_at: datetime | None
+    # Leitura de OP (ADR 0092 §2.11): elo, subdivisão, OP e colocação.
+    # ``elo``/``subdivision`` são nulos durante a colocação e em Lenda.
+    op: int
+    elo: str | None
+    subdivision: int | None
+    in_placement: bool
+    placement_matches_played: int
+    in_legend: bool
+    placed_at: datetime | None
 
 
 class RankingEntry(BaseModel):
@@ -80,7 +90,9 @@ def get_my_rating(
     """Divisão e progresso do usuário, sem expor MMR bruto ou Trust Factor."""
     _format_or_404(session, format_id)
     service = RatingService(session)
-    season = service.current_season(utcnow())
+    moment = utcnow()
+    season = service.current_season(moment)
+    snapshot = OpService(session).read(current.user_id, format_id, now=moment)
     account = service.account_for(current.user_id, format_id)
     placed = service.placement_matches(current.user_id, season.id) if season is not None else 0
     if account is None:
@@ -96,6 +108,13 @@ def get_my_rating(
             position=None,
             matches_played=0,
             last_rated_at=None,
+            op=snapshot.op,
+            elo=snapshot.elo,
+            subdivision=snapshot.subdivision,
+            in_placement=snapshot.in_placement,
+            placement_matches_played=snapshot.placement_matches,
+            in_legend=snapshot.in_legend,
+            placed_at=snapshot.placed_at,
         )
 
     effective_matches = placed if season is not None else account.matches_played
@@ -117,6 +136,13 @@ def get_my_rating(
         position=service.position_for(account, season_id=season.id if season is not None else None),
         matches_played=effective_matches,
         last_rated_at=account.last_rated_at,
+        op=snapshot.op,
+        elo=snapshot.elo,
+        subdivision=snapshot.subdivision,
+        in_placement=snapshot.in_placement,
+        placement_matches_played=snapshot.placement_matches,
+        in_legend=snapshot.in_legend,
+        placed_at=snapshot.placed_at,
     )
 
 
