@@ -28,6 +28,14 @@ function rewardLabel(level: TrackLevel): string | null {
 }
 
 /**
+ * Nível válido para exibição: 0/negativo é ausência de dado (a trilha começa
+ * no nível 1), nunca um número para mostrar.
+ */
+function usableLevel(value: number | null | undefined): number | null {
+  return value != null && Number.isFinite(value) && value > 0 ? value : null;
+}
+
+/**
  * Resolve o texto do bloco sem inventar número: usa só `Track`/`Progress`
  * recebidos. Sem trilha, devolve nível/XP se existirem e recompensa `null`.
  */
@@ -37,7 +45,7 @@ export function trailSummary(
   xp?: number | null,
 ): TrailSummary {
   const levels = track?.levels ?? [];
-  const currentLevel = level ?? track?.level ?? null;
+  const currentLevel = usableLevel(level) ?? usableLevel(track?.level);
   const currentXp = xp ?? track?.xp_total ?? null;
   const available = levels
     .filter((item) => item.available && rewardLabel(item))
