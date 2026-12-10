@@ -1,6 +1,14 @@
 ---
+title: JOGA — Editorial Sports System
 name: "JOGA — Editorial Sports System"
 description: "High-contrast Swiss-editorial design system unifying the JOGA player mobile app and the B2B arena management panel across light and dark modes."
+status: IMPLEMENTED
+domain: brand
+verified_against: a381135
+verified_at: 2026-12-10
+code_paths: [mobile/src/ui, web/src]
+adr_refs: []
+supersedes: []
 ---
 
 ## Overview

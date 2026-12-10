@@ -1,0 +1,1327 @@
+{
+  "generated_at": "2026-12-10",
+  "verified_against": "23a5dcc",
+  "note": "Conteúdo dos docs verificado contra 23a5dcc; índice gerado na árvore a381135. Docs no padrão da main entram com status UNKNOWN.",
+  "count": 168,
+  "documents": [
+    {
+      "path": "docs/_meta/GLOSSARY.md",
+      "title": "Glossário",
+      "status": "IMPLEMENTED",
+      "domain": "meta",
+      "code_paths": []
+    },
+    {
+      "path": "docs/_meta/INVENTORY.md",
+      "title": "Inventário documental",
+      "status": "IMPLEMENTED",
+      "domain": "meta",
+      "code_paths": []
+    },
+    {
+      "path": "docs/_meta/OPEN_QUESTIONS.md",
+      "title": "Questões abertas e decisões assumidas",
+      "status": "PARTIAL",
+      "domain": "meta",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0001-repositorio-v2-e-roadmap.md",
+      "title": "Governança do roadmap",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0002-nome-joga-e-repositorio-vinculado.md",
+      "title": "Nome do produto e repositório vinculado",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0003-independencia-entre-projetos.md",
+      "title": "Independência entre projetos",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0004-nome-do-produto-joga.md",
+      "title": "Nome do produto: JOGA",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0005-repositorio-joga.md",
+      "title": "Repositório de destino JOGA",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0006-resultados-preliminares-da-prova-mobile.md",
+      "title": "Resultados preliminares da prova mobile/nativa",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0007-hierarquia-documental-e-roadmap.md",
+      "title": "Hierarquia documental e extensão do roadmap",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0008-desempate-resultados-confiabilidade.md",
+      "title": "Desempate de resultados em 50% e análise de confiabilidade",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0009-estrategia-react-native-expo-vs-cli.md",
+      "title": "Estratégia React Native: Expo development build × React Native CLI",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0010-inicio-fase-2-com-pendencias-da-fase-1.md",
+      "title": "Início da Fase 2 com pendências externas da Fase 1",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0011-prova-passkey-credential-manager.md",
+      "title": "Módulo nativo local para a prova de passkey (Credential Manager)",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0012-inicio-fase-3-com-pendencia-ios.md",
+      "title": "Início da Fase 3 com a pendência iOS da Fase 1",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0013-sessoes-e-tokens.md",
+      "title": "Sessões e tokens da Fase 3",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0014-webauthn-no-backend.md",
+      "title": "Verificação WebAuthn no backend",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0015-recibo-de-verificacao-de-telefone.md",
+      "title": "Recibo de verificação de telefone",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0016-troca-de-telefone.md",
+      "title": "Troca de telefone autenticada",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0017-encerramento-fase-3-com-ios-aceito.md",
+      "title": "Encerramento da Fase 3 com o bloqueio iOS aceito",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0018-inicio-fase-4-com-pendencia-ios.md",
+      "title": "Início da Fase 4 com a pendência iOS da Fase 1",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0019-catalogo-perfil-e-regiao-fase-4.md",
+      "title": "Catálogo, perfil e região da Fase 4",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0020-fase-5-fila-casual-e-formacao.md",
+      "title": "Fase 5: fila casual, formação transacional e política de balanceamento",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0021-politica-de-precificacao-e-fluxo-financeiro.md",
+      "title": "Política de precificação e fluxo financeiro das reservas",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0022-remocao-do-marketplace-de-produtos-do-escopo.md",
+      "title": "Remoção do marketplace de produtos do escopo inicial",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0023-fase-7-resultados-e-disputas.md",
+      "title": "Fase 7: resultados, disputas, capitão provisório e evidências",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0024-retencao-provisoria-resultados.md",
+      "title": "Retenção provisória dos dados de resultado da Fase 7",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0025-sistema-competitivo-mmr-e-rankings.md",
+      "title": "Sistema competitivo: Glicko-2 adaptado, ranking e Trust Factor",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0026-comunicacao-tempo-real-e-amigos.md",
+      "title": "Comunicação em tempo real, Outbox, amigos e convites",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0027-retencao-provisoria-comunicacao.md",
+      "title": "Retenção provisória de comunicação e Outbox",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0028-framework-do-painel-web.md",
+      "title": "Framework do painel web JOGA y GESTÃO",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0029-sem-fotos-de-pessoas-e-avatares-gerados.md",
+      "title": "Sem fotos de pessoas: identidade por ícones e mídia restrita a quadras",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0030-kit-da-partida-e-equipamento.md",
+      "title": "Kit da partida e responsabilidade por equipamento",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0031-armazenamento-e-revisao-de-fotos-de-quadra.md",
+      "title": "Armazenamento e revisão de fotos de quadra na Fase 12A",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0032-vinculo-perfil-comercial-local-descoberto.md",
+      "title": "Vínculo entre perfil comercial e local descoberto",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0033-reservas-e-temporizadores-13a.md",
+      "title": "Reservas e temporizadores na Fase 13A",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0034-mercado-pago-no-prototipo-e-beta.md",
+      "title": "Mercado Pago no protótipo e beta fechado",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0035-orders-api-webhook-e-ledger-14a.md",
+      "title": "Orders API, webhook e ledger na Fase 14A",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0036-hipotese-provisao-fraude-trust-factor.md",
+      "title": "Hipótese de provisão de fraude baseada no Trust Factor",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0037-reembolsos-e-conciliacao-beta.md",
+      "title": "Reembolsos e conciliação no beta com PSP simulado",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0038-desistencia-apos-confirmacao-e-ausencias.md",
+      "title": "Desistência após confirmação e ausência de jogadores",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0039-politica-consolidada-cancelamento-substituicao-ausencia.md",
+      "title": "Política consolidada de cancelamento, substituição, presença e ausência",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0040-repasse-no-horario-da-partida.md",
+      "title": "Repasse à quadra no horário da partida",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0041-trust-factor-eventos-e-restricao.md",
+      "title": "Trust Factor: eventos, recuperação e restrição ranqueada",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0042-ingresso-joga-e-natureza-da-intermediacao.md",
+      "title": "Ingresso JOGA, tabela 2D e natureza da intermediação",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0043-temporada-trimestral-passe-e-customizacao.md",
+      "title": "Temporada trimestral, passe, trilha e customização",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0044-clans-e-trofeus-no-mvp.md",
+      "title": "Clãs e troféus no escopo do MVP",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0045-estatisticas-leitura-competitiva-e-inteligencia-de-rede.md",
+      "title": "Estatísticas, leitura competitiva e inteligência de rede",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0046-clas-mvp-entrada-trofeus-e-moderacao.md",
+      "title": "Clãs no MVP: entrada, troféus e moderação mínima",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0047-painel-moderacao-e-operadores.md",
+      "title": "Painel de moderação separado e identidade de operador",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0048-mercado-pago-como-psp-do-prototipo.md",
+      "title": "Mercado Pago como PSP do protótipo com jogadores reais",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0049-modelo-tributario-da-intermediacao.md",
+      "title": "Modelo tributário do ingresso: intermediação em conta alheia",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0050-credencial-de-login-por-email-no-beta.md",
+      "title": "Credencial de login por e-mail e senha no beta fechado",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0051-versao-minima-do-app-mobile.md",
+      "title": "Versão mínima do app mobile e bloqueio 426",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0052-payout-quadra-publica.md",
+      "title": "Destino financeiro da quadra pública",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0053-modo-demo-sem-psp.md",
+      "title": "Modo demo sem PSP e sem dinheiro real",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0054-cache-e-rate-limit-do-catalogo-publico.md",
+      "title": "Cache e rate limit do catálogo público",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0055-quadra-publica-gratuita.md",
+      "title": "Quadra pública gratuita",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0056-enquete-de-quadra-em-lobby.md",
+      "title": "Enquete de escolha de quadra em lobby",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0057-fila-multi-entrada.md",
+      "title": "Fila com múltiplas entradas, substituição atômica e sorteio",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0058-janela-de-tolerancia-na-rotacao-do-refresh.md",
+      "title": "Janela de tolerância na rotação do refresh",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0059-duracao-da-sessao-mobile.md",
+      "title": "Duração da sessão no app mobile",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0060-tag-canonica-e-descoberta-de-clas.md",
+      "title": "Tag canônica de clã e filtros de descoberta",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0061-edicao-de-cla-e-convites.md",
+      "title": "Edição de clã e convites diretos para amigos",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0062-verificacao-de-cnpj-e-vinculo.md",
+      "title": "Verificação de CNPJ e vínculo automático do responsável",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0063-moderacao-de-quadras-pela-plataforma.md",
+      "title": "Moderação de quadras pela plataforma, sem exclusão",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0064-perfil-esportivo-a-partir-da-fila.md",
+      "title": "Perfil esportivo a partir da escolha da fila",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0065-cpf-unico-por-conta.md",
+      "title": "CPF único por conta (hash com índice único)",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0066-admin-de-plataforma-implica-moderacao.md",
+      "title": "Administrador de plataforma implica moderação",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0067-filtros-discovery-e-preferencia-quadra-por-item.md",
+      "title": "Filtros reais de discovery e preferência de quadra por item da fila",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0068-nfse-emissao-prazo-verificacao-e-custo.md",
+      "title": "Cadeia de NFS-e: emissão, prazo, verificação e custo",
+      "status": "PROPOSED",
+      "domain": "decisions",
+      "code_paths": [
+        "backend/app/modules/fiscal"
+      ]
+    },
+    {
+      "path": "docs/ADR/0069-ciclo-de-pedidos-de-amizade.md",
+      "title": "Ciclo completo de pedidos de amizade",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0070-pedido-de-entrada-em-cla.md",
+      "title": "Pedido de entrada em clã: idempotência, rastreio e decisão",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0071-identidade-canonica-tag-e-busca.md",
+      "title": "Identidade canônica: tag única e busca `nome#tag`",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0072-tipo-de-esporte-e-busca.md",
+      "title": "Tipo de esporte e busca no catálogo",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0073-importacao-temporaria-de-avatar-instagram.md",
+      "title": "Importação temporária da foto do Instagram no beta fechado",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0074-push-expo-e-worker.md",
+      "title": "Push via Expo Push Service e worker de notificações",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0075-endurecimento-supabase-public-schema.md",
+      "title": "Endurecimento do schema `public` no Supabase (RLS, grants e Data API)",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0078-observabilidade-logs-auditoria-e-retencao-de-ip.md",
+      "title": "# 0078 — Observabilidade: logs operacionais, auditoria e retenção de IP",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0079-catalogo-mensal-e-passe-de-temporada.md",
+      "title": "Catálogo mensal 20/40/70 e passe de temporada separado",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0080-catalogo-v2-p1-checkout-e-reembolso.md",
+      "title": "Catálogo v2 P1: checkout, ativação e reembolso proporcional",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0081-fim-da-reserva-avulsa-e-lobby-fechado.md",
+      "title": "Fim da reserva avulsa e lobby fechado",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0082-chaves-de-lobby-e-criacao-gratuita-de-lobby-fechado.md",
+      "title": "Chaves de lobby e criação gratuita de lobby fechado",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0083-cota-solidaria-em-lobby-fechado.md",
+      "title": "Cota solidária em lobby fechado",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0084-honra-pos-partida.md",
+      "title": "Honra pós-partida",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0085-personalizacao-tema-do-app-e-card-do-perfil.md",
+      "title": "Personalização: tema do app e card do perfil",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0086-faixas-de-trust-no-matchmaking.md",
+      "title": "Faixas de Trust no matchmaking",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0087-tags-de-quatro-caracteres.md",
+      "title": "Tags de quatro caracteres",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0088-upload-de-avatar-com-moderacao-automatica.md",
+      "title": "Upload de foto de avatar com moderação automática e storage de objetos",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0089-analytics-outbox.md",
+      "title": "Analytics de produto com outbox transacional",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0090-indice-de-confiabilidade-comercial-da-quadra.md",
+      "title": "Índice de confiabilidade comercial da quadra (venue trust)",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0091-lgpd-apagar-exportar-e-banimento-anti-fuga.md",
+      "title": "LGPD do jogador e banimento anti-fuga",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0092-sistema-de-elos-e-op.md",
+      "title": "Sistema de elos e OP (pontos de elo)",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0093-temporada-e-passe.md",
+      "title": "Temporada, trilha de recompensas e teto de XP",
+      "status": "UNKNOWN",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ADR/0094-assinatura-com-franquia-mensal-expiravel.md",
+      "title": "Assinatura mensal, trimestral e semestral com franquia expirável",
+      "status": "PLANNED_CONFIRMED",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ai/AGENTS_DETAIL.md",
+      "title": "Instruções detalhadas do repositório (§1–§9)",
+      "status": "IMPLEMENTED",
+      "domain": "ai",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ai/CONTEXT_GUIDE.md",
+      "title": "Guia de contexto para IA",
+      "status": "IMPLEMENTED",
+      "domain": "ai",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ANALISE_SOCIAL_CLA_E_NOTIFICACOES_2026-11-25.md",
+      "title": "# 1A0 — Diagnóstico do sistema de amizade, clã e notificações (app mobile)",
+      "status": "UNKNOWN",
+      "domain": "root",
+      "code_paths": []
+    },
+    {
+      "path": "docs/architecture/ANALYTICS.md",
+      "title": "Analytics de produto",
+      "status": "PLANNED_CONFIRMED",
+      "domain": "architecture",
+      "code_paths": [
+        "backend/app/modules/matchmaking/",
+        "backend/app/modules/closed_lobbies/",
+        "mobile/src/screens/queue.tsx"
+      ]
+    },
+    {
+      "path": "docs/architecture/DATA_FLOW.md",
+      "title": "Fluxos de dados",
+      "status": "IMPLEMENTED",
+      "domain": "architecture",
+      "code_paths": [
+        "backend/app/modules",
+        "backend/workers",
+        "backend/migrations"
+      ]
+    },
+    {
+      "path": "docs/architecture/MODULES.md",
+      "title": "Módulos do backend",
+      "status": "IMPLEMENTED",
+      "domain": "architecture",
+      "code_paths": [
+        "backend/app/modules",
+        "backend/workers"
+      ]
+    },
+    {
+      "path": "docs/architecture/OVERVIEW.md",
+      "title": "Visão geral da arquitetura",
+      "status": "IMPLEMENTED",
+      "domain": "architecture",
+      "code_paths": [
+        "backend/app",
+        "backend/workers",
+        "mobile/src",
+        "web/src"
+      ]
+    },
+    {
+      "path": "docs/architecture/SYSTEM_MAP.md",
+      "title": "Mapa de sistema",
+      "status": "IMPLEMENTED",
+      "domain": "architecture",
+      "code_paths": [
+        "backend/app",
+        "backend/workers",
+        "mobile/src",
+        "web/src"
+      ]
+    },
+    {
+      "path": "docs/ASSETS_SVG_INVENTARIO.md",
+      "title": "# Inventário de SVGs e animações — app do jogador",
+      "status": "UNKNOWN",
+      "domain": "root",
+      "code_paths": []
+    },
+    {
+      "path": "docs/BACKLOG_MERCADO_PAGO_E_CONTRATOS.md",
+      "title": "# Backlog — Mercado Pago, contratos e dívidas de backend",
+      "status": "UNKNOWN",
+      "domain": "root",
+      "code_paths": []
+    },
+    {
+      "path": "docs/brand/ASSETS.md",
+      "title": "Assets e identidade visual",
+      "status": "PARTIAL",
+      "domain": "brand",
+      "code_paths": [
+        "mobile/src",
+        "mobile/assets"
+      ]
+    },
+    {
+      "path": "docs/brand/JOGA_EDITORIAL_DESIGN_SYSTEM.md",
+      "title": "JOGA — Editorial Sports System",
+      "status": "IMPLEMENTED",
+      "domain": "brand",
+      "code_paths": [
+        "mobile/src/ui",
+        "web/src"
+      ]
+    },
+    {
+      "path": "docs/BRAND_ASSETS.md",
+      "title": "# Identidade visual e assets — JOGA",
+      "status": "UNKNOWN",
+      "domain": "root",
+      "code_paths": []
+    },
+    {
+      "path": "docs/BUILD_ANDROID.md",
+      "title": "# Build Android no Windows — caminho curto e MAX_PATH",
+      "status": "UNKNOWN",
+      "domain": "root",
+      "code_paths": []
+    },
+    {
+      "path": "docs/CONTRATO_RESERVAS_APP.md",
+      "title": "# Contrato de reservas para o aplicativo — Fase 13C",
+      "status": "UNKNOWN",
+      "domain": "root",
+      "code_paths": []
+    },
+    {
+      "path": "docs/DATA_MODEL.md",
+      "title": "# Modelo de dados — JOGA (as-built)",
+      "status": "UNKNOWN",
+      "domain": "root",
+      "code_paths": []
+    },
+    {
+      "path": "docs/decisions/ACTIVE.md",
+      "title": "Decisões ativas e superações",
+      "status": "IMPLEMENTED",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/decisions/INDEX.md",
+      "title": "Índice de decisões (ADRs)",
+      "status": "IMPLEMENTED",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/decisions/OPEN_QUESTIONS.md",
+      "title": "Questões abertas (decisões)",
+      "status": "PARTIAL",
+      "domain": "decisions",
+      "code_paths": []
+    },
+    {
+      "path": "docs/DECISOES_BACKEND_ADR_0049.md",
+      "title": "# Decisões para desbloquear o backend — ADR 0049",
+      "status": "UNKNOWN",
+      "domain": "root",
+      "code_paths": []
+    },
+    {
+      "path": "docs/DEPLOY_DEMO.md",
+      "title": "# Deploy de demonstração (Render + Supabase)",
+      "status": "UNKNOWN",
+      "domain": "root",
+      "code_paths": []
+    },
+    {
+      "path": "docs/development/HANDOFF_EDITORIAL_MOBILE.md",
+      "title": "Handoff — UI editorial mobile (protótipo visual)",
+      "status": "HANDOFF",
+      "domain": "development",
+      "code_paths": [
+        "mobile/App.tsx",
+        "mobile/src/ui/theme.ts",
+        "mobile/src/ui/kit.tsx",
+        "mobile/src/ui/editorial.tsx",
+        "mobile/src/screens/core.tsx",
+        "mobile/src/screens/venues.tsx",
+        "mobile/src/screens/season.tsx",
+        "mobile/src/screens/social.tsx",
+        "mobile/src/screens/wallet.tsx",
+        "mobile/src/screens/queue.tsx",
+        "mobile/src/screens/entrance.tsx"
+      ]
+    },
+    {
+      "path": "docs/development/HANDOFF_EDITORIAL_WEB.md",
+      "title": "Handoff — redesign editorial do painel web (Wave-01)",
+      "status": "HANDOFF",
+      "domain": "development",
+      "code_paths": [
+        "web/src/App.tsx",
+        "web/src/styles.css",
+        "web/index.html",
+        "web/src/components/AppHeader.tsx",
+        "web/src/components/AppShell.tsx",
+        "web/src/components/AdminRoute.tsx",
+        "web/src/components/ModerationRoute.tsx",
+        "web/src/components/ui/PageHeader.tsx",
+        "web/src/components/ui/Tabs.tsx",
+        "web/src/components/Feedback.tsx",
+        "web/src/lib/theme.ts",
+        "web/src/lib/useTheme.ts",
+        "web/src/lib/features.ts",
+        "web/src/pages/LoginPage.tsx",
+        "web/src/pages/OrganizationsPage.tsx",
+        "web/src/pages/OrganizationPage.tsx",
+        "web/src/pages/SettingsPage.tsx"
+      ]
+    },
+    {
+      "path": "docs/development/SETUP.md",
+      "title": "Setup do ambiente e do mapa de código",
+      "status": "IMPLEMENTED",
+      "domain": "development",
+      "code_paths": [
+        "scripts/knowledge"
+      ]
+    },
+    {
+      "path": "docs/development/TESTING.md",
+      "title": "Testes",
+      "status": "IMPLEMENTED",
+      "domain": "development",
+      "code_paths": [
+        "backend/tests",
+        "mobile/src",
+        "web/src"
+      ]
+    },
+    {
+      "path": "docs/ESPECIFICACAO_DADOS_FINANCEIROS.md",
+      "title": "# Especificação de dados financeiros",
+      "status": "UNKNOWN",
+      "domain": "root",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ESPECIFICACAO_TEMPORADA_E_CATALOGO.md",
+      "title": "# Especificação as-built — Temporada, trilha, XP, passe e catálogo cosmético",
+      "status": "UNKNOWN",
+      "domain": "root",
+      "code_paths": []
+    },
+    {
+      "path": "docs/features/FEATURES_INDEX.md",
+      "title": "Índice de features",
+      "status": "IMPLEMENTED",
+      "domain": "features",
+      "code_paths": [
+        "backend/app/modules",
+        "mobile/src",
+        "web/src"
+      ]
+    },
+    {
+      "path": "docs/features/financeiro.md",
+      "title": "Financeiro",
+      "status": "PARTIAL",
+      "domain": "features",
+      "code_paths": [
+        "backend/app/modules/payments",
+        "backend/app/modules/ledger",
+        "backend/app/modules/fiscal",
+        "backend/app/modules/bookings"
+      ]
+    },
+    {
+      "path": "docs/features/matchmaking-e-partidas.md",
+      "title": "Matchmaking e partidas",
+      "status": "IMPLEMENTED",
+      "domain": "features",
+      "code_paths": [
+        "backend/app/modules/matchmaking",
+        "backend/app/modules/matches",
+        "backend/app/api/v1/matchmaking.py",
+        "backend/scripts/run_matchmaking.py"
+      ]
+    },
+    {
+      "path": "docs/features/notificacoes-e-outbox.md",
+      "title": "Notificações, outbox e tempo real",
+      "status": "PARTIAL",
+      "domain": "features",
+      "code_paths": [
+        "backend/app/modules/notifications",
+        "backend/app/modules/outbox",
+        "backend/app/modules/push",
+        "backend/app/modules/realtime",
+        "backend/workers"
+      ]
+    },
+    {
+      "path": "docs/features/perfil-e-temas.md",
+      "title": "Perfil, card e temas",
+      "status": "PARTIAL",
+      "domain": "features",
+      "code_paths": [
+        "backend/app/modules/profile",
+        "backend/app/modules/avatar",
+        "backend/app/modules/visual",
+        "mobile/src"
+      ]
+    },
+    {
+      "path": "docs/features/reservas.md",
+      "title": "Reservas e temporizadores",
+      "status": "PARTIAL",
+      "domain": "features",
+      "code_paths": [
+        "backend/app/modules/bookings",
+        "backend/app/api/v1/bookings.py",
+        "backend/app/modules/payments",
+        "backend/app/modules/fiscal"
+      ]
+    },
+    {
+      "path": "docs/features/resultados-e-rating.md",
+      "title": "Resultados, disputas e rating",
+      "status": "IMPLEMENTED",
+      "domain": "features",
+      "code_paths": [
+        "backend/app/modules/results",
+        "backend/app/modules/ratings",
+        "backend/app/modules/matches",
+        "backend/scripts/apply_ratings.py"
+      ]
+    },
+    {
+      "path": "docs/features/temporada-e-passe.md",
+      "title": "Temporada, passe e tickets",
+      "status": "PARTIAL",
+      "domain": "features",
+      "code_paths": [
+        "backend/app/modules/season",
+        "backend/app/modules/passes",
+        "backend/app/modules/tickets",
+        "backend/app/modules/visual"
+      ]
+    },
+    {
+      "path": "docs/JOGA_DOCUMENTACAO_CONCEITO_PRODUTO.md",
+      "title": "# JOGA — Documentação de conceito e produto",
+      "status": "UNKNOWN",
+      "domain": "root",
+      "code_paths": []
+    },
+    {
+      "path": "docs/JOGA_DOCUMENTACAO_TECNICA.md",
+      "title": "# JOGA — Documentação Técnica",
+      "status": "UNKNOWN",
+      "domain": "root",
+      "code_paths": []
+    },
+    {
+      "path": "docs/JURIDICO_PENDENCIAS.md",
+      "title": "# Pendências jurídicas, fiscais e regulatórias",
+      "status": "UNKNOWN",
+      "domain": "root",
+      "code_paths": []
+    },
+    {
+      "path": "docs/legal/PARECERES.md",
+      "title": "Pareceres",
+      "status": "PARTIAL",
+      "domain": "legal",
+      "code_paths": []
+    },
+    {
+      "path": "docs/legal/PENDENCIAS.md",
+      "title": "Pendências jurídicas",
+      "status": "PARTIAL",
+      "domain": "legal",
+      "code_paths": []
+    },
+    {
+      "path": "docs/OBSERVABILIDADE.md",
+      "title": "# Observabilidade — guia operacional (Fase 1)",
+      "status": "UNKNOWN",
+      "domain": "root",
+      "code_paths": []
+    },
+    {
+      "path": "docs/ops/DEPLOY.md",
+      "title": "Deploy e build",
+      "status": "IMPLEMENTED",
+      "domain": "ops",
+      "code_paths": [
+        "deploy",
+        "Dockerfile",
+        "render.yaml",
+        "mobile/app.json"
+      ]
+    },
+    {
+      "path": "docs/PENDENCIAS.md",
+      "title": "# Pendências abertas do JOGA",
+      "status": "UNKNOWN",
+      "domain": "root",
+      "code_paths": []
+    },
+    {
+      "path": "docs/PESQUISA_PSP_CUSTODIA_SPLIT_2026-11-15.md",
+      "title": "# Pesquisa — PSPs, subadquirentes e BaaS para marketplace de reservas",
+      "status": "UNKNOWN",
+      "domain": "root",
+      "code_paths": []
+    },
+    {
+      "path": "docs/PRIVACIDADE_CPF_E_RETENCAO.md",
+      "title": "# CPF, base legal e retenção",
+      "status": "UNKNOWN",
+      "domain": "root",
+      "code_paths": []
+    },
+    {
+      "path": "docs/product/BUSINESS_RULES.md",
+      "title": "Regras de negócio transversais",
+      "status": "IMPLEMENTED",
+      "domain": "product",
+      "code_paths": [
+        "backend/app/modules"
+      ]
+    },
+    {
+      "path": "docs/product/CHANGELOG_DECISOES_2026-12.md",
+      "title": "# Changelog de decisões — dezembro/2026",
+      "status": "UNKNOWN",
+      "domain": "product",
+      "code_paths": []
+    },
+    {
+      "path": "docs/product/CONFIABILIDADE_COMERCIAL_DA_QUADRA.md",
+      "title": "Confiabilidade comercial da quadra",
+      "status": "PLANNED_CONFIRMED",
+      "domain": "product",
+      "code_paths": []
+    },
+    {
+      "path": "docs/product/ELOS_E_INSIGNIAS.md",
+      "title": "# Elos e insígnias — nomenclatura aprovada",
+      "status": "UNKNOWN",
+      "domain": "product",
+      "code_paths": []
+    },
+    {
+      "path": "docs/product/INDICACAO_POR_CODIGO.md",
+      "title": "Indicação por código",
+      "status": "PLANNED_CONFIRMED",
+      "domain": "product",
+      "code_paths": []
+    },
+    {
+      "path": "docs/product/PRODUCT_CONTEXT.md",
+      "title": "Contexto do produto",
+      "status": "IMPLEMENTED",
+      "domain": "product",
+      "code_paths": [
+        "mobile/src",
+        "web/src",
+        "backend/app/modules"
+      ]
+    },
+    {
+      "path": "docs/product/PROTOTIPO_EDITORIAL_GAP_ANALYSIS.md",
+      "title": "Protótipo editorial — aderência bidirecional entre visual e app",
+      "status": "IMPLEMENTED",
+      "domain": "product",
+      "code_paths": [
+        "mobile/src/ui/theme.ts",
+        "mobile/src/ui/kit.tsx",
+        "mobile/src/ui/editorial.tsx",
+        "mobile/src/screens/core.tsx",
+        "mobile/src/screens/venues.tsx",
+        "mobile/src/screens/season.tsx",
+        "mobile/src/screens/social.tsx",
+        "mobile/src/screens/wallet.tsx",
+        "mobile/src/screens/queue.tsx",
+        "mobile/src/screens/entrance.tsx",
+        "mobile/App.tsx"
+      ]
+    },
+    {
+      "path": "docs/product/ROADMAP.md",
+      "title": "Roadmap e itens futuros",
+      "status": "PARTIAL",
+      "domain": "product",
+      "code_paths": [
+        "backend/app/modules",
+        "mobile/src",
+        "web/src"
+      ]
+    },
+    {
+      "path": "docs/proposals/2026-11-15-cep-geocoding-venues.md",
+      "title": "# Proposta: localização de estabelecimento por CEP",
+      "status": "UNKNOWN",
+      "domain": "proposals",
+      "code_paths": []
+    },
+    {
+      "path": "docs/README.md",
+      "title": "Documentação do JOGA",
+      "status": "IMPLEMENTED",
+      "domain": "meta",
+      "code_paths": []
+    },
+    {
+      "path": "docs/research/competitors.md",
+      "title": "Concorrentes e posicionamento",
+      "status": "PROPOSED",
+      "domain": "research",
+      "code_paths": []
+    },
+    {
+      "path": "docs/research/financeiro.md",
+      "title": "Pesquisa financeira da assinatura",
+      "status": "PROPOSED",
+      "domain": "research",
+      "code_paths": []
+    },
+    {
+      "path": "docs/research/fiscal.md",
+      "title": "Pesquisa fiscal e NFS-e",
+      "status": "PROPOSED",
+      "domain": "research",
+      "code_paths": [
+        "backend/app/modules/fiscal"
+      ]
+    },
+    {
+      "path": "docs/research/pagamentos.md",
+      "title": "Pesquisa de pagamentos e custódia",
+      "status": "PROPOSED",
+      "domain": "research",
+      "code_paths": [
+        "backend/app/modules/payments"
+      ]
+    },
+    {
+      "path": "docs/research/usuarios.md",
+      "title": "Inteligência de usuários",
+      "status": "PROPOSED",
+      "domain": "research",
+      "code_paths": [
+        "backend/app/modules/stats",
+        "backend/app/modules/season"
+      ]
+    },
+    {
+      "path": "docs/RUNBOOK.md",
+      "title": "# RUNBOOK — ambiente local do JOGA",
+      "status": "UNKNOWN",
+      "domain": "root",
+      "code_paths": []
+    },
+    {
+      "path": "docs/security/PRIVACY.md",
+      "title": "Privacidade e proteção de dados",
+      "status": "PARTIAL",
+      "domain": "security",
+      "code_paths": [
+        "backend/app/modules/profile/cpf.py",
+        "backend/app/modules/fiscal",
+        "backend/app/core/observability.py"
+      ]
+    },
+    {
+      "path": "docs/TELAS_DESATIVADAS.md",
+      "title": "# Telas desativadas — compra de ingressos",
+      "status": "UNKNOWN",
+      "domain": "root",
+      "code_paths": []
+    },
+    {
+      "path": "docs/TERMO_DE_REFERENCIA_PARECERES.md",
+      "title": "# Termo de referência — pareceres, custódia e verificação de NFS-e",
+      "status": "UNKNOWN",
+      "domain": "root",
+      "code_paths": []
+    },
+    {
+      "path": "docs/THREAT_MODEL.md",
+      "title": "# Threat model — núcleo esportivo, reservas, pagamentos e painel de gestão",
+      "status": "UNKNOWN",
+      "domain": "root",
+      "code_paths": []
+    },
+    {
+      "path": "docs/views/financeiro.md",
+      "title": "View — Financeiro",
+      "status": "GENERATED",
+      "domain": "views",
+      "code_paths": []
+    },
+    {
+      "path": "docs/views/matchmaking-e-partidas.md",
+      "title": "View — Matchmaking e partidas",
+      "status": "GENERATED",
+      "domain": "views",
+      "code_paths": []
+    },
+    {
+      "path": "docs/views/notificacoes-e-outbox.md",
+      "title": "View — Notificações, outbox e tempo real",
+      "status": "GENERATED",
+      "domain": "views",
+      "code_paths": []
+    },
+    {
+      "path": "docs/views/perfil-e-temas.md",
+      "title": "View — Perfil, card e temas",
+      "status": "GENERATED",
+      "domain": "views",
+      "code_paths": []
+    },
+    {
+      "path": "docs/views/README.md",
+      "title": "Views de estado e plano",
+      "status": "GENERATED",
+      "domain": "views",
+      "code_paths": []
+    },
+    {
+      "path": "docs/views/reservas.md",
+      "title": "View — Reservas e temporizadores",
+      "status": "GENERATED",
+      "domain": "views",
+      "code_paths": []
+    },
+    {
+      "path": "docs/views/resultados-e-rating.md",
+      "title": "View — Resultados, disputas e rating",
+      "status": "GENERATED",
+      "domain": "views",
+      "code_paths": []
+    },
+    {
+      "path": "docs/views/temporada-e-passe.md",
+      "title": "View — Temporada, passe e tickets",
+      "status": "GENERATED",
+      "domain": "views",
+      "code_paths": []
+    }
+  ]
+}
