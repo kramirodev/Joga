@@ -16,10 +16,15 @@ import { useNav, useTheme } from '../state/context';
 import {
   DEFAULT_LOBBY_FILTERS,
   discoverableLobby,
+  LOBBY_PROFILE_HORIZON_DAYS,
+  LOBBY_TIME_FILTERS,
+  LOBBY_TIME_ZONE,
+  lobbyActiveFilterCount,
   lobbyCourtLabel,
   lobbyErrorCopy,
   lobbyFilterParams,
   forgetLobbyForUser,
+  lobbyInTimeRanges,
   lobbyLevelLabel,
   lobbyModeLabel,
   lobbyModesForFilter,
@@ -28,8 +33,10 @@ import {
   lobbyStatusLabel,
   lobbyStatusTone,
   mergeLobbies,
+  profileWindowRanges,
   rememberLobbyForUser,
   rememberedLobbiesForUser,
+  todayKeyInZone,
   type LobbyFilters,
 } from '../state/lobbies';
 import {
@@ -42,6 +49,7 @@ import { playerHandle } from '../state/socialState';
 import { useScreenFocus } from '../state/useScreenFocus';
 import type { ScreenDef } from './types';
 import { shortDateTime } from '../ui/datetime';
+import { DateField } from '../ui/DateField';
 import { SectionTitle } from '../ui/editorial';
 import { Icon } from '../ui/icons';
 import {
@@ -67,6 +75,7 @@ import {
 } from '../ui/kit';
 import { Text } from '../ui/text';
 import { displayFamily } from '../ui/theme';
+import { normalizeTime, TimeField } from '../ui/TimeField';
 
 const PAGE_SIZE = 10;
 
@@ -444,11 +453,35 @@ function RequestRow({
   );
 }
 
-export function LobbiesScreen() {
+type LobbiesScreenProps = {
+  /**
+   * Filtros controlados por quem hospeda a tela. O Explorar eleva o estado para
+   * que trocar entre Lobbies/Quadras/Rede não zere o que o jogador escolheu.
+   * Quando ausente (rota `lobbies`), a tela mantém o estado local.
+   */
+  filters?: LobbyFilters;
+  onFiltersChange?: (filters: LobbyFilters) => void;
+  /** Linha "Filtros" aberta ou recolhida; começa recolhida. */
+  filtersExpanded?: boolean;
+  onFiltersExpandedChange?: (expanded: boolean) => void;
+};
+
+export function LobbiesScreen({
+  filters: controlledFilters,
+  onFiltersChange,
+  filtersExpanded: controlledExpanded,
+  onFiltersExpandedChange,
+}: LobbiesScreenProps = {}) {
   const nav = useNav();
   const { palette } = useTheme();
-  const { session, catalog } = useApp();
-  const [filters, setFilters] = useState<LobbyFilters>(DEFAULT_LOBBY_FILTERS);
+  const { session, catalog, profile } = useApp();
+  const availability = useMemo(() => profile?.availability ?? [], [profile]);
+  const [localFilters, setLocalFilters] = useState<LobbyFilters>(DEFAULT_LOBBY_FILTERS);
+  const [localFiltersExpanded, setLocalFiltersExpanded] = useState(false);
+  const filters = controlledFilters ?? localFilters;
+  const setFilters = onFiltersChange ?? setLocalFilters;
+  const filtersExpanded = controlledExpanded ?? localFiltersExpanded;
+  const setFiltersExpanded = onFiltersExpandedChange ?? setLocalFiltersExpanded;
   const [pages, setPages] = useState<Partial<Record<Mode, ModePage>>>({});
   const [suggestions, setSuggestions] = useState<Record<string, ClosedLobbySuggestion>>({});
   const [mine, setMine] = useState<ClosedLobbyDetail[]>([]);
@@ -486,10 +519,10 @@ export function LobbiesScreen() {
       if (!session) {
         return;
       }
+      const now = new Date();
+      const params = lobbyFilterParams(filters, now, availability);
       const key = userCacheKey(
-        `lobbies.list.${JSON.stringify(lobbyFilterParams(filters))}.${lobbyModesForFilter(
-          filters.mode,
-        ).join(',')}`,
+        `lobbies.list.${JSON.stringify(params)}.${lobbyModesForFilter(filters.mode).join(',')}`,
         session.userId,
       );
       if (!key) {
@@ -506,7 +539,6 @@ export function LobbiesScreen() {
       setActionError(null);
       const token = session.accessToken;
       const modes = lobbyModesForFilter(filters.mode);
-      const params = lobbyFilterParams(filters);
       const apply = (nextPages: Partial<Record<Mode, ModePage>>) => {
         if (!mounted.current || seq !== listSeq.current) {
           return;
@@ -574,7 +606,7 @@ export function LobbiesScreen() {
         }
       }
     },
-    [filters, session],
+    [availability, filters, session],
   );
 
   /**
@@ -722,7 +754,21 @@ export function LobbiesScreen() {
     () => mergeLobbies(Object.values(pages).map((page) => page?.items ?? [])),
     [pages],
   );
-  const discoverable = useMemo(() => open.filter(discoverableLobby), [open]);
+  const profileRanges = useMemo(
+    () => (filters.time.mode === 'profile' ? profileWindowRanges(availability) : []),
+    [availability, filters.time.mode],
+  );
+  const discoverable = useMemo(
+    () =>
+      open.filter(
+        (lobby) =>
+          discoverableLobby(lobby) &&
+          (filters.time.mode !== 'profile' ||
+            lobbyInTimeRanges(lobby.scheduled_start_at, profileRanges)),
+      ),
+    [filters.time.mode, open, profileRanges],
+  );
+  const profileRangeCount = profileRanges.length;
   const lobbyById = useMemo(() => {
     const map = new Map<string, ClosedLobbySummary>();
     for (const lobby of open) {
@@ -750,12 +796,34 @@ export function LobbiesScreen() {
   );
   const totalOnAir = Object.values(pages).reduce((sum, page) => sum + (page?.total ?? 0), 0);
   const hasMore = Object.values(pages).some((page) => page != null && page.offset < page.total);
-  const filtersActive =
-    filters.sportId !== null ||
-    filters.window !== 'any' ||
-    filters.courtType !== 'any' ||
-    filters.level !== 'any' ||
-    filters.mode !== 'all';
+  const activeFilterCount = lobbyActiveFilterCount(filters);
+  const filtersActive = activeFilterCount > 0;
+  const customTime = filters.time.mode === 'custom' ? filters.time : null;
+  const customStart = customTime ? normalizeTime(customTime.start) : null;
+  const customEnd = customTime ? normalizeTime(customTime.end) : null;
+  const customTimeComplete = customStart !== null && customEnd !== null;
+  const timeFilterLabel =
+    filters.time.mode === 'profile'
+      ? 'Horário do perfil'
+      : customStart && customEnd
+        ? `${customStart}–${customEnd}`
+        : null;
+
+  const updateCustomTime = (patch: Partial<{ date: string; start: string; end: string }>) => {
+    if (filters.time.mode === 'custom' && Object.keys(patch).length === 0) {
+      return;
+    }
+    const current =
+      filters.time.mode === 'custom'
+        ? filters.time
+        : {
+            mode: 'custom' as const,
+            date: todayKeyInZone() ?? '',
+            start: '',
+            end: '',
+          };
+    setFilters({ ...filters, time: { ...current, ...patch } });
+  };
 
   const runAction = async (key: string, actionFn: () => Promise<unknown>, success?: string) => {
     if (!session || action) {
@@ -872,7 +940,7 @@ export function LobbiesScreen() {
     setActionError(null);
     const seq = listSeq.current;
     const token = session.accessToken;
-    const params = lobbyFilterParams(filters);
+    const params = lobbyFilterParams(filters, new Date(), availability);
     try {
       const results = await Promise.all(
         modes.map((mode) =>
@@ -981,103 +1049,208 @@ export function LobbiesScreen() {
         </Notice>
       ) : null}
 
+      {filters.time.mode === 'profile' && availability.length === 0 ? (
+        <Notice tone="orange" icon="alert">
+          Seu perfil está sem janelas de disponibilidade. Limpe o horário do perfil ou cadastre uma
+          janela em Perfil.
+        </Notice>
+      ) : null}
+
       <Card tone="flat" padding={14}>
-        <View style={{ gap: 12 }}>
-          <Field label="Esporte">
-            <ChipRow>
-              <Chip
-                on={filters.sportId === null}
-                onPress={() => setFilters({ ...filters, sportId: null })}
-              >
-                Todos
-              </Chip>
-              {catalog.map((sport: Sport) => (
+        <Pressable
+          onPress={() => setFiltersExpanded(!filtersExpanded)}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: filtersExpanded }}
+          accessibilityLabel={`Filtros. ${
+            activeFilterCount === 0
+              ? 'Nenhum filtro ativo'
+              : `${activeFilterCount} ${activeFilterCount === 1 ? 'ativo' : 'ativos'}`
+          }. Toque para ${filtersExpanded ? 'recolher' : 'abrir'}.`}
+          style={({ pressed }) => ({
+            minHeight: 44,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 10,
+            opacity: pressed ? 0.8 : 1,
+          })}
+        >
+          <Icon name="filter" size={18} color={palette.ink} />
+          <Text
+            style={{ flex: 1, fontSize: 14, lineHeight: 19, fontWeight: '800', color: palette.ink }}
+          >
+            Filtros
+          </Text>
+          {activeFilterCount > 0 ? (
+            <Badge tone="lime">
+              {`${activeFilterCount} ${activeFilterCount === 1 ? 'ativo' : 'ativos'}`}
+            </Badge>
+          ) : (
+            <Txt variant="tiny">Nenhum ativo</Txt>
+          )}
+          <Text style={{ fontSize: 14, lineHeight: 19, color: palette.muted }}>
+            {filtersExpanded ? '▾' : '▸'}
+          </Text>
+        </Pressable>
+
+        {filtersExpanded ? (
+          <View style={{ gap: 12, marginTop: 10 }}>
+            <Field label="Esporte">
+              <ChipRow>
                 <Chip
-                  key={sport.id}
-                  on={filters.sportId === sport.id}
-                  onPress={() => setFilters({ ...filters, sportId: sport.id })}
+                  on={filters.sportId === null}
+                  onPress={() => setFilters({ ...filters, sportId: null })}
                 >
-                  {sport.name}
+                  Todos
                 </Chip>
-              ))}
-            </ChipRow>
-          </Field>
-          <Field label="Horário">
-            <ChipRow>
-              {[
-                { id: 'any' as const, label: 'Qualquer' },
-                { id: '24h' as const, label: 'Próximas 24h' },
-                { id: '7d' as const, label: 'Próximos 7 dias' },
-              ].map((option) => (
-                <Chip
-                  key={option.id}
-                  on={filters.window === option.id}
-                  onPress={() => setFilters({ ...filters, window: option.id })}
-                >
-                  {option.label}
-                </Chip>
-              ))}
-            </ChipRow>
-          </Field>
-          <Field label="Quadra">
-            <ChipRow>
-              {[
-                { id: 'any' as const, label: 'Todas' },
-                { id: 'PUBLIC' as const, label: 'Pública' },
-                { id: 'PRIVATE' as const, label: 'Privada' },
-              ].map((option) => (
-                <Chip
-                  key={option.id}
-                  on={filters.courtType === option.id}
-                  onPress={() => setFilters({ ...filters, courtType: option.id })}
-                >
-                  {option.label}
-                </Chip>
-              ))}
-            </ChipRow>
-          </Field>
-          <Field label="Nível">
-            <ChipRow>
-              {[
-                { id: 'any' as const, label: 'Todos' },
-                { id: 'beginner' as const, label: 'Iniciante' },
-                { id: 'intermediate' as const, label: 'Intermediário' },
-                { id: 'advanced' as const, label: 'Avançado' },
-              ].map((option) => (
-                <Chip
-                  key={option.id}
-                  on={filters.level === option.id}
-                  onPress={() => setFilters({ ...filters, level: option.id })}
-                >
-                  {option.label}
-                </Chip>
-              ))}
-            </ChipRow>
-          </Field>
-          <Field label="Modo">
-            <Seg>
-              {[
-                { id: 'all' as const, label: 'Todos' },
-                { id: 'AUTO' as const, label: 'Entrar direto' },
-                { id: 'APPROVAL' as const, label: 'Pedir entrada' },
-              ].map((option) => (
-                <SegBtn
-                  key={option.id}
-                  on={filters.mode === option.id}
-                  onPress={() => setFilters({ ...filters, mode: option.id })}
-                >
-                  {option.label}
-                </SegBtn>
-              ))}
-            </Seg>
-          </Field>
-          <Txt variant="tiny">
-            Cidade e região não entram nos filtros dos lobbies; a lista mostra o que está aberto.
-          </Txt>
-          {filtersActive ? (
-            <TextBtn onPress={() => setFilters(DEFAULT_LOBBY_FILTERS)}>Limpar filtros</TextBtn>
-          ) : null}
-        </View>
+                {catalog.map((sport: Sport) => (
+                  <Chip
+                    key={sport.id}
+                    on={filters.sportId === sport.id}
+                    onPress={() => setFilters({ ...filters, sportId: sport.id })}
+                  >
+                    {sport.name}
+                  </Chip>
+                ))}
+              </ChipRow>
+            </Field>
+            <Field label="Horário">
+              <View style={{ gap: 10 }}>
+                <ChipRow>
+                  {LOBBY_TIME_FILTERS.map((option) => {
+                    const profileBlocked = option.id === 'profile' && availability.length === 0;
+                    return (
+                      <Chip
+                        key={option.id}
+                        on={filters.time.mode === option.id}
+                        disabled={profileBlocked}
+                        icon={profileBlocked ? 'lock' : undefined}
+                        onPress={() => {
+                          if (option.id === 'custom') {
+                            updateCustomTime({});
+                          } else if (filters.time.mode !== 'profile') {
+                            setFilters({ ...filters, time: { mode: 'profile' } });
+                          }
+                        }}
+                      >
+                        {option.label}
+                      </Chip>
+                    );
+                  })}
+                </ChipRow>
+                {customTime ? (
+                  <>
+                    <DateField
+                      label="Dia"
+                      value={customTime.date}
+                      onChange={(date) => updateCustomTime({ date })}
+                    />
+                    <Row gap={10} wrap>
+                      <View style={{ flexGrow: 1, flexBasis: 130, minWidth: 0 }}>
+                        <TimeField
+                          label="Início"
+                          value={customTime.start}
+                          onChange={(start) => updateCustomTime({ start })}
+                          accessibilityLabel="Horário de início do filtro"
+                        />
+                      </View>
+                      <View style={{ flexGrow: 1, flexBasis: 130, minWidth: 0 }}>
+                        <TimeField
+                          label="Fim"
+                          value={customTime.end}
+                          onChange={(end) => updateCustomTime({ end })}
+                          returnKeyType="done"
+                          accessibilityLabel="Horário de fim do filtro"
+                        />
+                      </View>
+                    </Row>
+                    <Txt variant="tiny">
+                      {customTimeComplete
+                        ? `Ativo: ${timeFilterLabel}. Fim antes do início vale para o dia seguinte.`
+                        : 'Informe início e fim no formato HH:MM para aplicar o filtro.'}
+                    </Txt>
+                  </>
+                ) : null}
+                {filters.time.mode === 'profile' && availability.length > 0 ? (
+                  <Txt variant="tiny">
+                    {`Usando ${plural(profileRangeCount, 'janela', 'janelas')} do seu perfil nos próximos ${LOBBY_PROFILE_HORIZON_DAYS} dias.`}
+                  </Txt>
+                ) : null}
+                {availability.length === 0 ? (
+                  <Txt variant="tiny">
+                    O horário do perfil usa as janelas da sua disponibilidade; cadastre uma em
+                    Perfil para habilitar.
+                  </Txt>
+                ) : null}
+                {filters.time.mode !== 'off' ? (
+                  <TextBtn onPress={() => setFilters({ ...filters, time: { mode: 'off' } })}>
+                    Limpar horário
+                  </TextBtn>
+                ) : (
+                  <Txt variant="tiny">Sem filtro de horário; mostra qualquer data.</Txt>
+                )}
+                <Txt variant="tiny">Fuso {LOBBY_TIME_ZONE}.</Txt>
+              </View>
+            </Field>
+            <Field label="Quadra">
+              <ChipRow>
+                {[
+                  { id: 'any' as const, label: 'Todas' },
+                  { id: 'PUBLIC' as const, label: 'Pública' },
+                  { id: 'PRIVATE' as const, label: 'Privada' },
+                ].map((option) => (
+                  <Chip
+                    key={option.id}
+                    on={filters.courtType === option.id}
+                    onPress={() => setFilters({ ...filters, courtType: option.id })}
+                  >
+                    {option.label}
+                  </Chip>
+                ))}
+              </ChipRow>
+            </Field>
+            <Field label="Nível">
+              <ChipRow>
+                {[
+                  { id: 'any' as const, label: 'Todos' },
+                  { id: 'beginner' as const, label: 'Iniciante' },
+                  { id: 'intermediate' as const, label: 'Intermediário' },
+                  { id: 'advanced' as const, label: 'Avançado' },
+                ].map((option) => (
+                  <Chip
+                    key={option.id}
+                    on={filters.level === option.id}
+                    onPress={() => setFilters({ ...filters, level: option.id })}
+                  >
+                    {option.label}
+                  </Chip>
+                ))}
+              </ChipRow>
+            </Field>
+            <Field label="Modo">
+              <Seg>
+                {[
+                  { id: 'all' as const, label: 'Todos' },
+                  { id: 'AUTO' as const, label: 'Entrar direto' },
+                  { id: 'APPROVAL' as const, label: 'Pedir entrada' },
+                ].map((option) => (
+                  <SegBtn
+                    key={option.id}
+                    on={filters.mode === option.id}
+                    onPress={() => setFilters({ ...filters, mode: option.id })}
+                  >
+                    {option.label}
+                  </SegBtn>
+                ))}
+              </Seg>
+            </Field>
+            <Txt variant="tiny">
+              Cidade e região não entram nos filtros dos lobbies; a lista mostra o que está aberto.
+            </Txt>
+            {filtersActive ? (
+              <TextBtn onPress={() => setFilters(DEFAULT_LOBBY_FILTERS)}>Limpar filtros</TextBtn>
+            ) : null}
+          </View>
+        ) : null}
       </Card>
 
       {mine.length || ownerPending.length || visibleRequests.length ? (

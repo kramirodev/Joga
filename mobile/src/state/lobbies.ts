@@ -1,20 +1,29 @@
-import type { ClosedLobbySummary } from '../api/types';
+import type { Availability, ClosedLobbySummary } from '../api/types';
 
 /**
  * Estado puro dos lobbies. O servidor aceita esporte, formato, tipo de quadra,
  * nível, modo e janela (`starts_after`/`starts_before`); cidade/região e local
  * não existem no contrato de `GET /closed-lobbies`, então a tela não inventa
  * esses filtros.
+ *
+ * O horário tem duas formas: uma janela própria (dia + início/fim) ou as
+ * janelas de disponibilidade que já estão no perfil do jogador. As duas viram
+ * um par `starts_after`/`starts_before`; o perfil vira o envelope da semana e
+ * a tela confere cada lobby contra cada janela para não mostrar falso positivo.
  */
 
-export type LobbyTimeWindow = 'any' | '24h' | '7d';
+export type LobbyTimeFilter =
+  | { mode: 'off' }
+  | { mode: 'custom'; date: string; start: string; end: string }
+  | { mode: 'profile' };
+
 export type LobbyCourtFilter = 'any' | 'PUBLIC' | 'PRIVATE';
 export type LobbyLevelFilter = 'any' | 'beginner' | 'intermediate' | 'advanced';
 export type LobbyModeFilter = 'all' | 'AUTO' | 'APPROVAL';
 
 export type LobbyFilters = {
   sportId: string | null;
-  window: LobbyTimeWindow;
+  time: LobbyTimeFilter;
   courtType: LobbyCourtFilter;
   level: LobbyLevelFilter;
   mode: LobbyModeFilter;
@@ -22,16 +31,21 @@ export type LobbyFilters = {
 
 export const DEFAULT_LOBBY_FILTERS: LobbyFilters = {
   sportId: null,
-  window: 'any',
+  time: { mode: 'off' },
   courtType: 'any',
   level: 'any',
   mode: 'all',
 };
 
-export const LOBBY_TIME_WINDOWS: { id: LobbyTimeWindow; label: string }[] = [
-  { id: 'any', label: 'Qualquer horário' },
-  { id: '24h', label: 'Próximas 24h' },
-  { id: '7d', label: 'Próximos 7 dias' },
+/** Fuso usado pela disponibilidade e pela janela própria do lobby. */
+export const LOBBY_TIME_ZONE = 'America/Sao_Paulo';
+
+/** Horizonte do filtro "horário do perfil": a semana corrente, em dias. */
+export const LOBBY_PROFILE_HORIZON_DAYS = 7;
+
+export const LOBBY_TIME_FILTERS: { id: 'custom' | 'profile'; label: string }[] = [
+  { id: 'custom', label: 'Janela própria' },
+  { id: 'profile', label: 'Horário do perfil' },
 ];
 
 export const LOBBY_COURT_FILTERS: { id: LobbyCourtFilter; label: string }[] = [
@@ -53,6 +67,253 @@ export const LOBBY_MODE_FILTERS: { id: LobbyModeFilter; label: string }[] = [
   { id: 'APPROVAL', label: 'Pedir entrada' },
 ];
 
+export type LobbyTimeRange = { after: Date; before: Date };
+
+type DateParts = { year: number; month: number; day: number };
+type WallClock = { hours: number; minutes: number };
+
+function parseDateKey(value: string): DateParts | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
+  if (!match) {
+    return null;
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const check = new Date(Date.UTC(year, month - 1, day));
+  if (
+    check.getUTCFullYear() !== year ||
+    check.getUTCMonth() !== month - 1 ||
+    check.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  return { year, month, day };
+}
+
+function parseWallClock(value: string): WallClock | null {
+  const match = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(value.trim());
+  if (!match) {
+    return null;
+  }
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  if (hours > 23 || minutes > 59) {
+    return null;
+  }
+  return { hours, minutes };
+}
+
+function clockMinutes(clock: WallClock): number {
+  return clock.hours * 60 + clock.minutes;
+}
+
+function shiftDateKey(dateKey: string, days: number): string | null {
+  const date = parseDateKey(dateKey);
+  if (!date) {
+    return null;
+  }
+  const shifted = new Date(Date.UTC(date.year, date.month - 1, date.day + days));
+  return `${shifted.getUTCFullYear()}-${String(shifted.getUTCMonth() + 1).padStart(2, '0')}-${String(
+    shifted.getUTCDate(),
+  ).padStart(2, '0')}`;
+}
+
+/** Dia da semana ISO de uma data de calendário: segunda = 1 … domingo = 7. */
+function isoWeekday(dateKey: string): number | null {
+  const date = parseDateKey(dateKey);
+  if (!date) {
+    return null;
+  }
+  const day = new Date(Date.UTC(date.year, date.month - 1, date.day)).getUTCDay();
+  return ((day + 6) % 7) + 1;
+}
+
+/**
+ * Deslocamento do fuso no instante informado, em ms. Lido do `Intl`, a mesma
+ * fonte que o resto do app usa para exibir horário — nunca de uma tabela fixa.
+ */
+function timeZoneOffsetMs(instant: Date, timeZone: string): number | null {
+  try {
+    const formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      hour12: false,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+    const values: Record<string, string> = {};
+    for (const part of formatter.formatToParts(instant)) {
+      if (part.type !== 'literal') {
+        values[part.type] = part.value;
+      }
+    }
+    const wall = Date.UTC(
+      Number(values.year),
+      Number(values.month) - 1,
+      Number(values.day),
+      Number(values.hour) % 24,
+      Number(values.minute),
+      Number(values.second),
+    );
+    if (!Number.isFinite(wall)) {
+      return null;
+    }
+    return wall - Math.floor(instant.getTime() / 1000) * 1000;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Converte `AAAA-MM-DD` + `HH:MM` no fuso informado para o instante UTC.
+ *
+ * Faz duas passadas no deslocamento para acertar a virada de horário de verão:
+ * o primeiro palpite pode cair no lado errado da troca. Texto ou fuso inválido
+ * devolve `null` em vez de inventar data.
+ */
+export function zonedWallClockToInstant(
+  dateKey: string,
+  clock: string,
+  timeZone: string = LOBBY_TIME_ZONE,
+): Date | null {
+  const date = parseDateKey(dateKey);
+  const time = parseWallClock(clock);
+  if (!date || !time) {
+    return null;
+  }
+  const wall = Date.UTC(date.year, date.month - 1, date.day, time.hours, time.minutes, 0, 0);
+  const offset = timeZoneOffsetMs(new Date(wall), timeZone);
+  if (offset === null) {
+    return null;
+  }
+  let instant = wall - offset;
+  const corrected = timeZoneOffsetMs(new Date(instant), timeZone);
+  if (corrected !== null && corrected !== offset) {
+    instant = wall - corrected;
+  }
+  return new Date(instant);
+}
+
+/** Data de hoje (`AAAA-MM-DD`) no fuso informado; `null` se o fuso for inválido. */
+export function todayKeyInZone(
+  timeZone: string = LOBBY_TIME_ZONE,
+  now: Date = new Date(),
+): string | null {
+  try {
+    const formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    });
+    const values: Record<string, string> = {};
+    for (const part of formatter.formatToParts(now)) {
+      if (part.type !== 'literal') {
+        values[part.type] = part.value;
+      }
+    }
+    const key = `${values.year}-${values.month}-${values.day}`;
+    return parseDateKey(key) ? key : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Fim antes do início vale para o dia seguinte (ex.: 22:00–02:00). */
+function windowRange(
+  dateKey: string,
+  start: string,
+  end: string,
+  timeZone: string,
+): LobbyTimeRange | null {
+  const startClock = parseWallClock(start);
+  const endClock = parseWallClock(end);
+  if (!startClock || !endClock) {
+    return null;
+  }
+  const after = zonedWallClockToInstant(dateKey, start, timeZone);
+  if (!after) {
+    return null;
+  }
+  let before: Date | null;
+  if (clockMinutes(endClock) > clockMinutes(startClock)) {
+    before = zonedWallClockToInstant(dateKey, end, timeZone);
+  } else {
+    const nextDay = shiftDateKey(dateKey, 1);
+    before = nextDay ? zonedWallClockToInstant(nextDay, end, timeZone) : null;
+  }
+  if (!before || before.getTime() <= after.getTime()) {
+    return null;
+  }
+  return { after, before };
+}
+
+/** Janela própria escolhida na tela; `null` enquanto dia/horários não fecharem. */
+export function lobbyCustomRange(time: {
+  date: string;
+  start: string;
+  end: string;
+}): LobbyTimeRange | null {
+  return windowRange(time.date, time.start, time.end, LOBBY_TIME_ZONE);
+}
+
+/**
+ * Próximas ocorrências das janelas do perfil, uma por dia compatível dentro do
+ * horizonte. Serve para o envelope enviado ao servidor e para conferir cada
+ * lobby; janelas que já terminaram ficam de fora.
+ */
+export function profileWindowRanges(
+  availability: Availability[],
+  now: Date = new Date(),
+): LobbyTimeRange[] {
+  const ranges: LobbyTimeRange[] = [];
+  for (const window of availability) {
+    const timeZone = window.timezone || LOBBY_TIME_ZONE;
+    const today = todayKeyInZone(timeZone, now);
+    if (!today) {
+      continue;
+    }
+    for (let offset = 0; offset < LOBBY_PROFILE_HORIZON_DAYS; offset += 1) {
+      const dateKey = shiftDateKey(today, offset);
+      if (!dateKey || isoWeekday(dateKey) !== window.weekday) {
+        continue;
+      }
+      const range = windowRange(dateKey, window.start_time, window.end_time, timeZone);
+      if (range && range.before.getTime() > now.getTime()) {
+        ranges.push(range);
+      }
+    }
+  }
+  return ranges;
+}
+
+/** Envelope da disponibilidade do perfil; uma única faixa para o servidor. */
+export function lobbyProfileRange(
+  availability: Availability[],
+  now: Date = new Date(),
+): LobbyTimeRange | null {
+  const ranges = profileWindowRanges(availability, now);
+  if (ranges.length === 0) {
+    return null;
+  }
+  let after = ranges[0].after;
+  let before = ranges[0].before;
+  for (const range of ranges.slice(1)) {
+    if (range.after.getTime() < after.getTime()) {
+      after = range.after;
+    }
+    if (range.before.getTime() > before.getTime()) {
+      before = range.before;
+    }
+  }
+  const from = Math.max(after.getTime(), now.getTime());
+  return { after: new Date(from), before };
+}
+
 export type LobbyListParams = {
   sport_id?: string;
   court_type?: 'PUBLIC' | 'PRIVATE';
@@ -61,29 +322,105 @@ export type LobbyListParams = {
   starts_before?: string;
 };
 
-/** Janela real enviada ao servidor; "qualquer" não inventa data. */
-export function lobbyWindowParams(
-  window: LobbyTimeWindow,
+/** Faixa de horário efetiva dos filtros; "sem filtro" não inventa data. */
+export function lobbyTimeRange(
+  time: LobbyTimeFilter,
   now: Date = new Date(),
+  availability: Availability[] = [],
+): LobbyTimeRange | null {
+  if (time.mode === 'off') {
+    return null;
+  }
+  if (time.mode === 'custom') {
+    return lobbyCustomRange(time);
+  }
+  return lobbyProfileRange(availability, now);
+}
+
+/** Janela real enviada ao servidor; "horário livre" não inventa data. */
+export function lobbyTimeParams(
+  time: LobbyTimeFilter,
+  now: Date = new Date(),
+  availability: Availability[] = [],
 ): { starts_after?: string; starts_before?: string } {
-  if (window === 'any') {
+  const range = lobbyTimeRange(time, now, availability);
+  if (!range) {
     return {};
   }
-  const hours = window === '24h' ? 24 : 24 * 7;
   return {
-    starts_after: now.toISOString(),
-    starts_before: new Date(now.getTime() + hours * 3_600_000).toISOString(),
+    starts_after: range.after.toISOString(),
+    starts_before: range.before.toISOString(),
   };
 }
 
 /** Parâmetros reais aceitos por `GET /closed-lobbies`; nada fora do contrato. */
-export function lobbyFilterParams(filters: LobbyFilters, now: Date = new Date()): LobbyListParams {
+export function lobbyFilterParams(
+  filters: LobbyFilters,
+  now: Date = new Date(),
+  availability: Availability[] = [],
+): LobbyListParams {
   return {
     ...(filters.sportId ? { sport_id: filters.sportId } : {}),
     ...(filters.courtType === 'any' ? {} : { court_type: filters.courtType }),
     ...(filters.level === 'any' ? {} : { level: filters.level }),
-    ...lobbyWindowParams(filters.window, now),
+    ...lobbyTimeParams(filters.time, now, availability),
   };
+}
+
+/**
+ * O servidor recebe o envelope da semana; esta conferência impede que um lobby
+ * fora das janelas do perfil apareça só por cair entre a primeira e a última.
+ */
+export function lobbyInTimeRanges(startsAt: string, ranges: LobbyTimeRange[]): boolean {
+  const start = new Date(startsAt).getTime();
+  if (!Number.isFinite(start)) {
+    return false;
+  }
+  return ranges.some((range) => start >= range.after.getTime() && start < range.before.getTime());
+}
+
+export function lobbyMatchesTime(
+  time: LobbyTimeFilter,
+  startsAt: string,
+  availability: Availability[],
+  now: Date = new Date(),
+): boolean {
+  if (time.mode !== 'profile') {
+    return true;
+  }
+  return lobbyInTimeRanges(startsAt, profileWindowRanges(availability, now));
+}
+
+/** Um filtro de horário só conta quando produz uma faixa válida. */
+export function lobbyTimeFilterActive(time: LobbyTimeFilter): boolean {
+  if (time.mode === 'off') {
+    return false;
+  }
+  if (time.mode === 'profile') {
+    return true;
+  }
+  return lobbyCustomRange(time) !== null;
+}
+
+/** Quantos filtros estão ativos; alimenta o contador da linha "Filtros". */
+export function lobbyActiveFilterCount(filters: LobbyFilters): number {
+  let count = 0;
+  if (filters.sportId !== null) {
+    count += 1;
+  }
+  if (lobbyTimeFilterActive(filters.time)) {
+    count += 1;
+  }
+  if (filters.courtType !== 'any') {
+    count += 1;
+  }
+  if (filters.level !== 'any') {
+    count += 1;
+  }
+  if (filters.mode !== 'all') {
+    count += 1;
+  }
+  return count;
 }
 
 /** O modo é consultado no servidor; "todos" pede as duas listas paginadas. */
