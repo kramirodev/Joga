@@ -85,6 +85,17 @@ test('sem nível, XP ou trilha não inventa nenhum número', () => {
   assert.equal(summary.complete, false);
 });
 
+test('nível 0 nunca aparece: cai para o nível da trilha ou fica nulo', () => {
+  const fromTrack = trailSummary(track([level({ level: 7, item_name: 'Ingresso' })]), 0);
+  assert.equal(fromTrack.level, 7);
+
+  const absolutelyUnknown = trailSummary(
+    track([level({ level: 1, item_name: 'Ingresso' })], { level: 0 }),
+    0,
+  );
+  assert.equal(absolutelyUnknown.level, null);
+});
+
 test('trilha inteira resgatada vira temporada completa', () => {
   const summary = trailSummary(
     track([

@@ -322,7 +322,7 @@ function Season() {
           style={{
             paddingTop: 16,
             borderTopWidth: 1,
-            borderTopColor: palette.lineStrong,
+            borderTopColor: palette.line,
             gap: 12,
           }}
         >
@@ -370,9 +370,9 @@ function Season() {
         <View
           style={{
             borderTopWidth: 1,
-            borderTopColor: palette.lineStrong,
+            borderTopColor: palette.line,
             borderBottomWidth: 1,
-            borderBottomColor: palette.lineStrong,
+            borderBottomColor: palette.line,
           }}
         >
           {nextLevels.length ? (
@@ -452,9 +452,9 @@ function Season() {
         <View
           style={{
             borderTopWidth: 1,
-            borderTopColor: palette.lineStrong,
+            borderTopColor: palette.line,
             borderBottomWidth: 1,
-            borderBottomColor: palette.lineStrong,
+            borderBottomColor: palette.line,
           }}
         >
           {missions.length ? (
@@ -717,7 +717,7 @@ function SeasonTrack() {
         subtitle="Jornada de recompensas exclusivas por conquista e rivalidade em quadra."
       />
 
-      <Card padding={16} style={{ gap: 12, borderColor: palette.lineStrong }}>
+      <Card padding={16} style={{ gap: 12, borderColor: palette.line }}>
         <View
           style={{
             flexDirection: 'row',
@@ -768,7 +768,7 @@ function SeasonTrack() {
         <View
           style={{
             borderTopWidth: 1,
-            borderTopColor: palette.lineStrong,
+            borderTopColor: palette.line,
             paddingTop: 10,
             flexDirection: 'row',
             alignItems: 'center',
@@ -862,7 +862,7 @@ function SeasonTrack() {
                   width: '100%',
                   borderRadius: 14,
                   borderWidth: 1,
-                  borderColor: item.milestone ? palette.limeDeep : palette.lineStrong,
+                  borderColor: item.milestone ? palette.limeDeep : palette.line,
                   backgroundColor: item.milestone ? palette.limeSoft : palette.surface2,
                   padding: 12,
                   gap: 4,
@@ -990,7 +990,7 @@ function SeasonTrack() {
                         ? palette.surface
                         : palette.surface2,
                     borderWidth: available ? 2 : claimed ? 0 : 1,
-                    borderColor: available ? palette.lime : palette.lineStrong,
+                    borderColor: available ? palette.lime : palette.line,
                     alignItems: 'center',
                     justifyContent: 'center',
                   }}
