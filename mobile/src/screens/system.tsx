@@ -8,6 +8,8 @@ import { createPasskey, passkeyAvailable } from '../passkey';
 import { useApp } from '../state/app';
 import { useNav, useTheme } from '../state/context';
 import { profileTagLabel } from '../state/profileState';
+import { playerHandle } from '../state/socialState';
+import { useScreenFocus } from '../state/useScreenFocus';
 import {
   canDeleteAccount,
   isDeleteConfirmation,
@@ -571,8 +573,39 @@ function Devices() {
 function Privacy() {
   const nav = useNav();
   const { palette } = useTheme();
+  const { session, blocks, socialFailures, loadSocial } = useApp();
   const [invites, setInvites] = useState('Amigos');
   const [showRegion, setShowRegion] = useState(true);
+  const [unblocking, setUnblocking] = useState<string | null>(null);
+  const [blockError, setBlockError] = useState<string | null>(null);
+  const blocksFailed = socialFailures.includes('blocks');
+
+  // Os bloqueios vêm do mesmo GET social da Comunidade; relê ao abrir a tela.
+  useEffect(() => {
+    void loadSocial().catch(() => undefined);
+  }, [loadSocial]);
+  // Ao voltar de um perfil (onde o bloqueio pode ter mudado), relê de novo.
+  useScreenFocus('privacy', () => {
+    void loadSocial().catch(() => undefined);
+  });
+
+  const unblock = async (userId: string, name: string) => {
+    if (!session || unblocking) {
+      return;
+    }
+    setUnblocking(userId);
+    setBlockError(null);
+    try {
+      await api.social.unblockUser(session.accessToken, userId);
+      nav.toast(`${name} desbloqueado.`);
+      await loadSocial();
+    } catch {
+      setBlockError('Não foi possível desbloquear agora. Tente de novo.');
+    } finally {
+      setUnblocking(null);
+    }
+  };
+
   return (
     <Page brandHeader title="Privacidade">
       <Card>
@@ -606,27 +639,55 @@ function Privacy() {
           Divisão, nível, partidas e conquistas. Valores financeiros e telefone nunca.
         </Txt>
       </Card>
-      <CardList>
-        {[
-          {
-            icon: 'lock' as const,
-            title: 'Bloqueios',
-            sub: 'Gerencie a partir do perfil do jogador',
-            go: 'friends',
-          },
-        ].map((item, index, all) => (
-          <ListRow key={item.title} last={index === all.length - 1} onPress={() => nav.go(item.go)}>
-            <ListIcon icon={item.icon} />
-            <View style={{ flex: 1 }}>
-              <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
-                {item.title}
-              </Text>
-              <Text style={{ fontSize: 13, color: palette.muted }}>{item.sub}</Text>
-            </View>
-            <Text style={{ color: palette.muted }}>›</Text>
-          </ListRow>
-        ))}
-      </CardList>
+      <Card>
+        <Row between>
+          <Txt variant="h3">Jogadores bloqueados</Txt>
+          <Badge>{blocks.length}</Badge>
+        </Row>
+        <Txt variant="tiny" style={{ marginTop: 6 }}>
+          Quem você bloqueia não vê seu perfil nem envia convites. Desbloqueie a qualquer momento.
+        </Txt>
+        {blockError ? (
+          <Txt variant="tiny" color="red" style={{ marginTop: 6 }}>
+            {blockError}
+          </Txt>
+        ) : null}
+      </Card>
+      {blocksFailed ? (
+        <Notice tone="orange" icon="alert">
+          Não foi possível atualizar seus bloqueios agora. A lista abaixo pode estar desatualizada.
+        </Notice>
+      ) : null}
+      {blocks.length ? (
+        <CardList>
+          {blocks.map((person, index) => (
+            <ListRow key={person.user_id} last={index === blocks.length - 1}>
+              <ListIcon icon="lock" />
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
+                  {playerHandle(person.display_name, person.tag)}
+                </Text>
+                <Text style={{ fontSize: 13, color: palette.muted }}>Bloqueado</Text>
+              </View>
+              <Btn
+                tone="ghost"
+                small
+                block={false}
+                disabled={unblocking === person.user_id}
+                onPress={() =>
+                  void unblock(person.user_id, playerHandle(person.display_name, person.tag))
+                }
+              >
+                {unblocking === person.user_id ? 'Desbloqueando.' : 'Desbloquear'}
+              </Btn>
+            </ListRow>
+          ))}
+        </CardList>
+      ) : (
+        <Card>
+          <Txt variant="tiny">Nenhum jogador bloqueado.</Txt>
+        </Card>
+      )}
     </Page>
   );
 }
