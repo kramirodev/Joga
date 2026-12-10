@@ -34,6 +34,7 @@ import {
   ChipRow,
   EmptyState,
   IconBtn,
+  InlineNotice,
   Input,
   Kv,
   ListRow,
@@ -675,9 +676,9 @@ function SpaceBookingCard({
           </ChipRow>
         </>
       ) : (
-        <Notice tone="orange" icon="alert">
+        <InlineNotice tone="orange" icon="alert" style={{ marginTop: 10 }}>
           Esta quadra ainda não cadastrou formatos.
-        </Notice>
+        </InlineNotice>
       )}
 
       {!isPublic && ticketBands.length ? (
@@ -692,9 +693,9 @@ function SpaceBookingCard({
       ) : null}
 
       {!isPublic && format && !ticketBands.length ? (
-        <Notice tone="orange" icon="alert">
+        <InlineNotice tone="orange" icon="alert" style={{ marginTop: 8 }}>
           Ingressos não configurados neste formato.
-        </Notice>
+        </InlineNotice>
       ) : null}
 
       <Txt variant="label" style={{ marginTop: 14 }}>
@@ -765,9 +766,9 @@ function SpaceBookingCard({
           })}
         </View>
       ) : (
-        <Notice tone="blue" icon="clock">
+        <InlineNotice tone="blue" icon="clock" style={{ marginTop: 6 }}>
           Sem horários livres nos próximos dias para esta quadra.
-        </Notice>
+        </InlineNotice>
       )}
 
       {space.availability.length ? (

@@ -1362,11 +1362,13 @@ export function Kv({ label, value }: { label: ReactNode; value: ReactNode }) {
   );
 }
 
+type NoticeTone = 'lime' | 'blue' | 'green' | 'orange' | 'red';
+
 export function Notice({
   children,
   tone,
   icon = 'info',
-}: PropsWithChildren<{ tone?: 'lime' | 'blue' | 'green' | 'orange' | 'red'; icon?: IconName }>) {
+}: PropsWithChildren<{ tone?: NoticeTone; icon?: IconName }>) {
   const { palette, dark } = useTheme();
   let bg = palette.surface2;
   let color = palette.inkSoft;
@@ -1413,6 +1415,52 @@ export function Notice({
     >
       <View style={{ marginTop: 1 }}>
         <Icon name={icon} size={16} color={color} />
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={{ fontSize: 13, lineHeight: 19, color }}>{children}</Text>
+      </View>
+    </View>
+  );
+}
+
+/**
+ * Aviso para dentro de um `Card`: mesma leitura do `Notice`, sem caixa.
+ * Card dentro de card é proibido (motion-brief §12); a hierarquia fica no
+ * ícone com o tom, no texto e no espaço — nunca em borda/fundo/raio.
+ */
+export function InlineNotice({
+  children,
+  tone,
+  icon = 'info',
+  style,
+}: PropsWithChildren<{
+  tone?: NoticeTone;
+  icon?: IconName;
+  style?: StyleProp<ViewStyle>;
+}>) {
+  const { palette, dark } = useTheme();
+  const toneColor =
+    tone === 'lime'
+      ? palette.brand
+      : tone === 'blue'
+        ? palette.info
+        : tone === 'green'
+          ? palette.success
+          : tone === 'orange'
+            ? palette.warning
+            : tone === 'red'
+              ? palette.danger
+              : palette.muted;
+  let color = palette.inkSoft;
+  if (tone === 'lime') {
+    color = palette.ink;
+  } else if (tone) {
+    color = dark ? toneColor : palette.ink;
+  }
+  return (
+    <View style={[{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }, style]}>
+      <View style={{ marginTop: 1 }}>
+        <Icon name={icon} size={16} color={toneColor} />
       </View>
       <View style={{ flex: 1 }}>
         <Text style={{ fontSize: 13, lineHeight: 19, color }}>{children}</Text>
