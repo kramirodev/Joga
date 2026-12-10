@@ -5,7 +5,7 @@ import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { api, ApiError } from '../api/client';
 import type { Insignia } from '../api/types';
 import { useApp } from '../state/app';
-import { insigniaCopy } from '../state/insigniaCopy';
+import { insigniaSheetSections } from '../state/insigniaCopy';
 import { useNav, useTheme } from '../state/context';
 import {
   applyEquippedSlot,
@@ -197,8 +197,14 @@ export function InsigniasScreen() {
   );
   const slots = useMemo(() => insigniaSlots(items), [items]);
   const selectedBadgeId = useMemo(() => equipableBadgeId(selected), [selected]);
-  const selectedCopy = useMemo(
-    () => insigniaCopy(selected?.description, selected?.criteria),
+  const selectedSections = useMemo(
+    () =>
+      insigniaSheetSections({
+        code: selected?.code,
+        name: selected?.name,
+        description: selected?.description,
+        criteria: selected?.criteria,
+      }),
     [selected],
   );
   const equippedSlot = selected?.equipped_slot ?? null;
@@ -538,26 +544,36 @@ export function InsigniasScreen() {
               ) : null}
             </View>
 
-            {selectedCopy.about ? (
-              <View style={{ gap: 6 }}>
-                <Txt variant="h3">Sobre</Txt>
-                <Txt variant="sub">{selectedCopy.about}</Txt>
-              </View>
-            ) : null}
-
-            {selectedCopy.criteria ? (
-              <View
-                style={{
-                  gap: 6,
-                  padding: 14,
-                  borderRadius: 12,
-                  backgroundColor: palette.surface2,
-                }}
-              >
-                <Txt variant="label">Como conquistar</Txt>
-                <Txt variant="sub">{selectedCopy.criteria}</Txt>
-              </View>
-            ) : null}
+            {selectedSections.map((section) =>
+              section.key === 'story' ? (
+                <Txt
+                  key={section.key}
+                  variant="sub"
+                  numberOfLines={2}
+                  style={{ fontStyle: 'italic' }}
+                >
+                  {section.text}
+                </Txt>
+              ) : section.key === 'about' ? (
+                <View key={section.key} style={{ gap: 6 }}>
+                  <Txt variant="h3">Sobre</Txt>
+                  <Txt variant="sub">{section.text}</Txt>
+                </View>
+              ) : (
+                <View
+                  key={section.key}
+                  style={{
+                    gap: 6,
+                    padding: 14,
+                    borderRadius: 12,
+                    backgroundColor: palette.surface2,
+                  }}
+                >
+                  <Txt variant="label">Como conquistar</Txt>
+                  <Txt variant="sub">{section.text}</Txt>
+                </View>
+              ),
+            )}
 
             {selected.earned ? (
               <View style={{ gap: 8 }}>
