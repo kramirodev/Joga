@@ -9,6 +9,7 @@ import type {
   CommissionResponse,
   Organization,
   OrganizationFinancialSummary,
+  Receivable,
   Venue,
 } from "../../types";
 import { queryKeys } from "../../lib/query";
@@ -104,12 +105,34 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
+const nextRelease: Receivable = {
+  booking_id: "booking-3",
+  release_id: "release-3",
+  amount_cents: 40000,
+  status: "PENDING",
+  eligible_at: "2099-12-12T18:00:00Z",
+  released_at: null,
+  starts_at: "2099-12-12T16:00:00Z",
+  ends_at: "2099-12-12T18:00:00Z",
+  has_open_dispute: false,
+  dispute_id: null,
+  venue_price_cents: 40000,
+  fee_cents: 0,
+  total_cents: 40000,
+  receipt_reference: null,
+  dispute_deadline: "2099-12-15T18:00:00Z",
+  reason: null,
+  timezone: "America/Sao_Paulo",
+};
+
 function stubApi({
   org = organization,
   requestedTotal = 2,
   confirmedTotal = 3,
   commissionError = false,
   failedCents = 0,
+  pendingReleaseCents = 40000,
+  nextPendingRelease = nextRelease,
   failAll = false,
 }: {
   org?: Organization;
@@ -117,6 +140,8 @@ function stubApi({
   confirmedTotal?: number;
   commissionError?: boolean;
   failedCents?: number;
+  pendingReleaseCents?: number;
+  nextPendingRelease?: Receivable | null;
   failAll?: boolean;
 } = {}) {
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
@@ -161,13 +186,24 @@ function stubApi({
         refunded_cents: 0,
         pending_cents: 0,
         released_cents: 12000,
-        pending_release_cents: 40000,
+        pending_release_cents: pendingReleaseCents,
         reversed_cents: 0,
         failed_cents: failedCents,
         disputed_cents: 5000,
         venue_price_cents: 40000,
         payments: 1,
         refunds: 0,
+      });
+    }
+    if (url.pathname.endsWith("/financial/receivables")) {
+      const limit = Number(url.searchParams.get("limit") ?? 50);
+      const offset = Number(url.searchParams.get("offset") ?? 0);
+      const receivables = nextPendingRelease ? [nextPendingRelease] : [];
+      return jsonResponse({
+        receivables: offset >= receivables.length ? [] : receivables.slice(offset, offset + limit),
+        total: receivables.length,
+        limit,
+        offset,
       });
     }
     return jsonResponse({ detail: { code: "not_found" } }, 404);
@@ -218,7 +254,28 @@ describe("OverviewPanel — visão geral da organização", () => {
     expect(await within(revenue).findByText("R$ 400,00")).toBeInTheDocument();
     const pending = screen.getByRole("button", { name: /Repasses a liberar/ });
     expect(await within(pending).findByText("R$ 400,00")).toBeInTheDocument();
+    expect(within(pending).getByText(/Próximo em .*12\/12\/2099/)).toBeInTheDocument();
     expect(screen.queryByText("A receber")).not.toBeInTheDocument();
+  });
+
+  it("mostra 'Sem repasse agendado' quando não há saldo pendente", async () => {
+    stubApi({ pendingReleaseCents: 0, nextPendingRelease: null });
+    renderOverview();
+
+    const pending = await screen.findByRole("button", { name: /Repasses a liberar/ });
+    expect(await within(pending).findByText(/Sem repasse agendado/)).toBeInTheDocument();
+    expect(within(pending).getByText("R$ 0,00")).toBeInTheDocument();
+  });
+
+  it("não promete data futura para um repasse que já está elegível", async () => {
+    stubApi({
+      nextPendingRelease: { ...nextRelease, eligible_at: "2020-01-10T12:00:00Z" },
+    });
+    renderOverview();
+
+    const pending = await screen.findByRole("button", { name: /Repasses a liberar/ });
+    expect(await within(pending).findByText(/Elegível desde .*10\/01\/2020/)).toBeInTheDocument();
+    expect(within(pending).queryByText(/Próximo em/)).not.toBeInTheDocument();
   });
 
   it("nomeia o KPI com o indicador e o número e expõe a definição à parte", async () => {
@@ -288,7 +345,10 @@ describe("OverviewPanel — visão geral da organização", () => {
     const pending = screen.getByRole("button", { name: /Repasses a liberar/ });
     await waitFor(() => expect(pending).toBeEnabled());
     await user.click(pending);
-    expect(onOpenTab).toHaveBeenCalledWith("financial", { receivableStatus: "PENDING" });
+    expect(onOpenTab).toHaveBeenCalledWith("financial", {
+      receivableStatus: "PENDING",
+      receivableFocus: "1",
+    });
     expect(within(pending).getByText("Ver datas de liberação")).toBeInTheDocument();
   });
 
