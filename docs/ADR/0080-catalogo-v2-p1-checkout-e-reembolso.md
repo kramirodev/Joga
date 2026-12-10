@@ -8,11 +8,11 @@
 - **Decisores:** responsável pelo produto (direção da ADR 0079) e equipe técnica
   (contrato, idempotência e limites do P1).
 - **Relaciona:** ADR 0079 (catálogo 20/40/70 e passe separado — direção e
-  preços), ADR 0070 (piloto de assinatura, preservado), ADR 0048 (Mercado Pago
+  preços), ADR 0094 (piloto de assinatura, preservado), ADR 0048 (Mercado Pago
   como PSP do protótipo), ADR 0049 (ledger de dupla entrada e receita), ADR
   0037 (reembolso e conciliação), ADR 0078 (IP hash em auditoria), ADR 0068
   (NFS-e, fora do P1).
-- **Não substitui:** a ADR 0079 continua sendo a decisão de produto; a ADR 0070
+- **Não substitui:** a ADR 0079 continua sendo a decisão de produto; a ADR 0094
   continua valendo para o piloto (`/me/pass`). Esta ADR registra **como o P1
   implementou** a direção da 0079 e o que ficou fora.
 - **Fontes:** `backend/app/api/v1/catalog_v2.py`,
@@ -32,7 +32,7 @@ reembolso.
 
 O que já existia antes do P1:
 
-- o piloto da ADR 0070 em `/me/pass`, com `pass_plans`, `pass_subscriptions` e
+- o piloto da ADR 0094 em `/me/pass`, com `pass_plans`, `pass_subscriptions` e
   `pass_deliveries`;
 - `purchase_payments` com `kind` limitado a `ticket_pack` e `pass`, Pix pela
   Orders API do Mercado Pago e ledger de dupla entrada;
@@ -245,7 +245,7 @@ Códigos de erro relevantes: `404 not_found`; `409 already_active`,
 - Ativação, tickets e ledger são idempotentes por webhook e por `sync`.
 - O reembolso nasce com cotação, valores congelados, unique por contrato e
   trilha de auditoria — e pode ser desligado por configuração.
-- A migração é aditiva e o piloto da ADR 0070 não muda.
+- A migração é aditiva e o piloto da ADR 0094 não muda.
 
 ### Negativas e riscos
 
