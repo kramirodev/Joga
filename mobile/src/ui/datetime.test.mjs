@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import {
   dateKeyToLocalDate,
+  divisionLabel,
   fieldDate,
   formatDateShort,
   formatDateTimeShort,
@@ -148,4 +149,19 @@ test('data do contrato nao desloca pelo fuso do aparelho', () => {
   assert.equal(dateKeyToLocalDate('2026-02-31'), null);
   assert.equal(dateKeyToLocalDate('08/12/2026'), null);
   assert.match(fieldDate('2026-12-08'), /^[A-Z][a-z]{2}, 8 dez$/);
+});
+
+test('divisionLabel cobre os elos novos, o provisório e o metal antigo', () => {
+  assert.equal(divisionLabel('INICIADO'), 'Iniciado');
+  assert.equal(divisionLabel('COMPETIDOR'), 'Competidor');
+  assert.equal(divisionLabel('CAMPEAO'), 'Campeão');
+  assert.equal(divisionLabel('COROADO'), 'Coroado');
+  assert.equal(divisionLabel('LENDA'), 'Lenda');
+  assert.equal(divisionLabel('PROVISIONAL'), 'Provisório');
+  assert.equal(divisionLabel('BRONZE'), 'Bronze');
+  assert.equal(divisionLabel('SILVER'), 'Prata');
+  assert.equal(divisionLabel('GOLD'), 'Ouro');
+  assert.equal(divisionLabel('PLATINUM'), 'Platina');
+  assert.equal(divisionLabel('DIAMOND'), 'Diamante');
+  assert.equal(divisionLabel('DESCONHECIDA'), 'DESCONHECIDA');
 });

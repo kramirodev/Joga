@@ -10,12 +10,12 @@ import { useNav, useTheme } from '../state/context';
 import { useScreenFocus } from '../state/useScreenFocus';
 import { dateOnly } from '../ui/datetime';
 import { Icon } from '../ui/icons';
-import { Badge, Btn, BtnRow, Card, Notice, Row, TextBtn, Txt } from '../ui/kit';
+import { Badge, Btn, BtnRow, Card, Row, TextBtn, Txt } from '../ui/kit';
 import { formatReferralCode, referralShareMessage } from '../ui/referral';
 import { Text } from '../ui/text';
 import { displayFamily } from '../ui/theme';
 
-function CountPill({
+function CountStat({
   label,
   value,
   highlight,
@@ -29,23 +29,14 @@ function CountPill({
     <View
       accessible
       accessibilityLabel={`${label}: ${value}`}
-      style={{
-        flexGrow: 1,
-        flexBasis: 96,
-        borderWidth: 1.5,
-        borderColor: highlight && value > 0 ? palette.lineStrong : palette.lineSubtle,
-        borderRadius: 12,
-        backgroundColor: palette.surface,
-        paddingHorizontal: 10,
-        paddingVertical: 9,
-      }}
+      style={{ flexGrow: 1, flexBasis: 120, minWidth: 0 }}
     >
       <Text
         style={{
           fontFamily: displayFamily,
           fontSize: 22,
           lineHeight: 25,
-          color: palette.ink,
+          color: highlight && value > 0 ? palette.limeDeep : palette.ink,
           fontVariant: ['tabular-nums'],
         }}
       >
@@ -194,14 +185,21 @@ export function ReferralBlock() {
 
   if (status === 'error' || !data) {
     return (
-      <Card tone="flat" padding={16}>
+      <Card tone="flat" padding={16} style={{ gap: 10 }}>
         <Row between gap={12}>
           <Txt variant="label">Indique amigos</Txt>
           <Badge tone="orange">INDISPONÍVEL AGORA</Badge>
         </Row>
-        <Notice tone="orange" icon="alert">
-          Não foi possível consultar sua indicação agora. Tente de novo em instantes.
-        </Notice>
+        <Row gap={8} style={{ alignItems: 'flex-start' }}>
+          <View style={{ marginTop: 1 }}>
+            <Icon name="alert" size={16} color={palette.warning} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Txt variant="tiny">
+              Não foi possível consultar sua indicação agora. Tente de novo em instantes.
+            </Txt>
+          </View>
+        </Row>
         <TextBtn onPress={retryLoad}>Tentar de novo</TextBtn>
       </Card>
     );
@@ -212,7 +210,7 @@ export function ReferralBlock() {
   const credited = data.keys_credited;
 
   return (
-    <Card tone="flat" padding={16}>
+    <Card tone="flat" padding={16} style={{ gap: 14 }}>
       <Row between top gap={12}>
         <View style={{ flex: 1, minWidth: 0 }}>
           <Txt variant="label">Seu código de convite</Txt>
@@ -223,16 +221,7 @@ export function ReferralBlock() {
         <Icon name="users" size={26} color={palette.limeDeep} />
       </Row>
 
-      <View
-        style={{
-          borderWidth: 1.5,
-          borderColor: palette.lineStrong,
-          borderRadius: 14,
-          backgroundColor: palette.surface,
-          paddingHorizontal: 14,
-          paddingVertical: 13,
-        }}
-      >
+      <View>
         <Text
           selectable
           adjustsFontSizeToFit
@@ -242,8 +231,8 @@ export function ReferralBlock() {
           accessibilityLabel={`Seu código de indicação: ${formattedCode}`}
           style={{
             fontFamily: displayFamily,
-            fontSize: 34,
-            lineHeight: 40,
+            fontSize: 36,
+            lineHeight: 42,
             fontWeight: '800',
             letterSpacing: 3,
             color: palette.ink,
@@ -252,7 +241,7 @@ export function ReferralBlock() {
         >
           {formattedCode}
         </Text>
-        <Txt variant="tiny" style={{ marginTop: 6 }}>
+        <Txt variant="tiny" style={{ marginTop: 4 }}>
           Válido até {dateOnly(data.expires_at)}
         </Txt>
       </View>
@@ -266,13 +255,20 @@ export function ReferralBlock() {
         </Btn>
       </BtnRow>
 
-      <View style={{ gap: 10 }}>
+      <View
+        style={{
+          gap: 10,
+          borderTopWidth: 1,
+          borderTopColor: palette.line,
+          paddingTop: 14,
+        }}
+      >
         <Txt variant="label">Convidados</Txt>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-          <CountPill label="Pendentes" value={invitees.pending} />
-          <CountPill label="Qualificados" value={invitees.qualified} highlight />
-          <CountPill label="Rejeitados" value={invitees.rejected} />
-          <CountPill label="Expirados" value={invitees.expired} />
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
+          <CountStat label="Pendentes" value={invitees.pending} />
+          <CountStat label="Qualificados" value={invitees.qualified} highlight />
+          <CountStat label="Rejeitados" value={invitees.rejected} />
+          <CountStat label="Expirados" value={invitees.expired} />
         </View>
       </View>
 
@@ -291,7 +287,7 @@ export function ReferralBlock() {
         style={{
           borderTopWidth: 1,
           borderTopColor: palette.line,
-          paddingTop: 12,
+          paddingTop: 14,
         }}
       >
         <Row gap={8} style={{ flex: 1, minWidth: 0 }}>
@@ -321,10 +317,17 @@ export function ReferralBlock() {
         </Text>
       </Row>
 
-      <Notice tone="blue" icon="key">
-        A chave cai para você e para quem entrou quando essa pessoa joga a primeira partida
-        realizada. Convite pendente ainda não conta como chave.
-      </Notice>
+      <Row gap={8} style={{ alignItems: 'flex-start' }}>
+        <View style={{ marginTop: 1 }}>
+          <Icon name="key" size={16} color={palette.limeDeep} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Txt variant="tiny">
+            A chave cai para você e para quem entrou quando essa pessoa joga a primeira partida
+            realizada. Convite pendente ainda não conta como chave.
+          </Txt>
+        </View>
+      </Row>
 
       <Txt variant="tiny">Valem até 3 convites por mês e 9 por temporada.</Txt>
     </Card>

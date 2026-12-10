@@ -31,6 +31,7 @@ import {
   CardList,
   Field,
   Input,
+  InlineNotice,
   Kv,
   ListRow,
   LoadingState,
@@ -445,19 +446,19 @@ export function RegionCep() {
 
           {!usableResult ? (
             <View style={{ marginTop: 10 }}>
-              <Notice tone="orange" icon="alert">
+              <InlineNotice tone="orange" icon="alert">
                 O CEP existe, mas não tem localização suficiente para posicionar a fila. Escolha
                 outro CEP.
-              </Notice>
+              </InlineNotice>
             </View>
           ) : null}
 
           {applyError ? (
             <View accessibilityLiveRegion="assertive" style={{ marginTop: 10, gap: 8 }}>
-              <Notice tone="orange" icon="alert">
+              <InlineNotice tone="orange" icon="alert">
                 <Text style={{ fontWeight: '800' }}>{applyError.title}</Text>
                 {`\n${applyError.message}`}
-              </Notice>
+              </InlineNotice>
               {applyError.canRetry ? (
                 <Btn tone="ghost" onPress={() => void applyRegion()} disabled={applying}>
                   {applying ? 'Abrindo a fila…' : 'Tentar novamente'}

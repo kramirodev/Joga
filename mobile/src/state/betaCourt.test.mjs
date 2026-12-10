@@ -22,10 +22,10 @@ test('aviso da quadra explica a beta', () => {
   assert.match(BETA_COURT_NOTICE, /quadra pública/i);
 });
 
-test('popup de quadra privada fala de dinheiro e quadras privadas', () => {
+test('popup de quadra privada aponta o que chega em breve', () => {
   assert.equal(BETA_COURT_MODAL_ID, 'beta-court');
   assert.match(BETA_COURT_TITLE, /privada/i);
-  assert.match(BETA_COURT_NOTICE_LONG, /dinheiro/i);
   assert.match(BETA_COURT_NOTICE_LONG, /quadras privadas/i);
-  assert.match(BETA_COURT_NOTICE_LONG, /desabilitadas/i);
+  assert.match(BETA_COURT_NOTICE_LONG, /em breve/i);
+  assert.doesNotMatch(BETA_COURT_NOTICE_LONG, /dinheiro|desabilitad/i);
 });

@@ -330,12 +330,18 @@ export function levelLabel(level: string): string {
 
 export function divisionLabel(division: string): string {
   const map: Record<string, string> = {
+    INICIADO: 'Iniciado',
+    COMPETIDOR: 'Competidor',
+    CAMPEAO: 'Campeão',
+    COROADO: 'Coroado',
+    LENDA: 'Lenda',
+    PROVISIONAL: 'Provisório',
+    // Códigos antigos de metal: fallback para respostas antigas do servidor.
     BRONZE: 'Bronze',
     SILVER: 'Prata',
     GOLD: 'Ouro',
     PLATINUM: 'Platina',
     DIAMOND: 'Diamante',
-    PROVISIONAL: 'Provisório',
   };
   return map[division] ?? division;
 }

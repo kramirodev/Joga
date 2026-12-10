@@ -5,6 +5,8 @@
 **Revisões:** Rev. 1 — 07/12/2026 (elos e seis insígnias). Rev. 2 — 07/12/2026 (inclusão de **O Honrado**, com critério derivado da ADR 0084).
 **Escopo:** apenas nomes e descrições. Arte, critérios técnicos, contratos e implementação não fazem parte deste documento.
 
+> **Nota de 09/12/2026:** os códigos do backend foram renomeados para os nomes aprovados desta lista (Q-45). O modelo de OP — elo, subdivisão, colocação, promoção/queda, Lenda e reset — está na [ADR 0092](../ADR/0092-sistema-de-elos-e-op.md). O status de implementação continua **pendente**; este documento segue como fonte dos nomes e descrições.
+
 ---
 
 ## 1. Elos

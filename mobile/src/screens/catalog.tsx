@@ -57,6 +57,7 @@ import {
   ChipRow,
   EmptyState,
   Field,
+  InlineNotice,
   Input,
   Kv,
   ListIcon,
@@ -1183,9 +1184,9 @@ export function CatalogCheckoutScreen() {
                 Abrir pagamento
               </Btn>
             ) : (
-              <Notice tone="orange" icon="alert">
+              <InlineNotice tone="orange" icon="alert" style={{ marginVertical: 8 }}>
                 O link de pagamento ainda não está pronto. Tente novamente em instantes.
-              </Notice>
+              </InlineNotice>
             )}
             <Btn tone="ghost" onPress={() => void syncOrder()} disabled={refreshing}>
               {refreshing ? 'Verificando…' : 'Já paguei'}
@@ -1636,13 +1637,13 @@ function RefundPanel({
         netLabel={refundNetLabel(quote.status)}
       />
       {!canRequest ? (
-        <Notice tone="orange" icon="info">
+        <InlineNotice tone="orange" icon="info" style={{ marginTop: 10 }}>
           {unavailable}
-        </Notice>
+        </InlineNotice>
       ) : submitted ? (
-        <Notice tone="green" icon="check">
+        <InlineNotice tone="green" icon="check" style={{ marginTop: 10 }}>
           Reembolso registrado. Atualizando o valor.
-        </Notice>
+        </InlineNotice>
       ) : (
         <>
           <Field label="Motivo (opcional)">
@@ -1658,9 +1659,9 @@ function RefundPanel({
             desfeito.
           </Check>
           {error ? (
-            <Notice tone="orange" icon="alert">
+            <InlineNotice tone="orange" icon="alert" style={{ marginTop: 8 }}>
               {error}
-            </Notice>
+            </InlineNotice>
           ) : null}
           <Btn tone="danger" onPress={() => void request()} disabled={!consent || busy}>
             {busy ? 'Pedindo…' : 'Pedir reembolso'}

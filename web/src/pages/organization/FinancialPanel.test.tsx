@@ -201,7 +201,14 @@ function stubApi(
       return jsonResponse(options.summary ?? summary);
     }
     if (url.includes("/financial/receivables")) {
-      receivablesCalls += 1;
+      const requested = new URL(url, "http://joga.local");
+      const status = requested.searchParams.get("status");
+      const limit = Number(requested.searchParams.get("limit") ?? 50);
+      const offset = Number(requested.searchParams.get("offset") ?? 0);
+      // A consulta dedicada do próximo repasse usa `limit=1` e não entra na
+      // contagem que simula a falha da lista principal.
+      const isNextReleaseQuery = status === "PENDING" && limit === 1;
+      if (!isNextReleaseQuery) receivablesCalls += 1;
       const delay = options.receivablesDelay?.();
       if (delay) await delay;
       const shouldFail =
@@ -213,12 +220,13 @@ function stubApi(
           "req-auth-1",
         );
       }
-      const receivables = options.receivables ?? [pendingReceivable, releasedReceivable];
+      const all = options.receivables ?? [pendingReceivable, releasedReceivable];
+      const filtered = status ? all.filter((item) => item.status === status) : all;
       return jsonResponse({
-        receivables,
-        total: receivables.length,
-        limit: 50,
-        offset: 0,
+        receivables: filtered.slice(offset, offset + limit),
+        total: filtered.length,
+        limit,
+        offset,
       });
     }
     if (url.includes("/financial/commission")) {
@@ -295,6 +303,43 @@ describe("FinancialPanel — ledger em reais", () => {
     expect(screen.getByText("Repasses a liberar")).toBeInTheDocument();
     expect(screen.queryByText("A receber")).not.toBeInTheDocument();
     expect((await screen.findAllByText(/Atualizado às \d{2}:\d{2}/)).length).toBeGreaterThan(0);
+  });
+
+  it("mostra a data do próximo repasse junto ao valor agregado", async () => {
+    stubApi({
+      receivables: [
+        {
+          ...pendingReceivable,
+          eligible_at: "2099-12-12T18:00:00Z",
+          timezone: "America/Sao_Paulo",
+        },
+      ],
+    });
+    renderPanel();
+
+    const pendingLabel = await screen.findByText("Repasses a liberar");
+    await waitFor(() =>
+      expect(pendingLabel.parentElement).toHaveTextContent(/Próximo em .*12\/12\/2099/),
+    );
+    expect(screen.getAllByText(money(40000)).length).toBeGreaterThan(0);
+  });
+
+  it("rola até a lista de repasses quando aberto pelo KPI da visão geral", async () => {
+    const scrollIntoView = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+      configurable: true,
+      writable: true,
+      value: scrollIntoView,
+    });
+    stubApi();
+    renderPanel(
+      organization,
+      "/organizations/org-1?tab=financial&receivableStatus=PENDING&receivableFocus=1",
+    );
+
+    await screen.findByRole("heading", { name: "Repasses ao fornecedor" });
+    await waitFor(() => expect(scrollIntoView).toHaveBeenCalled());
+    delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
   });
 
   it("mostra comprovante simulado e prazo de contestação no repasse", async () => {
@@ -530,6 +575,9 @@ describe("FinancialPanel — ledger em reais", () => {
         { receivables: [pendingReceivable, releasedReceivable], total: 2, limit: 50, offset: 0 },
         { updatedAt: at(9, 1) },
       );
+      client.setQueryData(queryKeys.nextRelease("org-1"), pendingReceivable, {
+        updatedAt: at(9, 1),
+      });
       client.setQueryData(
         [...queryKeys.statement("org-1"), 50, 0],
         { entries: [statementEntry, releaseEntry], total: 2, limit: 50, offset: 0 },
@@ -584,6 +632,6 @@ describe("FinancialPanel — ledger em reais", () => {
     // 01:30Z é 10:30 do dia 17 em Tóquio; em UTC ou no fuso do navegador o
     // horário/data exibidos seriam outros.
     expect(await screen.findByText(/17 de dez\. de 2026.*10:30/)).toBeInTheDocument();
-    expect(screen.getByText(/17\/12\/2026.*12:30/)).toBeInTheDocument();
+    expect(screen.getAllByText(/17\/12\/2026.*12:30/).length).toBeGreaterThan(0);
   });
 });

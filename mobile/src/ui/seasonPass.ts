@@ -109,8 +109,8 @@ export function seasonPassEntryTone(label: string): SeasonPassEntryTone {
 }
 
 /**
- * Erros de compra do Elite não usam o aviso de "dinheiro desabilitado" da
- * assinatura: 403/404 e flag desligada viram indisponibilidade honesta.
+ * Erros de compra do Elite não usam o aviso de "Em breve" da assinatura:
+ * 403/404 e flag desligada viram indisponibilidade honesta.
  */
 export function seasonPassPurchaseErrorCopy(error: {
   status?: number | null;
