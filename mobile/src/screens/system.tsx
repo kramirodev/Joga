@@ -25,6 +25,7 @@ import {
   Card,
   CardList,
   Field,
+  InlineNotice,
   Input,
   Kv,
   ListIcon,
@@ -987,9 +988,9 @@ function PrivacyData() {
         </View>
         {exportError ? (
           <View style={{ marginTop: 10 }}>
-            <Notice tone="orange" icon="alert">
+            <InlineNotice tone="orange" icon="alert">
               {exportError}
-            </Notice>
+            </InlineNotice>
           </View>
         ) : null}
         {exportData != null ? (
@@ -1044,9 +1045,9 @@ function PrivacyData() {
               />
             </Field>
             {deleteError ? (
-              <Notice tone="orange" icon="alert">
+              <InlineNotice tone="orange" icon="alert">
                 {deleteError}
-              </Notice>
+              </InlineNotice>
             ) : null}
             <Btn tone="danger" onPress={removeAccount} disabled={!exact || deleting}>
               {deleting ? 'Apagando…' : 'Apagar meus dados'}
@@ -1054,9 +1055,9 @@ function PrivacyData() {
           </>
         ) : (
           <>
-            <Notice tone="orange" icon="shield">
+            <InlineNotice tone="orange" icon="shield">
               Sua conta tem uma restrição ativa. Fale com o suporte para tratar da exclusão.
-            </Notice>
+            </InlineNotice>
             <Btn tone="ghost" go="support">
               Falar com o suporte
             </Btn>

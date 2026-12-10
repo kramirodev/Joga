@@ -53,6 +53,7 @@ import {
   ChipRow,
   EmptyState,
   Field,
+  InlineNotice,
   Kv,
   LoadingState,
   Notice,
@@ -352,9 +353,9 @@ function LobbyRowCard({
           <LobbyFacts lobby={lobby} />
         </Pressable>
         {pending ? (
-          <Notice tone="blue" icon="info">
+          <InlineNotice tone="blue" icon="info">
             Seu pedido está com o dono. Você pode retirar na sua lista de pedidos.
-          </Notice>
+          </InlineNotice>
         ) : null}
         {blockedByTickets ? (
           <Txt variant="tiny" color="red">

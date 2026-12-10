@@ -25,6 +25,7 @@ import {
   Check,
   Chip,
   ChipRow,
+  InlineNotice,
   Kv,
   LoadingState,
   Notice,
@@ -193,9 +194,9 @@ function OrderCard({
             Abrir pagamento
           </Btn>
         ) : (
-          <Notice tone="orange" icon="alert">
+          <InlineNotice tone="orange" icon="alert" style={{ marginVertical: 8 }}>
             O link de pagamento ainda não está pronto. Tente novamente em instantes.
-          </Notice>
+          </InlineNotice>
         )}
         <Btn tone="ghost" onPress={onRefresh} disabled={refreshing}>
           {refreshing ? 'Verificando…' : 'Já paguei'}
