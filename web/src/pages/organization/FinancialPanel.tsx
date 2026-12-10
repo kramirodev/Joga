@@ -1,5 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 
 import { EmptyState, ErrorNotice, InfoNotice, SkeletonList } from "../../components/Feedback";
@@ -26,6 +26,7 @@ import {
 import { DEFAULT_COUNTRY, toE164 } from "../../lib/phone";
 import { oldestUpdateAt, queryKeys } from "../../lib/query";
 import { useCompactLayout } from "../../lib/useCompactLayout";
+import { nextReleaseLabel, useNextRelease } from "../../lib/useNextRelease";
 import {
   cnpjError,
   formatCnpj,
@@ -112,6 +113,7 @@ export function FinancialPanel({ organization }: { organization: Organization })
   const [searchParams, setSearchParams] = useSearchParams();
   const compact = useCompactLayout();
   const receivablesListRef = useRef<HTMLUListElement>(null);
+  const releasesSectionRef = useRef<HTMLDivElement>(null);
   const statementListRef = useRef<HTMLUListElement>(null);
   const disputesListRef = useRef<HTMLUListElement>(null);
   const [retained, setRetained] = useState<{
@@ -154,6 +156,7 @@ export function FinancialPanel({ organization }: { organization: Organization })
     queryKey: queryKeys.financialSummary(organization.id),
     queryFn: () => api.getOrganizationFinancialSummary(organization.id),
   });
+  const nextReleaseQuery = useNextRelease(organization.id);
   const commissionMonthQuery = useQuery({
     queryKey: [...queryKeys.commission(organization.id, monthFrom, monthTo), 1],
     queryFn: () =>
@@ -195,7 +198,28 @@ export function FinancialPanel({ organization }: { organization: Organization })
     placeholderData: keepPreviousData,
   });
 
+  // O KPI de repasses da visão geral leva à lista, não ao topo do Financeiro.
+  // O foco continua no botão da aba (padrão da página); aqui só rolamos até o
+  // bloco pedido.
+  const focusReleases = searchParams.get("receivableFocus") === "1";
+  useEffect(() => {
+    if (!focusReleases) return;
+    const section = releasesSectionRef.current;
+    if (!section || typeof section.scrollIntoView !== "function") return;
+    section.scrollIntoView({ block: "start" });
+  }, [focusReleases]);
+
   const summary = summaryQuery.data;
+  const nextRelease = nextReleaseQuery.data ?? null;
+  const nextReleaseText = nextReleaseLabel(
+    nextRelease,
+    summary?.pending_release_cents ?? 0,
+    nextReleaseQuery.isError ? "error" : nextReleaseQuery.isPending ? "loading" : "ready",
+  );
+  const nextReleaseNote =
+    nextReleaseQuery.isError || nextReleaseQuery.isPending || !nextRelease
+      ? nextReleaseText
+      : `${nextReleaseText} · aguardando liberação ou decisão de contestação`;
   // `keepPreviousData` some quando a consulta falha. Guardar a última resposta
   // bem-sucedida mantém a lista antiga visível no erro (com um aviso local),
   // em vez de trocar o que era verdade por uma tela vazia. A atualização é
@@ -255,6 +279,8 @@ export function FinancialPanel({ organization }: { organization: Organization })
   );
   // O frescor global cobre o resumo; cada lista anuncia o próprio refetch no
   // lugar em que a dúvida acontece (não repete "Atualizando…" para a tela toda).
+  // A data do próximo repasse tem estado próprio e não apaga o horário dos
+  // valores quando a consulta falha.
   const summaryFetching = summaryQuery.isFetching || commissionMonthQuery.isFetching;
   const receivablesFetching = receivablesQuery.isFetching && hasReceivables;
   const statementFetching = statementQuery.isFetching && hasStatement;
@@ -265,6 +291,7 @@ export function FinancialPanel({ organization }: { organization: Organization })
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: queryKeys.financialSummary(organization.id) }),
       queryClient.invalidateQueries({ queryKey: queryKeys.receivables(organization.id) }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.nextRelease(organization.id) }),
       queryClient.invalidateQueries({ queryKey: queryKeys.statement(organization.id) }),
       queryClient.invalidateQueries({
         queryKey: ["organizations", organization.id, "financial-commission"],
@@ -444,9 +471,7 @@ export function FinancialPanel({ organization }: { organization: Organization })
                   <div>
                     <dt>Repasses a liberar</dt>
                     <dd>{formatMoney(summary.pending_release_cents)}</dd>
-                    <dd className="financial-summary__note">
-                      Aguardando elegibilidade ou decisão de contestação
-                    </dd>
+                    <dd className="financial-summary__note">{nextReleaseNote}</dd>
                   </div>
                   <div>
                     <dt>Já repassado</dt>
@@ -638,7 +663,7 @@ export function FinancialPanel({ organization }: { organization: Organization })
         )}
       </div>
 
-      <div className="card">
+      <div className="card" ref={releasesSectionRef}>
         <SectionHeading
           title="Repasses ao fornecedor"
           description="O valor exibido é devido ao estabelecimento. A liquidação é simulada no ledger; não há transferência real."

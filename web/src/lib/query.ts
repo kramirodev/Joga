@@ -79,6 +79,8 @@ export const queryKeys = {
     ["organizations", organizationId, "financial-summary"] as const,
   receivables: (organizationId: string) =>
     ["organizations", organizationId, "financial-receivables"] as const,
+  nextRelease: (organizationId: string) =>
+    ["organizations", organizationId, "financial-next-release"] as const,
   statement: (organizationId: string) =>
     ["organizations", organizationId, "financial-statement"] as const,
   disputes: (organizationId: string) =>

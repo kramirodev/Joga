@@ -16,6 +16,7 @@ import {
 } from "../../lib/format";
 import { oldestUpdateAt, queryKeys } from "../../lib/query";
 import { useCompactLayout } from "../../lib/useCompactLayout";
+import { nextReleaseLabel, useNextRelease } from "../../lib/useNextRelease";
 import { usePendingBookingRequests } from "../../lib/usePendingBookingRequests";
 import { formatCnpj } from "../../lib/validation";
 import type { Organization } from "../../types";
@@ -136,6 +137,7 @@ export function OverviewPanel({
     queryKey: queryKeys.financialSummary(organization.id),
     queryFn: () => api.getOrganizationFinancialSummary(organization.id),
   });
+  const nextReleaseQuery = useNextRelease(organization.id);
   const venuesQuery = useQuery({
     queryKey: queryKeys.venues(organization.id),
     queryFn: async () => (await api.listVenues(organization.id)).venues,
@@ -153,6 +155,21 @@ export function OverviewPanel({
   const cnpjPending = !verified;
   const failedReleaseCents = summary?.failed_cents ?? 0;
   const failedReleasePending = failedReleaseCents > 0;
+  const pendingReleaseCents = summary?.pending_release_cents ?? 0;
+  const nextRelease = nextReleaseQuery.data ?? null;
+  const nextReleaseText = nextReleaseLabel(
+    nextRelease,
+    pendingReleaseCents,
+    nextReleaseQuery.isError
+      ? "error"
+      : nextReleaseQuery.isPending || (summaryQuery.isPending && !nextRelease)
+        ? "loading"
+        : "ready",
+  );
+  const payoutContext =
+    nextRelease || pendingReleaseCents > 0
+      ? `${nextReleaseText}; contestações suspendem a liberação`
+      : nextReleaseText;
   const attentionCount =
     (pendingTotal > 0 ? 1 : 0) +
     (failedReleasePending ? 1 : 0) +
@@ -161,7 +178,9 @@ export function OverviewPanel({
   // O polling de solicitações tem atualização própria (30 s) e não alimenta o
   // frescor: o horário não deve mudar nem anunciar refetch a cada ciclo.
   // O bloco de KPIs agrega três consultas; o carimbo exibido é o mais antigo
-  // delas, para nunca parecer mais novo do que um número visível.
+  // delas, para nunca parecer mais novo do que um número visível. A data do
+  // próximo repasse tem estado próprio (consultando/indisponível) e não apaga
+  // o horário dos valores quando falha.
   const kpiUpdatedAt = oldestUpdateAt(
     upcomingQuery.dataUpdatedAt,
     commissionQuery.dataUpdatedAt,
@@ -231,10 +250,12 @@ export function OverviewPanel({
             summaryQuery.isPending,
             !!summaryQuery.error,
           )}
-          context="Saldo ainda não repassado; contestações suspendem a liberação"
+          context={payoutContext}
           action="Ver datas de liberação"
           disabled={summaryQuery.isPending}
-          onOpen={() => onOpenTab("financial", { receivableStatus: "PENDING" })}
+          onOpen={() =>
+            onOpenTab("financial", { receivableStatus: "PENDING", receivableFocus: "1" })
+          }
         />
       </div>
       <DataFreshness updatedAt={kpiUpdatedAt} fetching={kpiFetching} />
