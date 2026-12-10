@@ -59,6 +59,10 @@ def test_next_season_has_its_own_track(db_session: Session) -> None:
     following = close_expired_season(db_session, now=datetime(2027, 1, 1, 0, 5, tzinfo=UTC))
     assert following is not None
     levels = db_session.scalars(
-        select(SeasonTrackLevel).where(SeasonTrackLevel.season_id == following.id)
+        select(SeasonTrackLevel)
+        .where(SeasonTrackLevel.season_id == following.id)
+        .order_by(SeasonTrackLevel.level)
     ).all()
-    assert len(levels) == 30
+    # A partir de 2027-Q1 a trilha é curta: 8 níveis de 300 XP.
+    assert len(levels) == 8
+    assert [level.xp_required for level in levels] == [300 * level for level in range(1, 9)]
