@@ -41,6 +41,7 @@ from app.modules.catalog_v2.checkout import (
     refund_subscription,
     season_pass_refund_quote,
     season_pass_usage,
+    simulate_season_pass_payment,
     subscription_refund_quote,
 )
 from app.modules.catalog_v2.errors import (
@@ -1001,6 +1002,37 @@ def sync_season_pass(
         if payment is None:
             raise PurchasePaymentNotFound
         sync_charge(session, adapter, payment)
+        session.commit()
+    except Exception as exc:  # noqa: BLE001
+        session.rollback()
+        raise _handle(exc) from None
+    session.refresh(season_pass)
+    return CatalogSeasonPassResponse(
+        season_pass=_season_pass_view(session, season_pass),
+        payment=_payment_view(payment_for(session, SEASON_PASS_REF, season_pass.id)),
+    )
+
+
+@router.post(
+    "/season-passes/{season_pass_id}/simulate",
+    response_model=CatalogSeasonPassResponse,
+)
+def simulate_season_pass_payment_endpoint(
+    season_pass_id: UUID,
+    current: Annotated[AuthenticatedSession, Depends(get_current_session)],
+    session: Annotated[Session, Depends(get_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> CatalogSeasonPassResponse:
+    """Aprova o pagamento do passe no PSP simulado; inexistente em produção."""
+
+    _guard_season_pass(settings)
+    try:
+        season_pass = simulate_season_pass_payment(
+            session,
+            current.user_id,
+            season_pass_id,
+            settings=settings,
+        )
         session.commit()
     except Exception as exc:  # noqa: BLE001
         session.rollback()

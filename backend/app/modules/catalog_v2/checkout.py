@@ -24,6 +24,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core import request_context
+from app.core.config import Settings
 from app.modules.catalog_v2.errors import (
     CatalogV2AlreadyActive,
     CatalogV2Conflict,
@@ -67,8 +68,8 @@ from app.modules.ledger.flow import (
     post_catalog_v2_sale,
 )
 from app.modules.passes.service import add_months
-from app.modules.payments.adapter import PspAdapter
-from app.modules.payments.purchase import payment_for
+from app.modules.payments.adapter import ProviderStatus, PspAdapter
+from app.modules.payments.purchase import apply_status, payment_for
 from app.modules.tickets.models import TicketLedgerEntry, TicketLot
 from app.modules.tickets.service import grant
 
@@ -595,6 +596,67 @@ def activate_catalog_season_pass(
         metadata=metadata,
         dedupe_key=f"{event_type}:{season_pass.id}",
     )
+    return season_pass
+
+
+def simulate_season_pass_payment(
+    session: Session,
+    user_id: uuid.UUID,
+    season_pass_id: uuid.UUID,
+    *,
+    settings: Settings,
+    now: datetime | None = None,
+) -> CatalogV2SeasonPass:
+    """Aprova a cobrança do passe no PSP simulado (beta/teste).
+
+    Só existe com ``psp_provider="simulator"``; fora do simulador a operação é
+    recusada como inexistente (404 na API). A aprovação é a mesma de um webhook
+    real: ``apply_status`` marca o pagamento como pago e ativa o passe pela
+    regra única. Repetir a chamada não duplica tickets, ledger nem auditoria.
+    """
+
+    if settings.psp_provider != "simulator":
+        raise CatalogV2NotFound("simulador de pagamento indisponível")
+    season_pass = get_season_pass(session, user_id, season_pass_id)
+    payment = payment_for(session, SEASON_PASS_REF, season_pass.id)
+    if payment is None:
+        raise CatalogV2NotFound("cobrança do passe inexistente")
+
+    # ``provider_payment_id`` estável: reusa o do checkout ou deriva do
+    # pagamento; repetir a simulação não troca o identificador.
+    status = ProviderStatus(
+        provider="simulator",
+        provider_order_id=payment.provider_order_id or f"SIM-{payment.id.hex.upper()}",
+        provider_payment_id=payment.provider_payment_id or f"SIMPAY-{payment.id.hex.upper()}",
+        status="approved",
+        status_detail="simulated_approval",
+        amount_cents=payment.amount_cents,
+        external_reference=f"{SEASON_PASS_REF}:{season_pass.id}",
+        raw={"simulated": True},
+    )
+    already_paid = payment.paid_at is not None
+    apply_status(
+        session,
+        payment,
+        status,
+        now=ensure_utc(now or utcnow()),
+        settings=settings,
+    )
+    if not already_paid:
+        record_audit(
+            session,
+            actor_user_id=user_id,
+            action="catalog_v2.season_pass.simulate_payment",
+            resource_type="season_pass",
+            resource_id=season_pass.id,
+            reason="simulated_payment_approval",
+            details={
+                "payment_id": str(payment.id),
+                "provider": "simulator",
+                "amount_cents": payment.amount_cents,
+            },
+        )
+    session.flush()
     return season_pass
 
 
@@ -1489,6 +1551,7 @@ __all__ = [
     "season_pass_refund_calculation",
     "season_pass_refund_quote",
     "season_pass_usage",
+    "simulate_season_pass_payment",
     "subscription_refund_calculation",
     "subscription_refund_quote",
     "subscription_usage",
