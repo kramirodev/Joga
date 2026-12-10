@@ -9,7 +9,6 @@ import { useNav, useTheme } from '../state/context';
 import { useScreenFocus } from '../state/useScreenFocus';
 import {
   catalogPixParts,
-  entitlementLabel,
   installmentValuesLabel,
   paymentMethodLabel,
   seasonPassInstallmentValues,
@@ -17,7 +16,6 @@ import {
 } from '../ui/catalog';
 import { cents, dateOnly } from '../ui/datetime';
 import { Muted, ScreenHero, SectionTitle } from '../ui/editorial';
-import { Icon } from '../ui/icons';
 import {
   Badge,
   Btn,
@@ -36,6 +34,7 @@ import {
   Txt,
 } from '../ui/kit';
 import { PaymentPix, paymentState, paymentStateLabel } from '../ui/PaymentPix';
+import { PassBenefitList } from '../ui/PassBenefitList';
 import {
   seasonPassAvailability,
   seasonPassEntryTone,
@@ -69,8 +68,6 @@ type EliteOrder = {
   method: 'pix' | 'card';
   installments: number;
 };
-
-const BENEFIT_ICONS = ['trophy', 'globe', 'lock', 'shield'] as const;
 
 function OfferCard({
   offer,
@@ -555,30 +552,7 @@ export function SeasonPassScreen() {
         </SectionTitle>
         <Card style={{ borderColor: palette.lineStrong }}>
           {benefits.length ? (
-            <View>
-              {benefits.map((code, index) => (
-                <View
-                  key={`${code}-${index}`}
-                  style={{
-                    flexDirection: 'row',
-                    alignItems: 'flex-start',
-                    gap: 10,
-                    paddingVertical: 10,
-                    borderBottomWidth: index === benefits.length - 1 ? 0 : 1,
-                    borderBottomColor: palette.line,
-                  }}
-                >
-                  <Icon
-                    name={BENEFIT_ICONS[index % BENEFIT_ICONS.length]}
-                    size={16}
-                    color={palette.ink}
-                  />
-                  <Text style={{ flex: 1, fontSize: 14, fontWeight: '800', color: palette.ink }}>
-                    {entitlementLabel(code)}
-                  </Text>
-                </View>
-              ))}
-            </View>
+            <PassBenefitList codes={benefits} />
           ) : (
             <Txt variant="tiny">Os benefícios confirmados aparecem aqui.</Txt>
           )}
@@ -601,6 +575,7 @@ export function SeasonPassScreen() {
               </Text>
             ) : null}
             <TextBtn onPress={() => nav.go('season-track')}>Ver a trilha completa</TextBtn>
+            <TextBtn onPress={() => nav.go('network')}>Ver a Rede</TextBtn>
           </View>
         </Card>
       </View>

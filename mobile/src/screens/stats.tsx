@@ -16,6 +16,7 @@ import { eloFromProgress } from '../state/elo';
 import { useTheme, useNav } from '../state/context';
 import { useNetworkSummary } from '../state/useNetworkSummary';
 import { useScreenFocus } from '../state/useScreenFocus';
+import { SectionTitle } from '../ui/editorial';
 import {
   Badge,
   Btn,
@@ -621,19 +622,18 @@ function NetworkPassCta() {
   return (
     <Card tone="ink">
       <Row between gap={10}>
-        <Badge tone="lime">ELITE</Badge>
-        <Badge>PASSE</Badge>
+        <Badge tone="lime">PASSE DE ELITE</Badge>
+        <Badge>BLOQUEADO</Badge>
       </Row>
       <Txt variant="h3" color="onInk" style={{ marginTop: 10 }}>
         Densidade, quadras mais fortes e ocupação.
       </Txt>
       <Txt variant="tiny" color="softOnInk" style={{ marginTop: 6 }}>
-        Esses blocos são liberados pelo Passe de Elite. A lista de quadras e as vagas continuam
-        grátis.
+        Este bloco abre com o Passe de Elite. A lista de quadras e o movimento continuam grátis.
       </Txt>
       <View style={{ marginTop: 14 }}>
         <Btn tone="primary" go="season-pass">
-          Conhecer o Passe de Elite
+          Ver o Passe de Elite
         </Btn>
       </View>
     </Card>
@@ -802,6 +802,16 @@ function NetworkPanel({ windowDays, region }: { windowDays: NetworkWindowDays; r
     );
   }
   const passState = networkPassState(summary.pass_only);
+  const passBadgeTone =
+    passState === 'available' ? 'lime' : passState === 'insufficient_sample' ? 'orange' : 'default';
+  const passBadgeLabel =
+    passState === 'available'
+      ? 'LIBERADO'
+      : passState === 'pass_required'
+        ? 'BLOQUEADO'
+        : passState === 'insufficient_sample'
+          ? 'AMOSTRA BAIXA'
+          : 'INDISPONÍVEL';
   return (
     <>
       {failed ? (
@@ -812,8 +822,7 @@ function NetworkPanel({ windowDays, region }: { windowDays: NetworkWindowDays; r
         </Notice>
       ) : null}
       <Card tone="flat">
-        <Row between gap={10}>
-          <Badge tone="lime">DADOS DO APP</Badge>
+        <Row gap={10} style={{ justifyContent: 'flex-end' }}>
           <Badge>ATUALIZAÇÃO DIÁRIA</Badge>
         </Row>
         <View style={{ marginTop: 6 }}>
@@ -827,6 +836,7 @@ function NetworkPanel({ windowDays, region }: { windowDays: NetworkWindowDays; r
           Atualização diária. Não é movimento em tempo real.
         </Txt>
       </Card>
+      <SectionTitle right={<Badge tone="green">GRÁTIS</Badge>}>Grátis na Rede</SectionTitle>
       {summary.available ? (
         <>
           <NetworkCourts courts={summary.courts} />
@@ -842,43 +852,39 @@ function NetworkPanel({ windowDays, region }: { windowDays: NetworkWindowDays; r
               </Txt>
             </Card>
           ) : null}
-          {passState === 'pass_required' ? (
-            <NetworkPassCta />
-          ) : passState === 'insufficient_sample' ? (
-            <NetworkPassSampleNotice />
-          ) : passState === 'available' ? (
-            <NetworkPassData pass={summary.pass_only} />
-          ) : (
-            <NetworkPassUnavailableNotice />
-          )}
         </>
       ) : (
-        <>
-          <Card tone="orange">
-            <Row between gap={10}>
-              <Txt variant="h3">
-                {summary.reason === 'insufficient_sample'
-                  ? 'Amostra insuficiente'
-                  : 'Números bloqueados'}
-              </Txt>
-              <Badge tone="orange">SEM NÚMEROS</Badge>
-            </Row>
-            <Txt variant="tiny" style={{ marginTop: 8 }}>
-              {networkSampleCopy(summary)}
+        <Card tone="orange">
+          <Row between gap={10}>
+            <Txt variant="h3">
+              {summary.reason === 'insufficient_sample'
+                ? 'Amostra insuficiente'
+                : 'Números bloqueados'}
             </Txt>
-            <Txt variant="tiny" style={{ marginTop: 6 }}>
-              {`Motivo: ${networkReasonCopy(summary.reason)}`}
-            </Txt>
-            <Txt variant="tiny" style={{ marginTop: 6 }}>
-              A tela prefere não mostrar quadras e movimento a exibir zero como se fosse resultado.
-            </Txt>
-          </Card>
-          {passState === 'pass_required' ? (
-            <NetworkPassCta />
-          ) : passState === 'insufficient_sample' ? (
-            <NetworkPassSampleNotice />
-          ) : null}
-        </>
+            <Badge tone="orange">SEM NÚMEROS</Badge>
+          </Row>
+          <Txt variant="tiny" style={{ marginTop: 8 }}>
+            {networkSampleCopy(summary)}
+          </Txt>
+          <Txt variant="tiny" style={{ marginTop: 6 }}>
+            {`Motivo: ${networkReasonCopy(summary.reason)}`}
+          </Txt>
+          <Txt variant="tiny" style={{ marginTop: 6 }}>
+            A tela prefere não mostrar quadras e movimento a exibir zero como se fosse resultado.
+          </Txt>
+        </Card>
+      )}
+      <SectionTitle right={<Badge tone={passBadgeTone}>{passBadgeLabel}</Badge>}>
+        Com o Passe de Elite
+      </SectionTitle>
+      {passState === 'pass_required' ? (
+        <NetworkPassCta />
+      ) : passState === 'insufficient_sample' ? (
+        <NetworkPassSampleNotice />
+      ) : passState === 'available' ? (
+        <NetworkPassData pass={summary.pass_only} />
+      ) : (
+        <NetworkPassUnavailableNotice />
       )}
       <Notice tone="blue" icon="info">
         Quadras com atividades e melhores horários são grátis. Densidade, quadras mais fortes e
@@ -903,8 +909,7 @@ export function Network() {
   return (
     <Page title="Rede">
       <Card tone="ink">
-        <Row between>
-          <Badge tone="lime">DADOS DO APP</Badge>
+        <Row style={{ justifyContent: 'flex-end' }}>
           <Badge>ATUALIZAÇÃO DIÁRIA</Badge>
         </Row>
         <Txt
