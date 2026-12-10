@@ -2391,6 +2391,9 @@ export function Page({
 }>) {
   const { palette, contentBottomInset } = useTheme();
   const [footerHeight, setFooterHeight] = useState(0);
+  // O scrim do rodapé sobe 28 px acima do CTA; o conteúdo rola além dele para
+  // o último texto não ficar esmaecido/cortado sob o gradiente.
+  const footerContentInset = footerHeight + 28 + 16;
   const nav = useNav();
   const scrollRef = useRef<ScrollViewInstance>(null);
   const scrollKey = `${nav.id}:${JSON.stringify(nav.params ?? {})}`;
@@ -2567,7 +2570,7 @@ export function Page({
           style={{
             flex: 1,
             paddingHorizontal: flush ? 0 : space.screenX,
-            paddingBottom: footerNode ? footerHeight + 16 : contentBottomInset,
+            paddingBottom: footerNode ? footerContentInset : contentBottomInset,
             alignItems: center ? 'center' : 'stretch',
           }}
         >
@@ -2599,7 +2602,7 @@ export function Page({
         onContentSizeChange={restoreOffset}
         contentContainerStyle={{
           paddingHorizontal: flush ? 0 : space.screenX,
-          paddingBottom: footerNode ? footerHeight + 16 : 26 + contentBottomInset,
+          paddingBottom: footerNode ? footerContentInset : 26 + contentBottomInset,
           gap: space.gap,
           alignItems: center ? 'center' : 'stretch',
         }}
