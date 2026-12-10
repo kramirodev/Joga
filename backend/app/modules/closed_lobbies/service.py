@@ -17,6 +17,11 @@ Invariantes da Fase 1:
 - criar e entrar não consomem tickets: o saldo só é verificado, porque a
   cobrança pertence à fase de reserva/pagamento da quadra;
 - ninguém além do dono cancela, e cancelar é idempotente;
+- depois de ``CONFIRMED`` o lobby é público e imutável: nem o dono cancela nem
+  qualquer participante sai; Chave de Lobby e tickets já consumidos só voltam
+  por falha da quadra ou da JOGA (cancelamento pela quadra, kick que deixa o
+  lobby abaixo do mínimo ou falha na confirmação da reserva), nunca por escolha
+  de usuário;
 - não há rating, resultado nem MMR neste fluxo.
 
 Invariantes da Fase 2A (ADR 0056):
@@ -172,7 +177,11 @@ class NotOwner(ClosedLobbyError):
 
 
 class CannotCancelConfirmed(ClosedLobbyError):
-    """Lobby já confirmado com a quadra não é cancelado por esta rota."""
+    """Lobby ``CONFIRMED`` é público e imutável: não se cancela nem se abandona.
+
+    Chave de Lobby e tickets já consumidos só retornam por falha da quadra ou da
+    JOGA (fluxos de sistema), nunca por escolha de usuário depois da confirmação.
+    """
 
 
 class TicketRuleUnavailable(ClosedLobbyError):
@@ -705,6 +714,10 @@ class ClosedLobbyService:
         lobby = self._lock(lobby_id)
         if lobby.status == "CANCELLED":
             raise LobbyCancelled
+        if lobby.status == "CONFIRMED":
+            # Público e imutável: nem o dono nem participante sai; chave e
+            # tickets só voltam por falha da quadra/JOGA.
+            raise CannotCancelConfirmed
         if lobby.status not in {"OPEN", "FULL"}:
             raise LobbyNotOpen
         if lobby.owner_id == user_id:
@@ -740,7 +753,12 @@ class ClosedLobbyService:
         *,
         now: datetime | None = None,
     ) -> ClosedLobby:
-        """Somente o dono cancela; repetir o cancelamento devolve o estado."""
+        """Somente o dono cancela; repetir o cancelamento devolve o estado.
+
+        Lobby ``CONFIRMED`` é público e imutável: nenhum usuário (dono incluído)
+        cancela depois da confirmação. A liberação de reserva, Chave de Lobby e
+        tickets fica restrita aos fluxos de falha do sistema.
+        """
 
         moment = ensure_utc(now or utcnow())
         lobby = self._lock(lobby_id)
@@ -748,7 +766,7 @@ class ClosedLobbyService:
             raise NotOwner
         if lobby.status == "CANCELLED":
             return lobby
-        if lobby.status == "CONFIRMED" and lobby.booking_id is not None:
+        if lobby.status == "CONFIRMED":
             raise CannotCancelConfirmed
         if lobby.booking_id is not None:
             # A reserva ainda não confirmada não pode ficar órfã bloqueando a

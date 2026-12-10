@@ -1205,7 +1205,7 @@ def leave_closed_lobby(
     session: Annotated[Session, Depends(get_session)],
     service: Annotated[ClosedLobbyService, Depends(_service)],
 ) -> ClosedLobbyDetailView:
-    """Sai do lobby; o dono precisa cancelar, não sair."""
+    """Sai do lobby enquanto ``OPEN``/``FULL``; ``CONFIRMED`` é imutável."""
 
     try:
         lobby = service.leave(lobby_id, current.user_id)
@@ -1223,7 +1223,7 @@ def cancel_closed_lobby(
     session: Annotated[Session, Depends(get_session)],
     service: Annotated[ClosedLobbyService, Depends(_service)],
 ) -> ClosedLobbyDetailView:
-    """Cancela o lobby; somente o dono, de forma idempotente."""
+    """Cancela o lobby; somente o dono, de forma idempotente, antes de confirmar."""
 
     try:
         lobby = service.cancel(lobby_id, current.user_id)
