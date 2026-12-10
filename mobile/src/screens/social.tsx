@@ -244,7 +244,10 @@ function FormatPicker({
   );
 }
 
-let friendsTabCache = 'Amigos';
+/** Abas da Comunidade, na ordem da raiz: conversas primeiro. */
+const FRIENDS_TABS = ['Conversas', 'Amigos', 'Solicitações'] as const;
+
+let friendsTabCache: string = FRIENDS_TABS[0];
 
 function Friends() {
   const nav = useNav();
@@ -255,6 +258,7 @@ function Friends() {
     friendRequestsIncoming,
     friendRequestsOutgoing,
     blocks,
+    clan,
     socialFailures,
     loadSocial,
   } = useApp();
@@ -263,7 +267,11 @@ function Friends() {
   const heroHeight = 310;
   const [heroWidth, setHeroWidth] = useState(screenWidth + 40);
   const socialArt = useEditorialArt('socialAlt');
-  const [tab, setTabState] = useState(friendsTabCache);
+  const [tab, setTabState] = useState(() =>
+    (FRIENDS_TABS as readonly string[]).includes(friendsTabCache)
+      ? friendsTabCache
+      : FRIENDS_TABS[0],
+  );
   const setTab = useCallback((next: string) => {
     friendsTabCache = next;
     setTabState(next);
@@ -488,20 +496,12 @@ function Friends() {
       () => setOverlay((current) => removeFriendOverlay(current, friendId)),
     );
 
-  const unblock = (userId: string) =>
-    void mutate(
-      userId,
-      'unblock',
-      (value) => api.social.unblockUser(value, userId),
-      'Jogador desbloqueado.',
-    );
-
   const blockedIds = useMemo(() => new Set(blocks.map((person) => person.user_id)), [blocks]);
   const conversations = useMemo(
     () => friendChats.filter((chat) => !blockedIds.has(chat.friend_id)),
     [blockedIds, friendChats],
   );
-  const tabs = ['Conversas', 'Amigos', 'Solicitações', 'Bloqueados'];
+  const tabs: readonly string[] = FRIENDS_TABS;
   const countFor = (item: string) => {
     if (item === 'Conversas') {
       return conversations.length;
@@ -509,10 +509,7 @@ function Friends() {
     if (item === 'Amigos') {
       return friendsList.length;
     }
-    if (item === 'Solicitações') {
-      return incoming.length;
-    }
-    return blocks.length;
+    return incoming.length;
   };
 
   const isBusy = (id: string, action: string) => busy?.id === id && busy.action === action;
@@ -667,48 +664,6 @@ function Friends() {
             Gerencie amigos e solicitações, acesse seu clã e acompanhe o ranking da comunidade.
           </Text>
         </View>
-      </View>
-
-      <View
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          borderTopWidth: 1,
-          borderBottomWidth: 1,
-          borderColor: palette.line,
-          paddingVertical: 10,
-        }}
-      >
-        {[
-          { label: 'Meu Clã', go: 'clan' },
-          { label: 'Descobrir clãs', go: 'clan-discovery' },
-          { label: 'Ranking', go: 'ranking' },
-        ].map((item) => (
-          <Pressable
-            key={item.label}
-            onPress={() => nav.go(item.go)}
-            accessibilityRole="button"
-            style={({ pressed }) => ({
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 3,
-              opacity: pressed ? 0.6 : 1,
-            })}
-          >
-            <Text
-              style={{
-                fontSize: 12,
-                lineHeight: 16,
-                fontWeight: item.label === 'Meu Clã' ? '700' : '600',
-                color: item.label === 'Meu Clã' ? palette.ink : palette.muted,
-              }}
-            >
-              {item.label}
-            </Text>
-            <Text style={{ fontSize: 12, color: palette.muted }}>→</Text>
-          </Pressable>
-        ))}
       </View>
 
       {loading ? (
@@ -878,7 +833,7 @@ function Friends() {
                   text="Adicione amigos para convidar para lobbies."
                 />
               )
-            ) : tab === 'Solicitações' ? (
+            ) : (
               <>
                 <Txt variant="h3">Recebidos</Txt>
                 {incoming.length ? (
@@ -986,47 +941,24 @@ function Friends() {
                   </Card>
                 )}
               </>
-            ) : blocks.length ? (
-              <CardList>
-                {blocks.map((block, index) => (
-                  <ListRow key={block.user_id} last={index === blocks.length - 1}>
-                    <IdentityBadge
-                      size={34}
-                      identity={identityFromSeed(block.user_id)}
-                      palette={palette}
-                    />
-                    <View style={{ flex: 1, minWidth: 0 }}>
-                      <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
-                        {playerHandle(block.display_name, block.tag)}
-                      </Text>
-                      <Text style={{ fontSize: 13, color: palette.muted }}>Bloqueado</Text>
-                      {rowErrors[block.user_id] ? (
-                        <Txt variant="tiny" color="red">
-                          {rowErrors[block.user_id]}
-                        </Txt>
-                      ) : null}
-                    </View>
-                    <Btn
-                      tone="ghost"
-                      small
-                      block={false}
-                      disabled={isBusy(block.user_id, 'unblock')}
-                      onPress={() => unblock(block.user_id)}
-                    >
-                      {isBusy(block.user_id, 'unblock') ? 'Desbloqueando.' : 'Desbloquear'}
-                    </Btn>
-                  </ListRow>
-                ))}
-              </CardList>
-            ) : (
-              <EmptyState
-                title="Nenhum jogador bloqueado"
-                text="Ninguém está bloqueado na sua conta."
-              />
             )}
           </SegContent>
         </>
       )}
+      <CardList>
+        <ListRow onPress={() => nav.go('clan')} last>
+          <ListIcon icon="users" />
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontSize: 14, fontWeight: '800', color: palette.ink }}>
+              {clan?.name ?? 'Seu clã'}
+            </Text>
+            <Text style={{ fontSize: 13, color: palette.muted }}>
+              {clan ? 'Membros, pedidos e configurações' : 'Entre em um clã ou crie o seu'}
+            </Text>
+          </View>
+          <Text style={{ color: palette.muted }}>›</Text>
+        </ListRow>
+      </CardList>
       <Notice tone="blue" icon="shield">
         Convidar para lobby só é possível com amizade aceita e sem bloqueio.
       </Notice>
