@@ -1736,3 +1736,317 @@ Adicionar abaixo uma entrada por execução concluída ou bloqueada, sem apagar 
   família revogada, skew de relógio, sequência normal), API mobile e web,
   concorrência PostgreSQL. Suíte completa: 969 passed; `ruff check`,
   `ruff format --check`, `mypy app` e `alembic heads` limpos.
+
+### 2026-12-10 - OP fase A: estado por temporada e ledger append-only
+
+- **Objetivo:** abrir a base do OP (ADR 0092) com `player_season_op` (estado
+  por jogador, formato e temporada) e `op_events` append-only, idempotente por
+  jogador e partida; sem cálculo, colocação, leitura, Lenda, reset ou hook.
+- **Migration:** `7c1e9a2b4d6f`, aditiva e encadeada após `f6a7b8c9d0e2`;
+  constraints de elo/subdivisão/OP não negativo e índices por
+  formato/temporada/OP; nenhum backfill.
+- **Decisões:** a projeção `player_season_op` é reconstruível a partir do
+  ledger; `elo` nulo representa colocação e Lenda não tem subdivisão.
+- **Testes/gates:** CI verde no PR #269; testes de modelo e migração em
+  `backend/tests/test_op_models.py`; head único no Alembic.
+- **Riscos:** nada chama ou lê OP ainda; jogador legado não tem linha até
+  jogar, então a leitura precisa tratar ausência como colocação/legado.
+
+### 2026-12-10 - Aprovação simulada do Passe de Elite (#271)
+
+- **Objetivo:** provar a compra do Passe sem dinheiro:
+  `POST /me/catalog/season-passes/{id}/simulate` ativa o Passe pendente quando
+  o PSP é `simulator` e o ambiente é `local`/`demo`.
+- **Migration:** nenhuma.
+- **Decisões:** `simulate` é recusado fora de `local`/`demo`; a ativação grava
+  pagamento pago, janela de 3 meses e entitlements no servidor; nenhum caminho
+  de cartão/Pix real é aberto.
+- **Testes/gates:** `test_catalog_v2_simulate_payment.py` (343 linhas) cobre
+  ativação, recusa por ambiente/PSP e idempotência; CI verde no PR.
+- **Riscos:** a prova era de API; a revalidação visual ficou para o S8. Na
+  época o Passe ainda concedia 6 ingressos, removidos depois no #279.
+
+### 2026-12-10 - Lobby fechado nos agregados de stats, insights e rede (#272)
+
+- **Objetivo:** incluir partidas de lobby fechado nos agregados sem duplicar
+  linhas nem expor jogador; stats, insights e network resolvem a partida por
+  lobby de matchmaking ou lobby fechado.
+- **Migration:** nenhuma.
+- **Decisões:** `coalesce` de formato e join da reserva pelas duas origens; a
+  mesma partida não entra duas vezes quando há reserva e lobby fechado.
+- **Testes/gates:** `test_closed_lobby_aggregates.py` (389 linhas) cobre as
+  duas origens e a não duplicação; CI verde no PR.
+- **Riscos:** as consultas ganham um join adicional e ficam mais caras em
+  volume alto; lobby fechado é casual e passa a entrar no denominador, então
+  números históricos não são comparáveis aos anteriores.
+
+### 2026-12-10 - Explorar com lobbies, filtros recolhidos e horário (#273)
+
+- **Objetivo:** Q-35/36/37 no mobile: Explorar abre em Lobbies; Quadras fica
+  bloqueada com sheet "Em breve"; filtros de lobby começam recolhidos com
+  contagem; horário aceita janela própria ou disponibilidade do perfil.
+- **Migration:** nenhuma.
+- **Decisões:** filtros recolhidos preservam a lista visível; a janela de
+  horário trata a virada de dia em vez de assumir um único dia.
+- **Testes/gates:** `mobile/src/state/lobbies.test.mjs` (153 linhas) cobre
+  filtros, contagem e janela; CI verde no PR.
+- **Riscos:** filtros recolhidos escondem critérios ativos; a contagem precisa
+  acompanhar o estado para o jogador não filtrar sem saber.
+
+### 2026-12-10 - Árvore editorial, índices e ADR 0094 (#274)
+
+- **Objetivo:** publicar a base de conhecimento (`docs/README.md`, `_meta`,
+  `architecture`, `features`, `decisions`, `development`) e os scripts de
+  geração de índices/verificação; renumerar a ADR da assinatura para 0094 e
+  formalizar a 0068.
+- **Migration:** nenhuma.
+- **Decisões:** a árvore mobile do backup editorial não foi publicada
+  (regressão de 116 arquivos e conflito com ADRs); preservar
+  docs/scripts/protótipos. Nenhum arquivo existente foi renumerado além da
+  ADR ex-0070.
+- **Testes/gates:** `python scripts/knowledge/check_docs.py` OK para links,
+  front-matter, unicidade de ADR, FEATURES_INDEX e Mermaid (TRACEABILITY
+  ausente é pulada); CI verde no PR.
+- **Riscos:** índices precisam ser regerados a cada doc novo; referências
+  antigas à ADR 0070 foram corrigidas em 0079/0080 e o gate não cobre links
+  fora de `docs/`.
+
+### 2026-12-10 - `CONFIRMED` imutável no lobby fechado (#275)
+
+- **Objetivo:** depois da confirmação, nenhum usuário — dono incluído — cancela
+  ou sai do lobby fechado; reserva, Chave de Lobby e ingressos só voltam por
+  falha da quadra/JOGA.
+- **Migration:** nenhuma.
+- **Decisões:** rotas de cancelar/sair respondem `409 confirmed_lobby`;
+  idempotência preservada antes da confirmação; não há override administrativo
+  nesta entrega.
+- **Testes/gates:** `test_closed_lobby_immutable.py` (262 linhas) cobre
+  cancelar/sair, idempotência e cancelamento antes da confirmação; suíte do
+  worker com 1804 testes; CI verde no PR.
+- **Riscos:** erro operacional da quadra fora do fluxo previsto exige
+  intervenção manual; o dono não desfaz um lobby confirmado pelo app.
+
+### 2026-12-10 - Teste de rede determinístico (#276)
+
+- **Objetivo:** eliminar falha por calendário no teste de janela de rede: o
+  fixture fixava `2026-11-10T22:00Z` e saía dos 30 dias.
+- **Migration:** nenhuma.
+- **Decisões:** a partida passa a ficar sempre 7 dias atrás, às 19h de São
+  Paulo, dentro da janela; o teste deixa de depender da data de execução.
+- **Testes/gates:** teste de stats/rede executado no PR e na suíte do worker;
+  CI verde.
+- **Riscos:** datas relativas escondem regressão de fuso se o cálculo de janela
+  mudar; o caso continua coberto pelo teste de rede.
+
+### 2026-12-10 - OP fase B: colocação, fórmula e leitura (#277)
+
+- **Objetivo:** colocar o jogador após 5 ranqueadas FINALIZED com presença por
+  temporada/modalidade, nascer em Iniciado IV com 0 OP, calcular o delta e
+  expor leitura em `GET /ratings/me`.
+- **Migration:** `8f3a1c9d2e4b` (aditiva): `placement_matches`, `placed_at`,
+  `event_type` e check 0..5.
+- **Decisões:** `ganho = clamp(round(40 + 20*(0.5-p)), 30, 50)`; convergência
+  ±2/subdivisão com cap ±6; delta limitado a ±55; empate = 0; a leitura devolve
+  `op`, `elo`, `subdivision`, `in_placement`, `placement_matches_played`,
+  `in_legend` e `placed_at`, sem MMR/RD. O elo por MMR com teto Coroado III
+  segue [PROPOSED]; a fase usa Iniciado IV e mapeia MMR→degrau como contrato
+  provisório.
+- **Testes/gates:** 41 testes focados de OP/ratings; suíte do worker 1820
+  passed, 97 skipped; `ruff`, `ruff format --check`, `mypy` e `alembic heads`
+  OK.
+- **Riscos:** nada chama `apply_match` em produção ainda; o mapeamento
+  MMR→subdivisão é provisório e pode mudar com os cortes pendentes.
+
+### 2026-12-10 - Q-78: Passe simulado provado no local
+
+- **Objetivo:** provar ponta a ponta a compra do Passe sem dinheiro, com
+  `JOGA_CATALOG_V2_ENABLED` e `JOGA_SEASON_PASS_PURCHASE_ENABLED` ligadas
+  localmente.
+- **Sequência:** login e-mail → `GET /me/catalog` (Pix 4250; cartão 1x 4497;
+  3x 4699) → `POST /me/catalog/season-passes` (pending) → `POST .../simulate`
+  → `active`, 3 meses, 6 ingressos → `GET /me/catalog` com passe ativo → CEP
+  liberado pelo entitlement.
+- **Migration:** nenhuma; evidência em `coord/Q78_EVIDENCE.md`, sem token ou
+  senha.
+- **Testes/gates:** prova de API registrada; `simulate` recusado fora de
+  `local`/`demo`.
+- **Riscos:** não houve revalidação visual no S8; os 6 ingressos do Passe foram
+  removidos depois pelo #279, então essa parte da evidência é histórica.
+
+### 2026-12-10 - OP no perfil e origem de lobby fechado (#278)
+
+- **Objetivo:** mostrar OP no bloco "SEU ELO" (OP à direita, colocação N/5,
+  Lenda quando aplicável, elo/subdivisão em pt-BR) e exibir a origem real da
+  partida de lobby fechado.
+- **Migration:** nenhuma.
+- **Decisões:** o cliente não recalcula OP nem lê MMR/RD; payload antigo cai no
+  fallback legado. `MatchSummary.lobby_id` vira `string | null` e entra
+  `closed_lobby_id`; o nome do lobby vem de `GET /closed-lobbies/{id}` e falha
+  vira "Lobby fechado".
+- **Testes/gates:** 417 testes mobile (7 novos: 4 de origem, 3 do bloco de
+  elo); `typecheck`, `lint`, `format:check` e `expo install --check` verdes.
+- **Riscos:** depende do #277 no ambiente; OP no perfil observado
+  (`/users/{id}`) segue fora do contrato público; a fração `45/100` ficou para
+  depois.
+
+### 2026-12-10 - Passe de Elite sem ingressos (#279)
+
+- **Objetivo:** decisão do dono em 2026-12-10: o Passe concede somente
+  `season_track`, `cosmetics`, `advanced_stats`, `private_lobby` e
+  `cep_search`; ingressos saem do produto.
+- **Migration:** `e6a1b2c3d4f5` (dados): `tickets_included=0` e remoção do
+  entitlement `tickets` apenas do `passe_temporada`; assinaturas mensais
+  intactas.
+- **Decisões:** ativação e `simulate` não criam lote, entrega nem lançamento de
+  ingressos; reembolso usa só o tempo não usado; passes já pagos mantêm o lote
+  concedido.
+- **Testes/gates:** 88 testes focados; suíte completa sem falhas; migração
+  testada upgrade → downgrade → upgrade com `alembic check`; head único
+  `e6a1b2c3d4f5`.
+- **Riscos:** passes pendentes que ativarem depois nascem com 0 ingressos —
+  honrar a promessa antiga nesses casos é follow-up; UI e textos de venda
+  precisam refletir a mudança.
+
+### 2026-12-10 - Mercado Pago: `unit_price` numérico e log de causa (#280/#281)
+
+- **Objetivo:** corrigir o Checkout Pro que recusava `unit_price` como string
+  na chamada real (`"46.99"` → 400) e registrar a causa de erros do MP sem
+  corpo nem PII.
+- **Migration:** nenhuma.
+- **Decisões:** `unit_price` vai como número (`46.99`); a tentativa de baixar
+  o id do webhook para minúsculas foi revertida porque quebrou 12 testes de
+  webhook/chargeback e fica para rodada própria. O log passa a guardar status e
+  códigos de `cause` de `/checkout/preferences` e `/v1/orders`.
+- **Testes/gates:** `test_payments_adapter.py` 9 passed; com API e chargebacks
+  27 passed; `ruff`, `ruff format --check` e `mypy` OK.
+- **Riscos:** ids alfanuméricos de Orders seguem sem tratamento; o log de causa
+  não substitui reprodução e não deve receber payload.
+
+### 2026-12-11 - OP fase C: carry, Lenda e reset (#282)
+
+- **Objetivo:** promoção/queda com carry, 50 vagas de Lenda por
+  temporada/modalidade e reset trimestral idempotente.
+- **Migration:** `9d8c7b6a5f4e` (aditiva): apoios de Lenda, campos de
+  auditoria, `ck_player_season_op_lenda_coherent`, unicidade
+  `(user_id, match_id, event_type)` e índice único parcial do `season_reset`.
+- **Decisões:** 100 OP por subdivisão; sobe/desce levando o excedente e piso
+  Iniciado IV; Coroado I pode passar de 100 e não vira Lenda por carry; Lenda
+  exige 100 OP e desempata por OP → MMR → vitórias → chegada → `user_id`;
+  reset `mmr_novo = 1500 + 0,75*(mmr_atual-1500)`; temporada anterior e ledger
+  preservados.
+- **Testes/gates:** 54 testes de OP; suíte do worker 1851 passed, 97 skipped;
+  `ruff`, `ruff format --check`, `mypy` e `alembic heads` OK; migração em
+  PostgreSQL isolado.
+- **Riscos:** `LENDA_MIN_OP` e a saída por queda própria derivam de pontos
+  [PROPOSED] da ADR; nada chama `apply_match`/`reset_season` em produção ainda.
+
+### 2026-12-11 - Motion: resgate, level up, barras e navegação (#283)
+
+- **Objetivo:** corrigir os três achados do diagnóstico: cerimônia de outorga
+  sem 4 GETs e sem descartar `TrackLevel`, level up one-shot com intervalo,
+  missão inline, barras por `scaleX`, saída de navegação mais curta, voltar
+  enfileirado e skeleton na forma real.
+- **Migration:** nenhuma.
+- **Decisões:** sem haptics no beta e sem alterar heróis; a animação não muda o
+  estado canônico do servidor.
+- **Testes/gates:** `progression.test.mjs` (98 linhas) e
+  `typecheck`/`lint`/`format:check` verdes; S8 de 11/12 com screenshots em
+  `coord/qa/s8-2026-12-11/`.
+- **Riscos:** nenhum FPS foi medido; o S8 valida telas, não orçamento de frames
+  em aparelho fraco.
+
+### 2026-12-11 - OP fase D: hooks e leitura por OP (#284)
+
+- **Objetivo:** aplicar OP na mesma transação do MMR ao finalizar ranqueada,
+  resetar no fechamento da temporada e ler o ranking por degrau + OP.
+- **Migration:** nenhuma (usa `9d8c7b6a5f4e`).
+- **Decisões:** temporada travada antes do MMR para evitar ciclo de espera;
+  `OpNotApplicable` (sem temporada/presença/MMR) não bloqueia o resultado e
+  qualquer outra falha desfaz a finalização; `GET /rankings` inclui Lenda e
+  preserva campos legados; `GET /ratings/me` usa a posição por OP quando
+  colocado.
+- **Testes/gates:** focados de hooks/tiers/progression/ratings/results/season
+  100%; suíte do worker 1954 coletados sem falhas; `ruff`, `mypy` e
+  `alembic heads` OK. ADR 0092 atualizada no #285.
+- **Riscos:** partida finalizada depois de `ends_at` pode ficar só com MMR
+  (janela de borda), motivando a reconciliação; jogador legado aparece com
+  `op=0`/`elo=null`; concorrência de OP/Lenda ainda sem teste PostgreSQL
+  dedicado.
+
+### 2026-12-11 - Nível ausente não imprime "null" no Passe (#286)
+
+- **Objetivo:** o card "SEU PROGRESSO" do Passe usava o nível cru; passa a cair
+  em "Nível —" como Home/Temporada.
+- **Migration:** nenhuma.
+- **Decisões:** um único ponto de correção em `season.tsx`; nenhuma mudança de
+  contrato ou layout.
+- **Testes/gates:** validado no S8; screenshot em
+  `coord/qa/s8-2026-12-11/`; CI verde no PR.
+- **Riscos:** o fallback mascara ausência de dado; se o vazio for recorrente, a
+  origem do nível no payload precisa ser corrigida.
+
+### 2026-12-11 - No-show conta como derrota de OP (#287)
+
+- **Objetivo:** participante `no_show` em ranqueada finalizada recebe `LOSS`
+  uma vez (`event_type no_show`), nunca OP positivo, sem duplicar Trust/honra.
+- **Migration:** nenhuma.
+- **Decisões:** colocação registra 0 OP e não incrementa partidas; casual,
+  lobby fechado e disputa ficam fora; idempotência pelo par
+  jogador/partida/tipo.
+- **Testes/gates:** `test_op_noshow.py` (243 linhas); suíte 1862 passed; CI
+  verde no PR.
+- **Riscos:** no-show em partida ainda não finalizada não gera evento até a
+  finalização; a regra depende do estado `no_show` gravado pela presença.
+
+### 2026-12-11 - Ranking mobile por OP (#288)
+
+- **Objetivo:** a tela de ranking passa a ler `op`/`elo`/`subdivision`/
+  `in_legend` de `/rankings`, exibindo OP à direita e elo em pt-BR.
+- **Migration:** nenhuma.
+- **Decisões:** fallback legado para `op=0`/elo nulo; sem MMR e sem mudar
+  layout/heróis; o cliente só formata o que o servidor manda.
+- **Testes/gates:** `elo.test.mjs` (40 linhas) e testes mobile verdes;
+  `typecheck`/`lint`/`format:check` no PR.
+- **Riscos:** jogador legado aparece com `op=0` até jogar; o ranking mistura
+  legado e colocado se o fallback não for claro na UI.
+
+### 2026-12-11 - Reconciliação de partidas sem OP (#289, em PR)
+
+- **Objetivo:** ferramenta operacional para a pendência da ADR 0092: achar
+  ranqueadas FINALIZED com presença e sem `placement`/`ranked_match`/`no_show`
+  e reaplicar OP.
+- **Migration:** nenhuma; head `9d8c7b6a5f4e`.
+- **Decisões:** dry-run por padrão (savepoint desfeito), `--apply` grava com
+  commit por lote; `--limit`, `--since` e `--batch-size`; temporada resolvida
+  por `finalized_at`; idempotente, `OpNotApplicable` = skip e erro inesperado
+  desfaz o lote.
+- **Testes/gates:** 6 testes novos (dry-run, aplicação única, reexecução,
+  temporada anterior, disputa/cancelada, `--since`); suíte 1868 passed.
+- **Riscos:** ainda **em PR** no fechamento desta rodada (base `455bdb9`); sem
+  migration e sem execução em ambiente compartilhado.
+
+### 2026-12-10/11 - Demo `joga-beta`, Mercado Pago real e validação S8
+
+- **Objetivo:** separar o demo simulado de um ambiente beta com dinheiro real
+  só para o Passe: `joga-beta` no Render (Docker, free, Virgínia) com banco
+  Neon free (São Paulo), `JOGA_ENVIRONMENT=production`, `PSP=mercadopago`,
+  `MONEY_MODE=real`, catálogo v2 e compra do Passe ligados; o demo continua
+  `simulator`.
+- **Migration:** nenhuma nova neste repositório; o beta está no head
+  `9d8c7b6a5f4e` (fases A–C), aplicado no deploy do main que inclui a fase C.
+- **Decisões:** aceite do dono em `coord/ACEITE_PASSE_REAL_2026-12-10.md`
+  cobre o gate legal da ADR 0049 em teste controlado, com CPF,
+  `JOGA_FISCAL_MODE=placeholder` e sem NFS-e — não é parecer fiscal nem
+  jurídico; nenhuma outra compra é habilitada
+  (`JOGA_TICKET_PURCHASE_ENABLED=false`).
+- **Testes/gates:** `/health/ready` 200 com `database: ok`; catálogo semeado
+  (Pix 4250 / 1x 4497 / 3x 4699) e operador de QA no `JOGA_PLATFORM_ADMINS`;
+  chamada real de criação de preferência exercitada (origem dos bugs
+  #280/#281); S8 validado em 10/12 e 11/12 (#270/#267/#268/#273/#278 e motion)
+  com screenshots em `coord/qa/s8-2026-12-10/` e
+  `coord/qa/s8-2026-12-11/`; `check_docs.py` OK.
+- **Riscos:** a cobrança real de teste não foi executada por decisão do dono;
+  instância free dorme e pode atrasar webhook; a troca do Postgres free do
+  Render para o Neon foi feita em 11/12 e o banco antigo só pode ser apagado
+  após conferência; parecer fiscal/jurídico e KYC do MP seguem pendentes; CPF
+  pode limitar a emissão fiscal.
