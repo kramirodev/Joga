@@ -1,4 +1,4 @@
-﻿"""Adaptadores de PSP: simulador local e Mercado Pago Orders API (Fase 14A)."""
+"""Adaptadores de PSP: simulador local e Mercado Pago Orders API (Fase 14A)."""
 
 from __future__ import annotations
 
@@ -15,11 +15,11 @@ from app.core.config import Settings, get_settings
 
 
 class PspError(Exception):
-    """Erro base de comunicaÃ§Ã£o com o PSP."""
+    """Erro base de comunicação com o PSP."""
 
 
 class PspUnavailable(PspError):
-    """PSP indisponÃ­vel ou credenciais ausentes."""
+    """PSP indisponível ou credenciais ausentes."""
 
 
 class PspInvalidResponse(PspError):
@@ -28,7 +28,7 @@ class PspInvalidResponse(PspError):
 
 @dataclass(frozen=True)
 class PixChargeRequest:
-    """Dados mÃ­nimos para criar uma cobranÃ§a Pix por participante."""
+    """Dados mínimos para criar uma cobrança Pix por participante."""
 
     external_reference: str
     amount_cents: int
@@ -40,7 +40,7 @@ class PixChargeRequest:
 
 @dataclass(frozen=True)
 class PixChargeResult:
-    """CobranÃ§a Pix criada no PSP."""
+    """Cobrança Pix criada no PSP."""
 
     provider: str
     provider_order_id: str
@@ -58,9 +58,9 @@ class PixChargeResult:
 
 @dataclass(frozen=True)
 class PspFee:
-    """Tarifa e lÃ­quido informados pelo PSP para um pagamento.
+    """Tarifa e líquido informados pelo PSP para um pagamento.
 
-    ``raw`` guarda apenas o recorte necessÃ¡rio para auditoria
+    ``raw`` guarda apenas o recorte necessário para auditoria
     (``fee_details``/``net_received_amount``/``money_release_date``), nunca o
     payload completo com dados do pagador.
     """
@@ -118,7 +118,7 @@ class RefundResult:
 
 @dataclass(frozen=True)
 class CheckoutPreferenceRequest:
-    """Dados mÃ­nimos do Checkout Pro. Nunca inclui dado cru de cartÃ£o."""
+    """Dados mínimos do Checkout Pro. Nunca inclui dado cru de cartão."""
 
     external_reference: str
     amount_cents: int
@@ -131,7 +131,7 @@ class CheckoutPreferenceRequest:
 
 @dataclass(frozen=True)
 class CheckoutPreferenceResult:
-    """Preference criada no PSP; o cartÃ£o Ã© digitado apenas no domÃ­nio dele."""
+    """Preference criada no PSP; o cartão é digitado apenas no domínio dele."""
 
     provider: str
     preference_id: str
@@ -142,7 +142,7 @@ class CheckoutPreferenceResult:
 
 
 class PspAdapter(Protocol):
-    """Contrato mÃ­nimo para cobranÃ§a Pix, cartÃ£o e consulta de status."""
+    """Contrato mínimo para cobrança Pix, cartão e consulta de status."""
 
     provider_name: str
 
@@ -203,7 +203,7 @@ class SimulatorPspAdapter:
     def create_checkout_preference(
         self, request: CheckoutPreferenceRequest
     ) -> CheckoutPreferenceResult:
-        """Preference fake determinÃ­stica; nÃ£o existe checkout real no simulador."""
+        """Preference fake determinística; não existe checkout real no simulador."""
 
         digest = hashlib.sha256(request.external_reference.encode("utf-8")).hexdigest()
         preference_id = f"SIM-PREF-{digest[:12].upper()}"
@@ -233,9 +233,9 @@ class SimulatorPspAdapter:
         )
 
     def get_chargeback(self, provider_case_id: str) -> ProviderChargeback:
-        """O simulador nÃ£o simula contestaÃ§Ã£o de cartÃ£o; falha explÃ­cita."""
+        """O simulador não simula contestação de cartão; falha explícita."""
 
-        raise PspUnavailable("simulador nÃ£o possui chargeback")
+        raise PspUnavailable("simulador não possui chargeback")
 
     def refund(
         self,
@@ -254,10 +254,10 @@ class SimulatorPspAdapter:
 
 
 class MercadoPagoAdapter:
-    """Mercado Pago Orders API (Pix) para o protÃ³tipo com jogadores reais.
+    """Mercado Pago Orders API (Pix) para o protótipo com jogadores reais.
 
-    Sem split nesta fase. O token Ã© o da conta do ambiente (produÃ§Ã£o ou teste);
-    cobranÃ§a real exige configuraÃ§Ã£o completa, CNPJ/MEI e revisÃ£o jurÃ­dica
+    Sem split nesta fase. O token é o da conta do ambiente (produção ou teste);
+    cobrança real exige configuração completa, CNPJ/MEI e revisão jurídica
     (ADR 0048). O ledger interno continua sendo a fonte de direitos.
     """
 
@@ -320,12 +320,12 @@ class MercadoPagoAdapter:
         try:
             return _parse_order(response.json(), request)
         except (KeyError, TypeError, ValueError) as exc:
-            raise PspInvalidResponse("resposta invÃ¡lida do Mercado Pago") from exc
+            raise PspInvalidResponse("resposta inválida do Mercado Pago") from exc
 
     def create_checkout_preference(
         self, request: CheckoutPreferenceRequest
     ) -> CheckoutPreferenceResult:
-        """Cria uma preference do Checkout Pro; o cartÃ£o fica no domÃ­nio do MP."""
+        """Cria uma preference do Checkout Pro; o cartão fica no domínio do MP."""
 
         payload: dict[str, Any] = {
             "items": [
@@ -369,7 +369,7 @@ class MercadoPagoAdapter:
                 raw=raw,
             )
         except (KeyError, TypeError, ValueError) as exc:
-            raise PspInvalidResponse("resposta de preference invÃ¡lida do Mercado Pago") from exc
+            raise PspInvalidResponse("resposta de preference inválida do Mercado Pago") from exc
 
     def get_order(self, provider_order_id: str) -> ProviderStatus:
         try:
@@ -380,7 +380,7 @@ class MercadoPagoAdapter:
         try:
             return _parse_status(response.json())
         except (KeyError, TypeError, ValueError) as exc:
-            raise PspInvalidResponse("resposta invÃ¡lida do Mercado Pago") from exc
+            raise PspInvalidResponse("resposta inválida do Mercado Pago") from exc
 
     def get_payment(self, provider_payment_id: str) -> ProviderStatus:
         try:
@@ -393,7 +393,7 @@ class MercadoPagoAdapter:
         try:
             return _parse_payment_status(response.json())
         except (KeyError, TypeError, ValueError) as exc:
-            raise PspInvalidResponse("resposta invÃ¡lida do Mercado Pago") from exc
+            raise PspInvalidResponse("resposta inválida do Mercado Pago") from exc
 
     def get_chargeback(self, provider_case_id: str) -> ProviderChargeback:
         """Consulta o caso de chargeback no Mercado Pago (``/v1/chargebacks``)."""
@@ -408,7 +408,7 @@ class MercadoPagoAdapter:
         try:
             return _parse_chargeback(response.json(), provider_case_id)
         except (KeyError, TypeError, ValueError) as exc:
-            raise PspInvalidResponse("resposta de chargeback invÃ¡lida do Mercado Pago") from exc
+            raise PspInvalidResponse("resposta de chargeback inválida do Mercado Pago") from exc
 
     def refund(
         self,
@@ -438,7 +438,7 @@ class MercadoPagoAdapter:
                 raw=raw,
             )
         except (KeyError, TypeError, ValueError) as exc:
-            raise PspInvalidResponse("resposta de estorno invÃ¡lida do Mercado Pago") from exc
+            raise PspInvalidResponse("resposta de estorno inválida do Mercado Pago") from exc
 
 
 def _parse_order(raw: dict[str, Any], request: PixChargeRequest) -> PixChargeResult:
@@ -506,7 +506,7 @@ def _parse_payment_status(raw: dict[str, Any]) -> ProviderStatus:
 
 
 def _parse_chargeback(raw: dict[str, Any], provider_case_id: str) -> ProviderChargeback:
-    """LÃª o recurso de chargeback do MP preservando apenas dados nÃ£o sensÃ­veis."""
+    """Lê o recurso de chargeback do MP preservando apenas dados não sensíveis."""
 
     payments = raw.get("payments") or []
     payment_id: Any = None
@@ -543,10 +543,10 @@ def _parse_chargeback(raw: dict[str, Any], provider_case_id: str) -> ProviderCha
 
 
 def _parse_fee(payment: dict[str, Any], gross_cents: int | None) -> PspFee | None:
-    """Extrai tarifa/lÃ­quido do MP sem propagar valores invÃ¡lidos.
+    """Extrai tarifa/líquido do MP sem propagar valores inválidos.
 
-    O lÃ­quido Ã© a fonte mais confiÃ¡vel: ``fee = bruto - lÃ­quido``. Quando ele
-    falta, soma-se ``fee_details``. Valores negativos ou acima do bruto sÃ£o
+    O líquido é a fonte mais confiável: ``fee = bruto - líquido``. Quando ele
+    falta, soma-se ``fee_details``. Valores negativos ou acima do bruto são
     ignorados para que o chamador aplique a tarifa calculada.
     """
 
@@ -601,7 +601,7 @@ def _parse_fee(payment: dict[str, Any], gross_cents: int | None) -> PspFee | Non
 
 
 def _valid_fee_details(value: Any) -> list[dict[str, Any]]:
-    """MantÃ©m sÃ³ detalhes com valor monetÃ¡rio vÃ¡lido e sem PII."""
+    """Mantém só detalhes com valor monetário válido e sem PII."""
 
     if not isinstance(value, list):
         return []
@@ -623,7 +623,7 @@ def _valid_fee_details(value: Any) -> list[dict[str, Any]]:
 
 
 def _money_to_cents(value: Any) -> int | None:
-    """Converte dinheiro do PSP em centavos; invÃ¡lido vira ``None``."""
+    """Converte dinheiro do PSP em centavos; inválido vira ``None``."""
 
     if value is None or isinstance(value, bool):
         return None
@@ -694,7 +694,7 @@ def verify_webhook_signature(
 ) -> bool:
     """Valida o formato HMAC do webhook do Mercado Pago.
 
-    Formato esperado: `ts=...,v1=...`. Se o segredo nÃ£o estiver configurado,
+    Formato esperado: `ts=...,v1=...`. Se o segredo não estiver configurado,
     o chamador decide se aceita apenas em ambiente local/teste.
     """
 

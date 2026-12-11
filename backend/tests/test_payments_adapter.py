@@ -1,4 +1,4 @@
-﻿"""Testes do adaptador Mercado Pago e da assinatura de webhook (Fase 14A)."""
+"""Testes do adaptador Mercado Pago e da assinatura de webhook (Fase 14A)."""
 
 from __future__ import annotations
 
