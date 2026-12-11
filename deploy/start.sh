@@ -65,4 +65,17 @@ python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 \
 # Worker de notificações (Outbox -> Expo Push), processo separado da API.
 python -m workers.notification_dispatch &
 
+# Espera a API ficar pronta antes de abrir a porta publica. Sem isso, o health
+# check do Render recebe 502 do Caddy durante o cold start (migracoes + import)
+# e marca o deploy como falho mesmo com a API subindo logo depois.
+attempt=0
+until curl -fsS "http://127.0.0.1:8000/api/v1/health/ready" >/dev/null 2>&1; do
+	attempt=$((attempt + 1))
+	if [ "$attempt" -ge 90 ]; then
+		echo "API nao ficou pronta em 90s; abortando o boot" >&2
+		exit 1
+	fi
+	sleep 1
+done
+
 exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
