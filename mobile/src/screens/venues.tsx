@@ -17,6 +17,8 @@ import { useApp } from '../state/app';
 import { lobbyIdFromQueue } from '../state/queueState';
 import { eloFromProgress } from '../state/elo';
 import { honorRecordFor, honorWindowStatus } from '../state/honor';
+import { matchOriginDetailLabel, matchOriginLabel } from '../state/matchOrigin';
+import { useClosedLobbyName } from '../state/useClosedLobbyName';
 import { useNav, useTheme, type Params } from '../state/context';
 import { useActiveInterval } from '../state/useActiveInterval';
 import { IdentityBadge } from '../ui/IdentityBadge';
@@ -2746,7 +2748,7 @@ function Matches() {
                         color: palette.ink,
                       }}
                     >
-                      {`Partida · ${match.my_status === 'confirmed' ? 'presença confirmada' : 'presença pendente'}`}
+                      {`${matchOriginLabel(match)} · ${match.my_status === 'confirmed' ? 'presença confirmada' : 'presença pendente'}`}
                     </Text>
                     <Text style={{ fontSize: 13, lineHeight: 18, color: palette.muted }}>
                       {`${dateOnly(match.scheduled_start_at)} · ${stateLine(match.state)}`}
@@ -2827,6 +2829,7 @@ function MatchDetail() {
   const matchId = typeof nav.params.matchId === 'string' ? nav.params.matchId : null;
   const [detail, setDetail] = useState<MatchSummary | null>(null);
   const match = detail ?? matches.find((item) => item.id === matchId);
+  const closedLobbyName = useClosedLobbyName(session?.accessToken, match?.closed_lobby_id);
   const [result, setResult] = useState<ResultView | null>(null);
   useEffect(() => {
     if (matchId && session) {
@@ -2935,7 +2938,7 @@ function MatchDetail() {
           }}
         >
           <Kicker tone="ink">
-            {`${outcome === 'DRAW' ? 'Empate' : someoneWon ? 'Resultado' : 'Partida'} · Ranqueado`}
+            {`${outcome === 'DRAW' ? 'Empate' : someoneWon ? 'Resultado' : 'Partida'} · ${matchOriginDetailLabel(match, closedLobbyName)}`}
           </Kicker>
           <Text
             style={{
@@ -3136,7 +3139,9 @@ function MatchDetail() {
       >
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text style={{ fontSize: 15, lineHeight: 21, fontWeight: '800', color: palette.ink }}>
-            {match ? `Partida · ${dateOnly(match.scheduled_start_at)}` : 'Partida'}
+            {match
+              ? `${matchOriginLabel(match, closedLobbyName)} · ${dateOnly(match.scheduled_start_at)}`
+              : 'Partida'}
           </Text>
           <Text
             style={{
