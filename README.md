@@ -10,8 +10,6 @@ JOGA conecta jogadores para partidas esportivas presenciais, com descoberta por 
 - PostgreSQL com PostGIS como fonte oficial da verdade; Redis somente para funções auxiliares e efêmeras.
 - Comunicação do aplicativo com o backend por contratos HTTP/WebSocket versionados.
 
-As Fases 0–9 do núcleo esportivo estão implementadas no backend e no mobile. A Fase 10 está em hardening local (10A/10B concluídos); o piloto real depende de provedores, orçamento, infraestrutura, revisão LGPD e das correções de autenticação/pagamento. As Fases 11–17 têm implementação local parcial ou completa; parte da 13C–13E, da 14D.10–16, da 16 e da 17 está na branch de trabalho, ainda sem merge. A ADR 0049 é a decisão vigente sobre crédito em reais, ticket como unidade de exibição, preço em duas linhas, NFS-e e custódia B→C; a Fase 14E concentra essa transição e a 14D/15 ficam congeladas até ela. O Mercado Pago é o PSP do protótipo com jogadores reais (ADR 0048); Inter PJ e Pagar.me ficam para o futuro. Dinheiro real permanece bloqueado até os pareceres da ADR 0049. O comércio de produtos está fora do escopo (ADR 0022).
-
 ## Por onde começar
 
 1. Leia [`AGENTS.md`](AGENTS.md), [`docs/JOGA_DOCUMENTACAO_CONCEITO_PRODUTO.md`](docs/JOGA_DOCUMENTACAO_CONCEITO_PRODUTO.md), [`GOALS.md`](GOALS.md) e [`PLANS.md`](PLANS.md) para instruções, a visão de produto (referência máxima), objetivos e sequência normativa das fases.
@@ -23,4 +21,3 @@ As Fases 0–9 do núcleo esportivo estão implementadas no backend e no mobile.
 7. Consulte [`harness/build-log.md`](harness/build-log.md) para status e evidências observadas.
 8. [`README_INICIO.md`](README_INICIO.md) continua como guia complementar para organizar o início do trabalho.
 
-Repositório: [github.com/kramirodev/Joga](https://github.com/kramirodev/Joga).
