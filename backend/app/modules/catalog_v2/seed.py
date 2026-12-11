@@ -78,9 +78,10 @@ DEFAULT_PRODUCTS: tuple[ProductDefinition, ...] = (
         label="Passe de Elite",
         months=3,
         tickets_per_month=None,
-        tickets_included=6,
+        # O Passe de Elite não inclui ingressos: entrega somente benefícios do
+        # app e a trilha da temporada.
+        tickets_included=0,
         entitlements=(
-            "tickets",
             "season_track",
             "cosmetics",
             "advanced_stats",

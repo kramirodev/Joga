@@ -38,7 +38,7 @@ from app.modules.payments.dependency import get_psp_adapter
 from app.modules.payments.models import PurchasePayment
 from app.modules.payments.purchase import apply_status, payment_for
 from app.modules.tickets.models import TicketLot
-from app.modules.tickets.service import consume, get_balance
+from app.modules.tickets.service import get_balance
 from tests.helpers_results import make_token, make_user
 
 
@@ -218,12 +218,13 @@ def test_catalog_prices_come_from_the_table(client: TestClient, db_session: Sess
     season = body["season_pass"]
     assert season["code"] == "passe_temporada"
     assert season["months"] == 3
-    assert season["tickets_included"] == 6
+    assert season["tickets_included"] == 0
     assert season["pix_cents"] == 4_250
     assert season["card_1x_cents"] == 4_497
     assert season["card_3x_cents"] == 4_699
     assert season["card_3x_installments_cents"] == [1_566, 1_566, 1_567]
     assert "season_track" in season["entitlements"]
+    assert "tickets" not in season["entitlements"]
     assert body["current_subscription"] is None
     assert body["current_season_pass"] is None
 
@@ -501,24 +502,34 @@ def test_season_pass_proportional_refund_is_idempotent(
     apply_status(db_session, payment, paid_status(payment))
     db_session.commit()
 
-    consume(db_session, user_id, 6, ref_type="booking", ref_id=uuid.uuid4())
-    db_session.commit()
     usage = season_pass_usage(
         db_session,
         db_session.get(CatalogV2SeasonPass, pass_id),  # type: ignore[arg-type]
     )
-    assert usage.redeemed == 6
+    assert usage.grant == 0
+    assert usage.redeemed == 0
+    assert (
+        db_session.scalar(
+            select(func.count())
+            .select_from(TicketLot)
+            .where(
+                TicketLot.user_id == user_id,
+                TicketLot.ref_type == "catalog_v2_pass",
+            )
+        )
+        == 0
+    )
 
     expected = season_pass_refund(
         months_unused=2,
-        tickets_redeemed=6,
+        tickets_redeemed=0,
         payment_method="pix",
         installments=1,
     )
     assert expected.gross_cents == 2_833
     assert expected.fee_cents == 28
-    assert expected.tickets_deduction_cents == 1_500
-    assert expected.net_cents == 1_305
+    assert expected.tickets_deduction_cents == 0
+    assert expected.net_cents == 2_805
 
     payload = {"reason": "jogador não vai usar o restante", "confirm": True}
     first = api.post(
@@ -533,10 +544,10 @@ def test_season_pass_proportional_refund_is_idempotent(
         "refunded_at": body["refunded_at"],
         "gross_cents": 2_833,
         "fee_cents": 28,
-        "deduction_cents": 1_500,
-        "net_cents": 1_305,
+        "deduction_cents": 0,
+        "net_cents": 2_805,
     }
-    assert adapter.refunds == [1_305]
+    assert adapter.refunds == [2_805]
 
     second = api.post(
         f"/api/v1/me/catalog/season-passes/{pass_id}/refund",
@@ -545,7 +556,7 @@ def test_season_pass_proportional_refund_is_idempotent(
     )
     assert second.status_code == 200, second.text
     assert second.json() == body
-    assert adapter.refunds == [1_305]
+    assert adapter.refunds == [2_805]
     refunds = db_session.scalar(
         select(func.count())
         .select_from(CatalogV2Refund)
@@ -625,11 +636,10 @@ def test_catalog_purchase_requires_approved_terms(client: TestClient, db_session
 def _paid_pass_with_usage(
     api: TestClient,
     db_session: Session,
-    user_id: uuid.UUID,
     token: str,
-    *,
-    redeem: int = 6,
 ) -> uuid.UUID:
+    """Passe pago há um mês; sem ingressos, o reembolso olha só o tempo."""
+
     created = api.post(
         "/api/v1/me/catalog/season-passes",
         headers=bearer(token),
@@ -644,9 +654,6 @@ def _paid_pass_with_usage(
     assert payment is not None
     apply_status(db_session, payment, paid_status(payment))
     db_session.commit()
-    if redeem:
-        consume(db_session, user_id, redeem, ref_type="booking", ref_id=uuid.uuid4())
-        db_session.commit()
     return pass_id
 
 
@@ -657,7 +664,7 @@ def test_refund_quote_uses_the_same_calculation_and_has_no_side_effects(
     api = catalog_client(client, db_session)
     user_id = make_user(db_session)
     token = make_token(db_session, user_id)
-    pass_id = _paid_pass_with_usage(api, db_session, user_id, token)
+    pass_id = _paid_pass_with_usage(api, db_session, token)
 
     quote = api.get(
         f"/api/v1/me/catalog/season-passes/{pass_id}/refund/quote",
@@ -670,9 +677,9 @@ def test_refund_quote_uses_the_same_calculation_and_has_no_side_effects(
     assert body["refund_enabled"] is True
     assert body["gross_cents"] == 2_833
     assert body["fee_cents"] == 28
-    assert body["deduction_cents"] == 1_500
-    assert body["net_cents"] == 1_305
-    assert body["gross_cents"] - body["deduction_cents"] == 1_333
+    assert body["deduction_cents"] == 0
+    assert body["net_cents"] == 2_805
+    assert body["gross_cents"] - body["deduction_cents"] == 2_833
     assert body["unavailable_reason"] is None
 
     # Segunda leitura é estável e nenhuma linha de reembolso foi criada.
@@ -689,7 +696,7 @@ def test_refund_quote_requires_auth_and_ownership(client: TestClient, db_session
     api = catalog_client(client, db_session)
     user_id = make_user(db_session)
     token = make_token(db_session, user_id)
-    pass_id = _paid_pass_with_usage(api, db_session, user_id, token, redeem=0)
+    pass_id = _paid_pass_with_usage(api, db_session, token)
 
     anonymous = api.get(f"/api/v1/me/catalog/season-passes/{pass_id}/refund/quote")
     assert anonymous.status_code == 401
@@ -707,7 +714,7 @@ def test_refund_quote_respects_disabled_flag(client: TestClient, db_session: Ses
     api = catalog_client(client, db_session, catalog_v2_refund_enabled=False)
     user_id = make_user(db_session)
     token = make_token(db_session, user_id)
-    pass_id = _paid_pass_with_usage(api, db_session, user_id, token, redeem=6)
+    pass_id = _paid_pass_with_usage(api, db_session, token)
 
     quote = api.get(
         f"/api/v1/me/catalog/season-passes/{pass_id}/refund/quote",
@@ -719,7 +726,7 @@ def test_refund_quote_respects_disabled_flag(client: TestClient, db_session: Ses
     assert body["eligible"] is False
     assert body["status"] == "quoted"
     assert body["unavailable_reason"] == "refund_disabled"
-    assert body["net_cents"] == 1_305
+    assert body["net_cents"] == 2_805
     assert db_session.scalar(select(func.count()).select_from(CatalogV2Refund)) == 0
 
 
@@ -736,7 +743,7 @@ def test_season_pass_outside_window_is_quoted_expired_and_post_is_refused(
     token = make_token(db_session, user_id)
     adapter = CountingRefundAdapter()
     api.app.dependency_overrides[get_psp_adapter] = lambda: adapter
-    pass_id = _paid_pass_with_usage(api, db_session, user_id, token, redeem=6)
+    pass_id = _paid_pass_with_usage(api, db_session, token)
 
     season_pass = db_session.get(CatalogV2SeasonPass, pass_id)
     assert season_pass is not None
@@ -756,8 +763,8 @@ def test_season_pass_outside_window_is_quoted_expired_and_post_is_refused(
     # Os valores continuam visíveis para transparência.
     assert body["gross_cents"] == 2_833
     assert body["fee_cents"] == 28
-    assert body["deduction_cents"] == 1_500
-    assert body["net_cents"] == 1_305
+    assert body["deduction_cents"] == 0
+    assert body["net_cents"] == 2_805
 
     refused = api.post(
         f"/api/v1/me/catalog/season-passes/{pass_id}/refund",
@@ -828,7 +835,7 @@ def test_failed_refund_requested_inside_window_can_be_retried_after_it(
     token = make_token(db_session, user_id)
     adapter = SequencedRefundAdapter(["failed", "processed"])
     api.app.dependency_overrides[get_psp_adapter] = lambda: adapter
-    pass_id = _paid_pass_with_usage(api, db_session, user_id, token, redeem=6)
+    pass_id = _paid_pass_with_usage(api, db_session, token)
 
     payload = {"reason": "tentar novamente o estorno", "confirm": True}
     first = api.post(
@@ -859,7 +866,7 @@ def test_failed_refund_requested_inside_window_can_be_retried_after_it(
         json=payload,
     )
     assert second.status_code == 200, second.text
-    assert second.json()["net_cents"] == 1_305
+    assert second.json()["net_cents"] == 2_805
     assert len(adapter.refunds) == 2
     db_session.expire_all()
     refunds = list(db_session.scalars(select(CatalogV2Refund)).all())
@@ -874,7 +881,7 @@ def test_failed_refund_is_retried_on_the_same_row(client: TestClient, db_session
     token = make_token(db_session, user_id)
     adapter = SequencedRefundAdapter(["failed", "processed"])
     api.app.dependency_overrides[get_psp_adapter] = lambda: adapter
-    pass_id = _paid_pass_with_usage(api, db_session, user_id, token, redeem=6)
+    pass_id = _paid_pass_with_usage(api, db_session, token)
 
     payload = {"reason": "tentar novamente o estorno", "confirm": True}
     first = api.post(
@@ -895,7 +902,7 @@ def test_failed_refund_is_retried_on_the_same_row(client: TestClient, db_session
         json=payload,
     )
     assert second.status_code == 200, second.text
-    assert second.json()["net_cents"] == 1_305
+    assert second.json()["net_cents"] == 2_805
     assert len(adapter.refunds) == 2
     db_session.expire_all()
     refunds = list(db_session.scalars(select(CatalogV2Refund)).all())
@@ -912,7 +919,7 @@ def test_pending_refund_is_not_retried_and_is_audited(
     token = make_token(db_session, user_id)
     adapter = SequencedRefundAdapter(["pending"])
     api.app.dependency_overrides[get_psp_adapter] = lambda: adapter
-    pass_id = _paid_pass_with_usage(api, db_session, user_id, token, redeem=6)
+    pass_id = _paid_pass_with_usage(api, db_session, token)
 
     payload = {"reason": "estorno pendente no PSP", "confirm": True}
     first = api.post(
@@ -971,5 +978,17 @@ def test_season_pass_activation_uses_the_purchased_product(
     db_session.commit()
     db_session.refresh(season_pass)
     assert season_pass.status == "active"
-    assert season_pass.tickets_granted == 6
-    assert season_pass_usage(db_session, season_pass).grant == 6
+    assert season_pass.tickets_granted == 0
+    assert season_pass_usage(db_session, season_pass).grant == 0
+    assert get_balance(db_session, user_id) == 0
+    assert (
+        db_session.scalar(
+            select(func.count())
+            .select_from(TicketLot)
+            .where(
+                TicketLot.user_id == user_id,
+                TicketLot.ref_type == "catalog_v2_pass",
+            )
+        )
+        == 0
+    )

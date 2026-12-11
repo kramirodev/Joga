@@ -2,9 +2,10 @@
 
 A concessão é um caminho separado do checkout: não cria ``purchase_payments``,
 não passa pelo PSP e não lança no ledger. O passe nasce ``active`` com
-``amount_cents = 0``, vigente até o fim da temporada corrente, e entrega os
-tickets inclusos uma única vez. A auditoria (ator, alvo e motivo) fica na
-camada de API, onde o ``platform_admin`` é conhecido.
+``amount_cents = 0``, vigente até o fim da temporada corrente, e não entrega
+ingressos: concede apenas os benefícios do app e a trilha da temporada. A
+auditoria (ator, alvo e motivo) fica na camada de API, onde o
+``platform_admin`` é conhecido.
 
 Idempotência: se já existe passe de temporada ativo na janela vigente, a
 chamada devolve o mesmo registro com ``created = False``.
@@ -19,15 +20,14 @@ from datetime import datetime
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.modules.catalog_v2.checkout import PASS_DELIVERY_REF, active_season_pass
+from app.modules.catalog_v2.checkout import active_season_pass
 from app.modules.catalog_v2.errors import CatalogV2ProductNotFound
-from app.modules.catalog_v2.models import CatalogV2SeasonPass, CatalogV2SeasonPassDelivery
+from app.modules.catalog_v2.models import CatalogV2SeasonPass
 from app.modules.catalog_v2.pricing import SEASON_PASS_KIND
 from app.modules.catalog_v2.seed import PASS_CODE, get_active_product
 from app.modules.identity.clock import ensure_utc, utcnow
 from app.modules.passes.service import add_months
 from app.modules.season.service import seed_current_season
-from app.modules.tickets.service import grant
 
 GRANT_MONTHS = 3
 
@@ -81,37 +81,16 @@ def grant_active_season_pass(
             session.flush()
     except IntegrityError:
         # Corrida com outra concessão/compra: a unique parcial devolve a linha
-        # vencedora e não há segunda entrega de tickets.
+        # vencedora; não existe segunda entrega de benefícios.
         session.expire_all()
         winner = active_season_pass(session, user_id, now=moment)
         if winner is None:
             raise
         return SeasonPassGrant(winner, False)
 
-    tickets_included = int(product.tickets_included or 0)
-    delivery = CatalogV2SeasonPassDelivery(
-        season_pass_id=season_pass.id,
-        tickets=tickets_included,
-        granted_at=moment,
-        expires_at=ends_at,
-        status="delivered",
-        delivered_at=moment,
-    )
-    session.add(delivery)
-    session.flush()
-    if tickets_included > 0:
-        grant(
-            session,
-            user_id,
-            tickets_included,
-            source="pass",
-            idempotency_key=f"catalog_v2:{season_pass.id}:delivery",
-            ref_type=PASS_DELIVERY_REF,
-            ref_id=delivery.id,
-            period=moment.strftime("%Y-%m"),
-            expires_at=ends_at,
-        )
-    season_pass.tickets_granted = tickets_included
+    # Sem ingressos: o passe só libera os entitlements do produto (trilha e
+    # benefícios do app). Nenhum lote, ledger ou linha de entrega é criado.
+    season_pass.tickets_granted = 0
     session.flush()
     return SeasonPassGrant(season_pass, True)
 

@@ -152,7 +152,7 @@ def test_upgrade_is_additive_and_downgrade_is_reversible(
     assert all(row.kind == "subscription" for row in products[:3])
     assert products[3].kind == "season_pass"
     assert products[3].months == 3
-    assert products[3].tickets_included == 6
+    assert products[3].tickets_included == 0
     assert all(row.catalog_version == 2 and row.active for row in products)
 
     prices = connection.execute(
@@ -177,14 +177,24 @@ def test_upgrade_is_additive_and_downgrade_is_reversible(
     }
     assert subscription_installments == {1}
 
-    pass_entitlements = connection.scalar(
-        text(
-            "SELECT count(*) FROM catalog_v2_product_entitlements e "
-            "JOIN catalog_v2_products p ON p.id = e.product_id "
-            "WHERE p.code = 'passe_temporada'"
+    pass_entitlement_keys = {
+        str(row.entitlement_key)
+        for row in connection.execute(
+            text(
+                "SELECT e.entitlement_key FROM catalog_v2_product_entitlements e "
+                "JOIN catalog_v2_products p ON p.id = e.product_id "
+                "WHERE p.code = 'passe_temporada'"
+            )
         )
-    )
-    assert pass_entitlements == 6
+    }
+    assert pass_entitlement_keys == {
+        "season_track",
+        "cosmetics",
+        "advanced_stats",
+        "private_lobby",
+        "cep_search",
+    }
+    assert "tickets" not in pass_entitlement_keys
     subscription_keys = {
         str(row.entitlement_key)
         for row in connection.execute(

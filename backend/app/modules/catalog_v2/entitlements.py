@@ -22,9 +22,9 @@ PRIVATE_LOBBY_ENTITLEMENT = "private_lobby"
 
 # Lista de apresentação do Passe de Elite. As chaves de entitlement continuam
 # sendo a autoridade de enforcement no catálogo; ``profile_card`` e ``network``
-# são rótulos de produto que hoje também dependem de passe ativo.
+# são rótulos de produto que hoje também dependem de passe ativo. O passe não
+# concede ingressos.
 SEASON_PASS_BENEFITS: tuple[str, ...] = (
-    "tickets",
     "season_track",
     "profile_card",
     "cosmetics",

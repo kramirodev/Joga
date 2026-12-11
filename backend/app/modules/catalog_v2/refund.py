@@ -143,7 +143,13 @@ def season_pass_refund(
     payment_method: str,
     installments: int = 1,
 ) -> RefundCalculation:
-    """Reembolso do passe; exemplo da ADR: 1 mês usado e 6 tickets → R$ 13,33."""
+    """Reembolso do passe; exemplo da ADR: 1 mês usado e 6 tickets → R$ 13,33.
+
+    O Passe de Elite atual não inclui ingressos, então a base do reembolso é
+    somente o tempo não usado: ``meses_não_usados / 3 × preço``. A dedução por
+    ticket continua existindo para passes legados que já receberam lote. Não há
+    divisão pela quantidade de ingressos em nenhum ponto.
+    """
 
     if not 0 <= months_unused <= PASS_MONTHS:
         raise ValueError("meses não usados deve estar entre 0 e 3")
@@ -153,7 +159,9 @@ def season_pass_refund(
     bps = rate_bps(payment_method, installments)
     gross = round_half_up_cents(Decimal(PIX_PRICE_CENTS * months_unused) / Decimal(PASS_MONTHS))
     fee = _fee_cents(gross, bps)
-    deduction = tickets_redeemed * PASS_TICKET_DEDUCTION_CENTS
+    deduction = 0
+    if tickets_redeemed > 0:
+        deduction = tickets_redeemed * PASS_TICKET_DEDUCTION_CENTS
     return RefundCalculation(
         kind=SEASON_PASS_KIND,
         payment_method=payment_method,
