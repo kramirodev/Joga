@@ -2305,6 +2305,7 @@ function ProfileMe() {
     level: progress?.level ?? null,
     qualifier,
     seasonLabel,
+    position: rating?.position ?? null,
     op: rating?.op ?? null,
     elo: rating?.elo ?? null,
     subdivision: rating?.subdivision ?? null,
@@ -2681,6 +2682,7 @@ function ProfileOther() {
     level: isSelf ? (progress?.level ?? null) : publicCard.level,
     qualifier: isSelf ? selfQualifier : publicCard.qualifier,
     seasonLabel: isSelf ? seasonLabelFor() : publicCard.seasonLabel,
+    position: isSelf ? (selfRating?.position ?? null) : null,
     op: isSelf ? (selfRating?.op ?? null) : null,
     elo: isSelf ? (selfRating?.elo ?? null) : null,
     subdivision: isSelf ? (selfRating?.subdivision ?? null) : null,
@@ -3238,7 +3240,7 @@ type SportSelection = { level: string; court_preference: string };
 function Sports() {
   const nav = useNav();
   const { palette } = useTheme();
-  const { profile, catalog, loadCatalog, session, setProfile } = useApp();
+  const { profile, catalog, loadCatalog, session, applyProfile } = useApp();
   const [selected, setSelected] = useState<Record<string, SportSelection>>(() =>
     Object.fromEntries(
       (profile?.sports ?? []).map((sport) => [
@@ -3344,7 +3346,7 @@ function Sports() {
     setError(null);
     try {
       const updated = await api.profile.replaceSports(session.accessToken, payload);
-      setProfile(updated);
+      applyProfile(updated);
       const intent = consumePendingQueueIntent();
       if (!intent) {
         nav.back();
@@ -3499,7 +3501,7 @@ const WEEKDAYS = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'];
 function Availability() {
   const nav = useNav();
   const { palette } = useTheme();
-  const { profile, session, loadProfile } = useApp();
+  const { profile, session, applyProfile } = useApp();
   const [windows, setWindows] = useState(profile?.availability.length ? profile.availability : []);
   const [editorDay, setEditorDay] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
@@ -3509,8 +3511,11 @@ function Availability() {
     setError(null);
     try {
       if (session) {
-        await api.profile.replaceAvailability(session.accessToken, windows);
-        await loadProfile();
+        // O PUT devolve o perfil já com as janelas salvas. Aplicar essa
+        // resposta (e o cache) evita que `loadProfile` relia o snapshot
+        // anterior e devolva a fila para "sem disponibilidade".
+        const updated = await api.profile.replaceAvailability(session.accessToken, windows);
+        applyProfile(updated);
       }
       nav.back();
     } catch (cause) {
@@ -3545,7 +3550,7 @@ function Availability() {
                               `${window.start_time.slice(0, 5)}-${window.end_time.slice(0, 5)}`,
                           )
                           .join('\n')
-                      : '-'}
+                      : '—'}
                   </Text>
                 </View>
                 <IconBtn
@@ -3580,7 +3585,7 @@ function Availability() {
 function Region() {
   const nav = useNav();
   const { palette } = useTheme();
-  const { profile, session, setProfile, loadProfile, seasonPass } = useApp();
+  const { profile, session, applyProfile, seasonPass } = useApp();
   const [radius, setRadius] = useState(profile?.region?.radius_km ?? 8);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -3604,7 +3609,7 @@ function Region() {
           position.coords.longitude,
           radius,
         );
-        setProfile(updated);
+        applyProfile(updated);
       }
       nav.toast('Localização aproximada ativada.');
     } catch {
@@ -3615,10 +3620,9 @@ function Region() {
     }
   };
   const save = async () => {
+    // `locate` já aplica o perfil devolvido pelo servidor (e o cache).
+    // Não reler o cache aqui: o snapshot anterior devolveria o raio antigo.
     await locate();
-    if (session) {
-      await loadProfile().catch(() => undefined);
-    }
     nav.back();
   };
   return (

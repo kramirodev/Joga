@@ -28,9 +28,16 @@ import { Text } from './text';
  * nenhuma suspensão e alguma busca/aviso. Nas telas `queue` e `queue-search` o
  * `Shell` pede a versão compacta (uma linha), para não duplicar a lista.
  */
-export function QueueIndicator({ compact = false }: { compact?: boolean }) {
+export function QueueIndicator({
+  compact = false,
+  bottomInset = 0,
+}: {
+  compact?: boolean;
+  /** Inset do sistema/tab bar; o indicador reserva esse espaço para si. */
+  bottomInset?: number;
+}) {
   const nav = useNav();
-  const { palette, contentBottomInset } = useTheme();
+  const { palette } = useTheme();
   const {
     queue,
     matchedEntry,
@@ -118,9 +125,7 @@ export function QueueIndicator({ compact = false }: { compact?: boolean }) {
 
   return (
     <Appear style={{ flexShrink: 0 }}>
-      <View
-        style={{ flexShrink: 0, backgroundColor: palette.bg, paddingBottom: contentBottomInset }}
-      >
+      <View style={{ flexShrink: 0, backgroundColor: palette.bg, paddingBottom: bottomInset }}>
         <View
           style={{
             marginHorizontal: 10,

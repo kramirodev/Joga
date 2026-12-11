@@ -330,7 +330,7 @@ export function QueueScreen() {
     loadRating,
     loadCatalog,
     loadProfile,
-    setProfile,
+    applyProfile,
     session,
     queue,
     matchedEntry,
@@ -787,7 +787,7 @@ export function QueueScreen() {
         });
         return;
       }
-      setProfile(updated);
+      applyProfile(updated);
       // Uma única chamada: o servidor substitui todas as entradas de uma vez.
       const result = await replaceQueue(payload);
       if (result.ok) {
@@ -821,10 +821,10 @@ export function QueueScreen() {
     nav,
     prerequisites,
     profile,
+    applyProfile,
     replaceQueue,
     selection,
     session,
-    setProfile,
   ]);
 
   const oldestQueue = oldestCreatedAt(queue);

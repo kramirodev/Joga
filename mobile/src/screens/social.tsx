@@ -5100,7 +5100,7 @@ function Ranking() {
                   fontVariant: ['tabular-nums'],
                 }}
               >
-                {myRating?.position ? `#${myRating.position}` : '—'}
+                {myRating?.position != null ? `#${myRating.position}` : '—'}
               </Text>
               <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: '800', color: palette.ink }}>
                 {`${myRating?.matches_played ?? 0} partidas`}
