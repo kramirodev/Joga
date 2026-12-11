@@ -3,9 +3,11 @@ import {
   Children,
   createContext,
   isValidElement,
+  useCallback,
   useContext,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -13,6 +15,7 @@ import {
   ActivityIndicator,
   Animated,
   KeyboardAvoidingView,
+  PanResponder,
   Platform,
   Pressable,
   ScrollView,
@@ -2669,30 +2672,64 @@ export function Range({
   onChange: (value: number) => void;
 }) {
   const { palette } = useTheme();
-  const widthRef = useRef(0);
+  const [trackWidth, setTrackWidth] = useState(0);
+  const emit = useCallback(
+    (x: number) => {
+      if (!trackWidth) {
+        return;
+      }
+      const next = Math.max(0, Math.min(1, x / trackWidth));
+      onChange(Math.round(min + next * (max - min)));
+    },
+    [max, min, onChange, trackWidth],
+  );
+  // O gesto é recriado só quando `emit` muda (na prática, nunca durante um
+  // arrasto). Recriar a cada frame cancelaria o toque no meio.
+  const pan = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => true,
+        onStartShouldSetPanResponderCapture: () => true,
+        onMoveShouldSetPanResponder: () => true,
+        onMoveShouldSetPanResponderCapture: () => true,
+        // O arrasto horizontal pertence ao slider; a rolagem vertical de fora
+        // não pode roubar o gesto no meio.
+        onPanResponderTerminationRequest: () => false,
+        onShouldBlockNativeResponder: () => true,
+        onPanResponderGrant: (event) => emit(event.nativeEvent.locationX),
+        onPanResponderMove: (event) => emit(event.nativeEvent.locationX),
+      }),
+    [emit],
+  );
   const ratio = Math.max(0, Math.min(1, (value - min) / Math.max(1, max - min)));
-  const update = (x: number) => {
-    const width = widthRef.current;
-    if (!width) {
-      return;
-    }
-    const next = Math.max(0, Math.min(1, x / width));
-    onChange(Math.round(min + next * (max - min)));
-  };
+  const step = max - min > 20 ? 5 : 1;
   return (
     <View
-      onStartShouldSetResponder={() => true}
-      onMoveShouldSetResponder={() => true}
-      onResponderGrant={(event) => update(event.nativeEvent.locationX)}
-      onResponderMove={(event) => update(event.nativeEvent.locationX)}
+      {...pan.panHandlers}
       onLayout={(event) => {
-        widthRef.current = event.nativeEvent.layout.width;
+        const next = event.nativeEvent.layout.width;
+        if (Math.abs(next - trackWidth) > 0.5) {
+          setTrackWidth(next);
+        }
       }}
       style={{ height: 44, justifyContent: 'center' }}
       accessibilityRole="adjustable"
       accessibilityValue={{ min, max, now: value }}
+      accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+      onAccessibilityAction={(event) => {
+        if (event.nativeEvent.actionName === 'increment') {
+          onChange(Math.min(max, value + step));
+        } else if (event.nativeEvent.actionName === 'decrement') {
+          onChange(Math.max(min, value - step));
+        }
+      }}
     >
-      <View style={{ height: 4, borderRadius: 2, backgroundColor: palette.progressTrack }}>
+      {/* Filhos não recebem o toque: `locationX` fica sempre relativo ao
+          trilho inteiro, sem saltar ao cruzar o botão. */}
+      <View
+        pointerEvents="none"
+        style={{ height: 4, borderRadius: 2, backgroundColor: palette.progressTrack }}
+      >
         <View
           style={{
             height: 4,
@@ -2703,6 +2740,7 @@ export function Range({
         />
       </View>
       <View
+        pointerEvents="none"
         style={{
           position: 'absolute',
           left: `${ratio * 100}%`,

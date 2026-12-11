@@ -73,7 +73,7 @@ function announce(message: string) {
 export function RegionCep() {
   const nav = useNav();
   const { palette } = useTheme();
-  const { session, profile, seasonPass, seasonPassUnavailable, loadSeasonPass, setProfile } =
+  const { session, profile, seasonPass, seasonPassUnavailable, loadSeasonPass, applyProfile } =
     useApp();
 
   const [gateError, setGateError] = useState(false);
@@ -229,7 +229,7 @@ export function RegionCep() {
         result.postal_code,
         radius,
       );
-      setProfile(updated);
+      applyProfile(updated);
       const label = cityStateLabel(result.city, result.state);
       announce(`Região atualizada para ${label}. Abrindo a fila.`);
       nav.toast(`Região atualizada para ${label}.`);
@@ -245,7 +245,16 @@ export function RegionCep() {
     } finally {
       setApplying(false);
     }
-  }, [applying, gate, nav, profile?.region?.radius_km, result, serverDenied, session, setProfile]);
+  }, [
+    applying,
+    gate,
+    nav,
+    profile?.region?.radius_km,
+    result,
+    serverDenied,
+    session,
+    applyProfile,
+  ]);
 
   const searchAgain = (entry: CepHistoryEntry) => {
     setCep(formatCep(entry.postal_code));

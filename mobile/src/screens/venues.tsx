@@ -2995,7 +2995,7 @@ function MatchDetail() {
                 fontVariant: ['tabular-nums'],
               }}
             >
-              {`${checkedIn}/${participants.length || '—'}`}
+              {`${checkedIn}/${participants.length}`}
             </Text>
             <Text style={{ fontSize: 11, lineHeight: 15, color: palette.muted }}>presenças</Text>
           </View>

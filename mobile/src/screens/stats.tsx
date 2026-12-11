@@ -235,7 +235,7 @@ function EvolutionSection() {
           })()}
         />
         <Kv label="Partidas" value={String(rating.matches_played)} />
-        <Kv label="Posição" value={rating.position ? `#${rating.position}` : '—'} />
+        <Kv label="Posição" value={rating.position != null ? `#${rating.position}` : '—'} />
         <Kv label="Formato" value={profile?.sports[0]?.format_name ?? '—'} />
       </Card>
     </>

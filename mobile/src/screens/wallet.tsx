@@ -756,7 +756,11 @@ function Wallet() {
                 </View>
                 <View style={{ alignItems: 'flex-end', gap: 2 }}>
                   <Txt variant="num" style={{ fontSize: 18 }}>
-                    {entry.amount > 0 ? `+${entry.amount}` : `−${Math.abs(entry.amount)}`}
+                    {entry.amount > 0
+                      ? `+${entry.amount}`
+                      : entry.amount < 0
+                        ? `−${Math.abs(entry.amount)}`
+                        : '0'}
                   </Txt>
                   <SourceBadge source={entry.source} />
                 </View>

@@ -8,6 +8,7 @@ import {
   profileCardEloBlock,
   profileCardHeightForWidth,
   profileCardMetrics,
+  profileCardPositionLabel,
   profileCardSeasonBadge,
   profileCardThemeLabel,
 } from './profileCardModel.ts';
@@ -61,11 +62,24 @@ test('topo mostra TEMPORADA N sem inventar temporada', () => {
   assert.equal(profileCardSeasonBadge(null), 'TEMPORADA');
 });
 
-test('colunas usam valor real ou Vazio, nunca número inventado', () => {
+test('rodapé mostra a posição geral só quando o servidor devolve', () => {
+  assert.equal(profileCardPositionLabel({ position: 123, inPlacement: false }), '#123 GERAL');
+  assert.equal(profileCardPositionLabel({ position: 0, inPlacement: false }), '#0 GERAL');
+  assert.equal(profileCardPositionLabel({ position: null, inPlacement: true }), 'EM COLOCAÇÃO');
+  assert.equal(profileCardPositionLabel({ position: null, inPlacement: false }), null);
+  assert.equal(profileCardPositionLabel({ position: undefined, inPlacement: null }), null);
+});
+
+test('colunas usam valor real ou — para ausência, nunca número inventado', () => {
   assert.deepEqual(profileCardMetrics({ record: null, wins: null, presence: null }), [
-    { label: 'Partidas', value: 'Vazio' },
-    { label: 'Presença', value: 'Vazio' },
-    { label: 'Vitórias', value: 'Vazio' },
+    { label: 'Partidas', value: '—' },
+    { label: 'Presença', value: '—' },
+    { label: 'Vitórias', value: '—' },
+  ]);
+  assert.deepEqual(profileCardMetrics({ record: 0, wins: 0, presence: '0%' }), [
+    { label: 'Partidas', value: '0' },
+    { label: 'Presença', value: '0%' },
+    { label: 'Vitórias', value: '—' },
   ]);
   assert.deepEqual(profileCardMetrics({ record: 42, wins: 21, presence: '92%' }), [
     { label: 'Partidas', value: '42' },

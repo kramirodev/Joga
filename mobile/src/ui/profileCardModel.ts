@@ -15,7 +15,7 @@ export const PROFILE_CARD_DESIGN_HEIGHT = 450;
 export const PROFILE_CARD_ASPECT_RATIO = 4 / 5;
 
 /** Coluna sem dado real; nunca preenchemos com número inventado. */
-export const PROFILE_CARD_EMPTY_VALUE = 'Vazio';
+export const PROFILE_CARD_EMPTY_VALUE = '—';
 
 export const PROFILE_CARD_CHECKIN_LABEL = 'Check-in';
 export const PROFILE_CARD_SEE_ALL_LABEL = 'Ver todas →';
@@ -40,6 +40,24 @@ export function profileCardSeasonBadge(seasonLabel: string | null | undefined): 
 /** Rodapé do card: nome do tema atual, inclusive `sem-arte`. */
 export function profileCardThemeLabel(themeId: string | null | undefined): string {
   return cardThemeName(themeId).toUpperCase();
+}
+
+/**
+ * Posição geral do jogador no servidor, compacta no rodapé do card.
+ * `position` nulo nunca vira número: em colocação mostra "EM COLOCAÇÃO" e,
+ * sem estado de ranking, não mostra nada.
+ */
+export function profileCardPositionLabel(input: {
+  position: number | null | undefined;
+  inPlacement: boolean | null | undefined;
+}): string | null {
+  if (input.position != null && Number.isFinite(input.position)) {
+    return `#${Math.trunc(input.position)} GERAL`;
+  }
+  if (input.inPlacement === true) {
+    return 'EM COLOCAÇÃO';
+  }
+  return null;
 }
 
 const SUBDIVISION_LABELS: Record<number, string> = { 1: 'I', 2: 'II', 3: 'III', 4: 'IV' };
@@ -146,7 +164,7 @@ export type ProfileCardMetric = {
   label: string;
   value: string;
 }; /**
- * Três colunas do card. Valor ausente vira "Vazio"; não derivamos vitórias de
+ * Três colunas do card. Valor ausente vira "—"; não derivamos vitórias de
  * sequência nem preenchemos presença que o contrato não devolveu.
  */
 export function profileCardMetrics(input: {

@@ -946,10 +946,14 @@ function Shell() {
     (app.queue.length > 0 || app.matchedEntry !== null || app.queueNotice !== null);
   const compactQueueIndicator = current.id === 'queue' || current.id === 'queue-search';
   const toastBottom = (showTabBar ? TAB_BAR_HEIGHT + 15 : 20) + insets.bottom;
-  // Fonte única do inset inferior: a tab bar já reserva o espaço do sistema.
-  const contentBottomInset = showTabBar
+  // Fonte única do inset inferior da tab bar/sistema. O indicador da fila é
+  // um irmão da pilha de telas: quando ele aparece, a pilha já encolhe na
+  // altura dele. Somar o mesmo inset dentro do `Page` criava uma faixa vazia
+  // alta acima do rodapé (o caso do "Gerenciar passe" na fila).
+  const systemContentBottomInset = showTabBar
     ? TAB_BAR_HEIGHT + TAB_BAR_CONTENT_GAP + insets.bottom
     : insets.bottom;
+  const contentBottomInset = showQueueIndicator ? 0 : systemContentBottomInset;
 
   const [anim] = useState(() => new Animated.Value(1));
 
@@ -1603,7 +1607,12 @@ function Shell() {
                 })
               )}
             </View>
-            {showQueueIndicator ? <QueueIndicator compact={compactQueueIndicator} /> : null}
+            {showQueueIndicator ? (
+              <QueueIndicator
+                compact={compactQueueIndicator}
+                bottomInset={systemContentBottomInset}
+              />
+            ) : null}
             {showTabBar ? (
               <View
                 pointerEvents="box-none"

@@ -246,6 +246,12 @@ type AppValue = {
   setSession: (tokens: Parameters<typeof saveSession>[0]) => Promise<void>;
   signOut: () => Promise<void>;
   setProfile: (profile: Profile | null) => void;
+  /**
+   * Aplica o perfil devolvido por um PUT e atualiza o snapshot do cache.
+   * Sem isso, o próximo `loadProfile` releria o perfil antigo e desfaria a
+   * alteração na tela até o TTL vencer.
+   */
+  applyProfile: (profile: Profile) => void;
   /** Aplica a foto de imediato (upload) e versiona a URL para o cache do aparelho. */
   setAvatar: (next: AvatarMetadata | null) => void;
   setPass: (pass: PassSubscription | null) => void;
@@ -1026,6 +1032,25 @@ export function AppProvider({ children }: PropsWithChildren) {
       return result.data;
     },
     [token, userId, syncCardThemeFromServer, markCacheFailure, cacheApply, noteCacheRead],
+  );
+
+  /**
+   * Aplica o perfil devolvido por um PUT e atualiza o snapshot do cache.
+   * Sem isso, o próximo `loadProfile` releria o perfil antigo e desfaria a
+   * alteração na tela até o TTL vencer.
+   */
+  const applyProfile = useCallback(
+    (next: Profile) => {
+      setProfile(next);
+      if (!userId) {
+        return;
+      }
+      const key = userCacheKey('profile', userId);
+      if (key) {
+        void cache.seed(key, next, CACHE_TTL.profile);
+      }
+    },
+    [userId],
   );
 
   /**
@@ -2602,6 +2627,7 @@ export function AppProvider({ children }: PropsWithChildren) {
       setSession,
       signOut,
       setProfile,
+      applyProfile,
       setAvatar,
       setPass,
       setClan,
@@ -2711,6 +2737,7 @@ export function AppProvider({ children }: PropsWithChildren) {
       setSession,
       signOut,
       setAvatar,
+      applyProfile,
       setQueue,
       loadCatalog,
       loadProfile,

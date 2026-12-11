@@ -14,6 +14,7 @@ import {
   profileCardEloBlock,
   profileCardHeightForWidth,
   profileCardMetrics,
+  profileCardPositionLabel,
   profileCardSeasonBadge,
   profileCardThemeLabel,
   PROFILE_CARD_BADGE_EMPTY_LABEL,
@@ -56,6 +57,8 @@ export type ProfileCardData = {
   winstreak?: number | null;
   /** Posição no clã, quando o backend expõe; ausente = omitir. */
   clanPosition?: number | null;
+  /** Posição geral no servidor (por OP); nula = colocação/ausente. */
+  position?: number | null;
   /** Insígnias equipadas nos quadros do cartão, na ordem dos slots. */
   badges?: string[];
   /** Check-in já formatado ("92%"); ausente = mostrar "—". */
@@ -201,6 +204,10 @@ export function ProfileCard({
   const chrome = profileCardChrome(variant, { badgeSummary, presence, walletLine });
   const seasonBadge = profileCardSeasonBadge(data.seasonLabel);
   const themeLabel = profileCardThemeLabel(requestedCard);
+  const positionLabel = profileCardPositionLabel({
+    position: data.position,
+    inPlacement: data.inPlacement,
+  });
   const metrics = profileCardMetrics({
     record: data.record,
     wins: data.wins,
@@ -693,7 +700,7 @@ export function ProfileCard({
             </View>
           </View>
 
-          {/* 5. Três colunas: valor real ou "Vazio", sem inventar número. */}
+          {/* 5. Três colunas: valor real ou "—" para ausência, sem inventar número. */}
           <View
             style={{
               marginTop: 9,
@@ -884,7 +891,7 @@ export function ProfileCard({
             </View>
           </View>
 
-          {/* 7. Rodapé: nome do tema atual, inclusive "SEM ARTE". */}
+          {/* 7. Rodapé: nome do tema atual e a posição geral, quando existe. */}
           <View
             style={{
               marginTop: 'auto',
@@ -893,32 +900,66 @@ export function ProfileCard({
               paddingTop: 7,
               flexDirection: 'row',
               alignItems: 'center',
-              gap: 6,
+              justifyContent: 'space-between',
+              gap: 8,
             }}
           >
             <View
-              style={{ width: 14, height: 2, borderRadius: 1, backgroundColor: palette.lime }}
-            />
-            <Text
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              maxFontSizeMultiplier={1}
-              style={[
-                artShadow,
-                {
-                  flexShrink: 1,
-                  fontSize: FOOTER_SIZE,
-                  lineHeight: FOOTER_SIZE + 2,
-                  fontWeight: '800',
-                  letterSpacing: 1.1,
-                  textTransform: 'uppercase',
-                  color: artMuted,
-                  includeFontPadding: false,
-                },
-              ]}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 6,
+                flexShrink: 1,
+                minWidth: 0,
+              }}
             >
-              {themeLabel}
-            </Text>
+              <View
+                style={{ width: 14, height: 2, borderRadius: 1, backgroundColor: palette.lime }}
+              />
+              <Text
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                maxFontSizeMultiplier={1}
+                style={[
+                  artShadow,
+                  {
+                    flexShrink: 1,
+                    fontSize: FOOTER_SIZE,
+                    lineHeight: FOOTER_SIZE + 2,
+                    fontWeight: '800',
+                    letterSpacing: 1.1,
+                    textTransform: 'uppercase',
+                    color: artMuted,
+                    includeFontPadding: false,
+                  },
+                ]}
+              >
+                {themeLabel}
+              </Text>
+            </View>
+            {positionLabel ? (
+              <Text
+                numberOfLines={1}
+                maxFontSizeMultiplier={1}
+                accessibilityLabel={`Posição geral: ${positionLabel.replace(' GERAL', '')}`}
+                style={[
+                  artShadow,
+                  {
+                    flexShrink: 0,
+                    fontSize: FOOTER_SIZE,
+                    lineHeight: FOOTER_SIZE + 2,
+                    fontWeight: '800',
+                    letterSpacing: 1.1,
+                    textTransform: 'uppercase',
+                    color: artText,
+                    fontVariant: ['tabular-nums'],
+                    includeFontPadding: false,
+                  },
+                ]}
+              >
+                {positionLabel}
+              </Text>
+            ) : null}
           </View>
         </View>
       </View>
