@@ -4,7 +4,8 @@
  * O backend expõe `division` e `progress` (0..1 dentro da faixa do elo). O app
  * converte para 100 pontos por subdivisão — IV → III → II → I — e 400 por elo.
  * MMR bruto nunca é exibido. Sem `progress`, mostra só o nome do elo; com
- * `provisional`, mostra "EM COLOCAÇÃO" sem subdivisão.
+ * `provisional`, mostra "EM COLOCAÇÃO" sem subdivisão. No ranking, elo,
+ * subdivisão e OP vêm prontos do servidor (`rankingEntryDisplay`).
  */
 export type EloKey = 'iniciado' | 'competidor' | 'campeao' | 'coroado' | 'lenda';
 
@@ -152,4 +153,53 @@ export function eloFromProgress(
       ? null
       : Math.max(0, Math.min(1, progress)) * ELO_POINTS_PER_ELO;
   return eloFromPoints(division, points, provisional);
+}
+
+/** O servidor manda a subdivisão como 1 = I … 4 = IV. */
+const SUBDIVISION_BY_NUMBER: Record<number, (typeof SUBDIVISIONS)[number]> = {
+  1: 'I',
+  2: 'II',
+  3: 'III',
+  4: 'IV',
+};
+
+export type RankingEntryDisplay = {
+  /** "COROADO II" ou "LENDA"; `null` na leitura legada por divisão. */
+  eloLabel: string | null;
+  /** "130 OP"; `null` quando o servidor não trouxe estado de OP. */
+  opLabel: string | null;
+  /** `op=0` e `elo` ausente: jogador antigo, exibido pela divisão legada. */
+  legacy: boolean;
+};
+
+/**
+ * Linha do ranking (ADR 0092 §2.11): elo + subdivisão e OP vêm do servidor.
+ * Nunca derivamos OP de MMR nem inventamos elo: sem estado de OP (`op=0` e
+ * `elo=null`) a tela mantém a leitura legada por `division`.
+ */
+export function rankingEntryDisplay(input: {
+  op: number | null | undefined;
+  elo: string | null | undefined;
+  subdivision: number | null | undefined;
+  inLegend: boolean | null | undefined;
+}): RankingEntryDisplay {
+  const op = input.op != null && Number.isFinite(input.op) ? Math.trunc(input.op) : null;
+  const key = eloForDivision(input.elo);
+  const inLegend = input.inLegend === true;
+  const legacy = (op == null || op === 0) && key === null && !inLegend;
+
+  let eloLabel: string | null = null;
+  if (inLegend) {
+    eloLabel = ELO_LABEL.lenda;
+  } else if (key) {
+    const subdivision =
+      input.subdivision != null ? SUBDIVISION_BY_NUMBER[Math.trunc(input.subdivision)] : null;
+    eloLabel = subdivision && key !== 'lenda' ? `${ELO_LABEL[key]} ${subdivision}` : ELO_LABEL[key];
+  }
+
+  return {
+    eloLabel,
+    opLabel: legacy || op == null ? null : `${op} OP`,
+    legacy,
+  };
 }

@@ -70,7 +70,7 @@ import {
   visibleIncoming,
   visibleOutgoing,
 } from '../state/socialOverlay';
-import { eloFromProgress } from '../state/elo';
+import { eloFromProgress, rankingEntryDisplay } from '../state/elo';
 import { friendChatPreview } from '../state/friendChat';
 import { notificationRouteFor } from '../state/notificationRoutes';
 import {
@@ -4893,6 +4893,10 @@ function Ranking() {
       matches: number;
       avatarUrl?: string | null;
       userId?: string;
+      op: number;
+      elo: string | null;
+      subdivision: number | null;
+      inLegend: boolean;
     }[];
     myRating?: MyRating | null;
     ratingError?: boolean;
@@ -4929,6 +4933,13 @@ function Ranking() {
     myRating?.progress ?? null,
     !!myRating?.provisional,
   );
+  // Elo canônico do servidor no cartão "Você"; o legado só cobre colocação.
+  const myServerElo = rankingEntryDisplay({
+    op: myRating?.op,
+    elo: myRating?.elo,
+    subdivision: myRating?.subdivision,
+    inLegend: myRating?.in_legend,
+  });
 
   useEffect(() => {
     if (!token || !formatId) {
@@ -4962,6 +4973,10 @@ function Ranking() {
               selfAvatarUrl: avatar?.avatar_url,
             }),
             userId: item.user_id,
+            op: item.op,
+            elo: item.elo,
+            subdivision: item.subdivision,
+            inLegend: item.in_legend,
           })),
           myRating: mine.value,
           ratingError: !mine.ok,
@@ -5091,7 +5106,7 @@ function Ranking() {
               {ratingError
                 ? 'Posição indisponível'
                 : hasMatches
-                  ? `${myElo.label}`
+                  ? `${myServerElo.eloLabel ?? myElo.label}`
                   : 'Sem partidas neste formato'}
             </Text>
           </View>
@@ -5234,6 +5249,13 @@ function Ranking() {
                 item.divisionCode ?? item.division,
                 item.divisionProgress ?? null,
               );
+              const serverElo = rankingEntryDisplay({
+                op: item.op,
+                elo: item.elo,
+                subdivision: item.subdivision,
+                inLegend: item.inLegend,
+              });
+              const eloLabel = serverElo.eloLabel ?? elo.label;
               return (
                 <View
                   key={item.position}
@@ -5299,7 +5321,7 @@ function Ranking() {
                           fontVariant: ['tabular-nums'],
                         }}
                       >
-                        {`${elo.label} · ${item.matches} partidas`}
+                        {`${eloLabel} · ${item.matches} partidas`}
                       </Text>
                       {elo.barPercent != null ? (
                         <View style={{ marginTop: 4 }}>
@@ -5317,7 +5339,7 @@ function Ranking() {
                       fontVariant: ['tabular-nums'],
                     }}
                   >
-                    {`${item.matches} jogos`}
+                    {serverElo.opLabel ?? `${item.matches} jogos`}
                   </Text>
                 </View>
               );
