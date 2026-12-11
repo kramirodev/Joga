@@ -2,9 +2,9 @@
 
 O perfil de outro jogador precisa renderizar exatamente o mesmo ``ProfileCard``
 do dono: tema, identidade visual, tier/nível, divisão, temporada, recorde e
-sequência de vitórias. Este módulo lê as fontes já existentes (perfil, visual,
-temporada, rating e estatística) sem criar escrita em rota de leitura e sem
-expor MMR bruto, e-mail, telefone, CPF ou localização.
+sequência de vitórias. Este módulo lê as fontes já existentes (perfil, esporte
+principal, visual, temporada, rating e estatística) sem criar escrita em rota
+de leitura e sem expor MMR bruto, e-mail, telefone, CPF ou localização.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.modules.identity.clock import utcnow
-from app.modules.profile.models import Sport, SportFormat, UserSportProfile
+from app.modules.profile.service import resolve_main_format_id
 from app.modules.ratings.engine import division_for
 from app.modules.ratings.service import RatingService
 from app.modules.season.models import Badge, PlayerBadge, Season, WinStreak
@@ -77,37 +77,17 @@ class PublicCard:
     badges: list[CardBadge]
 
 
-def _primary_format_id(session: Session, user_id: uuid.UUID) -> uuid.UUID | None:
-    """Mesmo formato que o app usa no perfil próprio: o primeiro do jogador.
-
-    Sem modalidade escolhida, cai no primeiro formato ativo do catálogo, como a
-    tela do dono faz antes do onboarding esportivo.
-    """
-
-    format_id = session.scalar(
-        select(UserSportProfile.format_id)
-        .where(UserSportProfile.user_id == user_id)
-        .order_by(UserSportProfile.created_at.asc())
-        .limit(1)
-    )
-    if format_id is not None:
-        return format_id
-    return session.scalar(
-        select(SportFormat.id)
-        .join(Sport, Sport.id == SportFormat.sport_id)
-        .where(SportFormat.active.is_(True), Sport.active.is_(True))
-        .order_by(Sport.name.asc(), SportFormat.name.asc())
-        .limit(1)
-    )
-
-
 def _qualifier(
     session: Session,
     service: RatingService,
     user_id: uuid.UUID,
     season: Season | None,
 ) -> str | None:
-    format_id = _primary_format_id(session, user_id)
+    # Mesmo formato que o perfil próprio exibe: escolha em
+    # ``PUT /me/profile/main-format`` ou fallback determinístico (primeiro
+    # ``UserSportProfile`` ativo por ``created_at, id``). Conta sem esporte
+    # não tem principal e o card fica sem qualificador.
+    format_id = resolve_main_format_id(session, user_id)
     if format_id is None:
         return None
     account = service.account_for(user_id, format_id)

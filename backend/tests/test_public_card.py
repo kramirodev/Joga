@@ -280,6 +280,93 @@ def test_public_card_qualifier_is_provisional_without_rating(
     assert response.json()["card"]["qualifier"] == "PROVISÓRIO"
 
 
+def test_public_card_uses_main_sport_and_switches_with_choice(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    api = api_client(client, db_session)
+    viewer_token = make_token(db_session, add_player(db_session, "VISITANTE PRINCIPAL"))
+    target = add_player(db_session, "CARD PRINCIPAL")
+    target_token = make_token(db_session, target)
+    season = active_season(db_session, utcnow())
+    _, futebol = make_format(db_session, sport_slug="futebol", team_size=5)
+    _, volei = make_format(db_session, sport_slug="volei", team_size=6)
+    db_session.add_all(
+        [
+            UserSportProfile(
+                user_id=target,
+                format_id=futebol.id,
+                level="intermediate",
+                court_preference="ANY",
+                created_at=datetime(2026, 1, 1, 12, 0, tzinfo=UTC),
+            ),
+            UserSportProfile(
+                user_id=target,
+                format_id=volei.id,
+                level="intermediate",
+                court_preference="ANY",
+                created_at=datetime(2026, 1, 2, 12, 0, tzinfo=UTC),
+            ),
+            RatingAccount(
+                user_id=target,
+                format_id=futebol.id,
+                rating=1250.0,
+                rating_deviation=80.0,
+                volatility=0.06,
+                matches_played=5,
+            ),
+            RatingAccount(
+                user_id=target,
+                format_id=volei.id,
+                rating=1650.0,
+                rating_deviation=80.0,
+                volatility=0.06,
+                matches_played=5,
+            ),
+            SeasonPlacement(user_id=target, season_id=season.id, matches_played=5),
+        ]
+    )
+    db_session.commit()
+
+    def card() -> dict[str, object]:
+        response = api.get(f"/api/v1/users/{target}", headers=bearer(viewer_token))
+        assert response.status_code == 200, response.text
+        body: dict[str, object] = response.json()["card"]
+        return body
+
+    # Sem escolha, o card segue o fallback: futebol, o primeiro do jogador.
+    assert card()["qualifier"] == "COMPETIDOR"
+
+    chosen = api.put(
+        "/api/v1/me/profile/main-format",
+        headers=bearer(target_token),
+        json={"format_id": str(volei.id)},
+    )
+    assert chosen.status_code == 200, chosen.text
+    assert card()["qualifier"] == "COROADO"
+
+    # Trocar de principal muda o elo exibido no card.
+    switched = api.put(
+        "/api/v1/me/profile/main-format",
+        headers=bearer(target_token),
+        json={"format_id": str(futebol.id)},
+    )
+    assert switched.status_code == 200, switched.text
+    assert card()["qualifier"] == "COMPETIDOR"
+
+    # Remover o esporte principal limpa a escolha e volta ao fallback.
+    removed = api.put(
+        "/api/v1/me/sports",
+        headers=bearer(target_token),
+        json={"sports": [{"format_id": str(volei.id), "level": "intermediate"}]},
+    )
+    assert removed.status_code == 200, removed.text
+    stored = db_session.get(UserProfile, target)
+    assert stored is not None
+    assert stored.main_format_id is None
+    assert card()["qualifier"] == "COROADO"
+
+
 def test_theme_is_persisted_and_served_publicly(
     client: TestClient,
     db_session: Session,
