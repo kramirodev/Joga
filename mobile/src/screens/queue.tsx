@@ -899,7 +899,7 @@ export function QueueScreen() {
   if (syncing) {
     return (
       <Page title="Buscar partida" sub="Sincronizando suas buscas" onBack={leaveQueue}>
-        <LoadingState label="Sincronizando suas buscas…" />
+        <LoadingState label="Sincronizando suas buscas…" variant="list" />
       </Page>
     );
   }
@@ -1459,7 +1459,7 @@ export function QueueSearch() {
       return (
         <Page brandHeader onBack={leaveSearch}>
           <AuthHead step="Fila de jogo" title="Buscas ativas" />
-          <LoadingState label="Sincronizando suas buscas…" />
+          <LoadingState label="Sincronizando suas buscas…" variant="list" />
         </Page>
       );
     }

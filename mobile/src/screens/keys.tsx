@@ -242,7 +242,7 @@ export function LobbyKeysScreen() {
   if (status === 'loading') {
     return (
       <Page brandHeader title="Chaves de lobby">
-        <LoadingState label="Consultando suas chaves." />
+        <LoadingState label="Consultando suas chaves." variant="cards" />
       </Page>
     );
   }

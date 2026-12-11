@@ -48,6 +48,7 @@ import {
   motionDuration,
   reduced,
   scale,
+  useAnimatedRatio,
   useReducedMotion,
   useSelectionScale,
 } from './motion';
@@ -380,24 +381,41 @@ export function Pill({ children, icon }: PropsWithChildren<{ icon?: IconName }>)
   );
 }
 
-export function Progress({ value, tone }: { value: number; tone?: string }) {
+export function Progress({
+  value,
+  tone,
+  height = 8,
+  trackColor,
+}: {
+  value: number;
+  tone?: string;
+  /** Altura da barra; o padrão continua 8 dp. */
+  height?: number;
+  /** Trilho; sem ele, usa o tom padrão do tema. */
+  trackColor?: string;
+}) {
   const { palette } = useTheme();
   const clamped = Math.max(0, Math.min(100, value));
+  // `scaleX` a partir da esquerda: nenhum frame de layout é pago e o valor não
+  // salta quando o dado chega. No mount e em reduced motion, assume direto.
+  const ratio = useAnimatedRatio(clamped / 100);
   return (
     <View
       style={{
-        height: 8,
+        height,
         borderRadius: 999,
-        backgroundColor: palette.progressTrack,
+        backgroundColor: trackColor ?? palette.progressTrack,
         overflow: 'hidden',
       }}
     >
-      <View
+      <Animated.View
         style={{
           height: '100%',
-          width: `${clamped}%`,
+          width: '100%',
           backgroundColor: tone === 'ink' ? palette.ink : palette.lime,
           borderRadius: 999,
+          transformOrigin: 'left center',
+          transform: [{ scaleX: ratio }],
         }}
       />
     </View>
@@ -1860,33 +1878,34 @@ export function LoadingState({
         {block(22, 58, 999)}
       </View>
       {block(14)}
-      <View
-        style={{
-          flexDirection: 'row',
-          flexWrap: 'wrap',
-          justifyContent: 'space-between',
-          rowGap: 7,
-        }}
-      >
-        {Array.from({ length: 30 }, (_, index) => (
+      <View style={{ gap: 7 }}>
+        {Array.from({ length: 10 }, (_, index) => (
           <View
             key={index}
             style={{
-              width: '18%',
-              height: 54,
-              borderRadius: 10,
-              borderWidth: 1.5,
-              borderColor: palette.lineSubtle,
-              backgroundColor: palette.surface,
+              flexDirection: 'row',
+              justifyContent: index % 2 === 0 ? 'flex-start' : 'flex-end',
             }}
-          />
+          >
+            <View
+              style={{
+                width: '44%',
+                height: 54,
+                borderRadius: 10,
+                borderWidth: 1.5,
+                borderColor: palette.lineSubtle,
+                backgroundColor: palette.surface,
+              }}
+            />
+          </View>
         ))}
       </View>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
         {line('30%')}
         {line('18%')}
       </View>
-      {listCard(3)}
+      {line('92%')}
+      {line('72%')}
     </>
   );
 

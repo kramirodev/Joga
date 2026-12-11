@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { Animated, View } from 'react-native';
 
 import { api } from '../api/client';
 import type {
@@ -12,7 +12,7 @@ import type {
 } from '../api/types';
 import { cache, CACHE_TTL, userCacheKey } from '../cache';
 import { useApp } from '../state/app';
-import { eloFromProgress } from '../state/elo';
+import { eloFromProgress, ELO_ORDER } from '../state/elo';
 import { useTheme, useNav } from '../state/context';
 import { useNetworkSummary } from '../state/useNetworkSummary';
 import { useScreenFocus } from '../state/useScreenFocus';
@@ -57,8 +57,53 @@ import {
   networkWindowLabel,
 } from '../ui/networkSummary';
 import { formatDateShort, formatTime } from '../ui/datetime';
+import { duration, easing, useReducedMotion } from '../ui/motion';
 import { Text } from '../ui/text';
 import type { ScreenDef } from './types';
+
+/**
+ * Sinal Tier 1 de OP/elo: a divisão maior que a última vista no mesmo formato
+ * ganha um pulso local de 1,06 → 1 na tela que já exibe o dado. Rebaixamento e
+ * primeira leitura não animam; reduced motion mostra o texto direto.
+ */
+function EloSignalBadge({ label, rank }: { label: string; rank: number | null }) {
+  const reduceMotion = useReducedMotion();
+  const [pulse] = useState(() => new Animated.Value(1));
+  const previous = useRef<number | null>(rank);
+
+  useEffect(() => {
+    const before = previous.current;
+    previous.current = rank;
+    if (reduceMotion || rank == null || before == null || rank <= before) {
+      pulse.stopAnimation();
+      pulse.setValue(1);
+      return;
+    }
+    pulse.setValue(1);
+    const animation = Animated.sequence([
+      Animated.timing(pulse, {
+        toValue: 1.06,
+        duration: duration.fast,
+        easing: easing.enter,
+        useNativeDriver: true,
+      }),
+      Animated.timing(pulse, {
+        toValue: 1,
+        duration: duration.base,
+        easing: easing.enter,
+        useNativeDriver: true,
+      }),
+    ]);
+    animation.start();
+    return () => animation.stop();
+  }, [pulse, rank, reduceMotion]);
+
+  return (
+    <Animated.View style={{ transform: [{ scale: pulse }] }}>
+      <Badge tone="blue">{label}</Badge>
+    </Animated.View>
+  );
+}
 
 const PERFORMANCE_TABS = ['Resumo', 'Evolução', 'Quadras', 'Passaporte', 'Horários'] as const;
 
@@ -91,7 +136,10 @@ function PerformanceSummary() {
       <Card>
         <Row between>
           <Txt variant="h3">Seu jogo</Txt>
-          <Badge tone="blue">{elo?.label ?? 'Sem divisão'}</Badge>
+          <EloSignalBadge
+            label={elo?.label ?? 'Sem divisão'}
+            rank={elo?.elo ? ELO_ORDER.indexOf(elo.elo) : null}
+          />
         </Row>
         <View style={{ marginTop: 6 }}>
           <Kv label="Partidas" value={String(stats.totals.matches)} />

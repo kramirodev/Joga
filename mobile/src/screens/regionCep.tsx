@@ -272,7 +272,7 @@ export function RegionCep() {
   if (gate === 'checking') {
     return (
       <Page brandHeader title="Busca por CEP">
-        <LoadingState label="Confirmando seu Passe de Elite." />
+        <LoadingState label="Confirmando seu Passe de Elite." variant="cards" />
       </Page>
     );
   }

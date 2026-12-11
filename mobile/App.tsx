@@ -525,6 +525,12 @@ function createStacks(signedIn: boolean): TabStacks {
 /** Telas que não devem aparecer duas vezes na mesma pilha com os mesmos params. */
 const SINGLETON_ROUTES = new Set(['queue-search', 'queue', 'venues', 'lobby-detail']);
 
+/**
+ * Onde o level up pode abrir sozinho. Fora daqui o evento fica pendente até a
+ * Home/trilha aparecer — e nunca interrompe o resgate (`reward-claim*`).
+ */
+const LEVEL_UP_ROUTES = new Set(['home', 'season', 'season-track', 'missions']);
+
 function ScreenLayer({ entry }: { entry: StackEntry }) {
   const def = REGISTRY[entry.id] ?? REGISTRY.welcome;
   return <View style={{ flex: 1 }}>{def.render({ params: entry.params })}</View>;
@@ -874,6 +880,8 @@ function Shell() {
   const signedInRef = useRef(signedIn);
   const tabRef = useRef<TabKey>(tab);
   const phaseRef = useRef<ScreenPhase>('idle');
+  /** Voltar tocado durante uma transição: roda uma vez quando ela termina. */
+  const pendingBackRef = useRef(false);
   const transitionId = useRef(0);
   /** Lobby já levado ao usuário pela precedência global; nunca repete. */
   const handledMatchLobby = useRef<string | null>(null);
@@ -986,10 +994,12 @@ function Shell() {
         const run = Animated.timing(anim, {
           toValue: 1,
           duration: reducedMotion
-            ? motionDuration(duration.medium, true)
+            ? motionDuration(duration.exit, true)
             : nextMotion === 'tab'
-              ? duration.base
-              : duration.medium,
+              ? duration.fast
+              : nextMotion === 'pop'
+                ? duration.exit
+                : duration.medium,
           easing: nextMotion === 'pop' ? easing.exit : easing.enter,
           useNativeDriver: true,
         });
@@ -1225,9 +1235,16 @@ function Shell() {
         beginTransition('enter', 'tab');
       },
       back: () => {
-        if (phaseRef.current !== 'idle' || stack.length <= 1) {
+        if (stack.length <= 1) {
           return;
         }
+        // Nunca descarta o toque: se uma transição está em curso, o voltar
+        // espera ela terminar e roda uma vez (o último toque vale).
+        if (phaseRef.current !== 'idle') {
+          pendingBackRef.current = true;
+          return;
+        }
+        pendingBackRef.current = false;
         const activeTab = tab;
         beginTransition('exit', 'pop', () => {
           if (tabRef.current !== activeTab) {
@@ -1262,6 +1279,53 @@ function Shell() {
     }),
     [current, tab, canGoBack, screen.tab, stack, beginTransition, showToast, startTutorial],
   );
+
+  // Voltar enfileirado: a transição terminou, então o toque perdido acontece.
+  useEffect(() => {
+    if (phase !== 'idle' || !pendingBackRef.current) {
+      return;
+    }
+    if (stack.length <= 1) {
+      pendingBackRef.current = false;
+      return;
+    }
+    pendingBackRef.current = false;
+    nav.back();
+  }, [nav, phase, stack.length]);
+
+  // Level up: uma cerimônia por leitura confirmada, com o intervalo real do
+  // servidor. Só abre em telas de progressão e nunca durante o resgate/tutorial.
+  const levelUpEvent = app.levelUp;
+  const dismissLevelUp = app.dismissLevelUp;
+  useEffect(() => {
+    if (
+      !levelUpEvent ||
+      !app.ready ||
+      !signedIn ||
+      app.suspended ||
+      app.updateRequired ||
+      tutorialIndex !== null ||
+      modal ||
+      phase !== 'idle' ||
+      !LEVEL_UP_ROUTES.has(current.id)
+    ) {
+      return;
+    }
+    dismissLevelUp();
+    nav.go('level-up', { from: levelUpEvent.from, to: levelUpEvent.to });
+  }, [
+    app.ready,
+    app.suspended,
+    app.updateRequired,
+    current.id,
+    dismissLevelUp,
+    levelUpEvent,
+    modal,
+    nav,
+    phase,
+    signedIn,
+    tutorialIndex,
+  ]);
 
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -1440,41 +1504,34 @@ function Shell() {
   };
 
   const screenTransform =
-    reducedMotion || phase === 'idle'
+    reducedMotion || phase === 'idle' || motion === 'tab'
       ? undefined
-      : motion === 'tab'
+      : phase === 'exit'
         ? [
             {
-              translateY: anim.interpolate({
+              translateX: anim.interpolate({
                 inputRange: [0, 1],
-                outputRange: [distance.enter, 0],
+                outputRange: [0, screenWidth],
               }),
             },
           ]
-        : phase === 'exit'
-          ? [
-              {
-                translateX: anim.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [0, screenWidth],
-                }),
-              },
-            ]
-          : [
-              {
-                translateX: anim.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [screenWidth, 0],
-                }),
-              },
-            ];
+        : [
+            {
+              translateX: anim.interpolate({
+                inputRange: [0, 1],
+                outputRange: [screenWidth, 0],
+              }),
+            },
+          ];
 
   const screenOpacity =
     phase === 'idle'
       ? undefined
       : phase === 'exit'
         ? anim.interpolate({ inputRange: [0, 1], outputRange: [1, 0] })
-        : anim.interpolate({ inputRange: [0, 1], outputRange: [0.72, 1] });
+        : motion === 'tab'
+          ? anim.interpolate({ inputRange: [0, 1], outputRange: [0.9, 1] })
+          : anim.interpolate({ inputRange: [0, 1], outputRange: [0.72, 1] });
 
   const topStyle =
     phase === 'idle' ? undefined : { opacity: screenOpacity, transform: screenTransform };

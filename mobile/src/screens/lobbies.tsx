@@ -994,7 +994,7 @@ export function LobbiesScreen({
   if (status === 'loading') {
     return (
       <Page brandHeader title="Lobbies">
-        <LoadingState label="Buscando lobbies abertos." />
+        <LoadingState label="Buscando lobbies abertos." variant="list" />
       </Page>
     );
   }
@@ -1530,7 +1530,7 @@ export function LobbyViewScreen() {
   if (status === 'loading') {
     return (
       <Page brandHeader title="Lobby">
-        <LoadingState label="Buscando o lobby." />
+        <LoadingState label="Buscando o lobby." variant="list" />
       </Page>
     );
   }

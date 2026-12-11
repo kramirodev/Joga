@@ -40,6 +40,7 @@ import {
   saveAccessibility,
   type AccessibilityPreferences,
 } from '../accessibility';
+import { levelUpSignal, missionSignals, seedMissionCodes } from './progression';
 import type {
   Availability,
   AvatarMetadata,
@@ -153,6 +154,13 @@ export type AuthState = {
 /** `force` ignora o TTL: a tela pede atualização mesmo com snapshot fresco. */
 export type RefreshOptions = { force?: boolean };
 
+/**
+ * Evento one-shot de progressão. `id` só existe para keys/animações; o dado
+ * exibido é sempre o intervalo real devolvido pelo servidor.
+ */
+export type LevelUpEvent = { id: number; from: number; to: number };
+export type MissionDoneEvent = { id: number; code: string; xp: number };
+
 type AppValue = {
   ready: boolean;
   hydrated: boolean;
@@ -181,6 +189,15 @@ type AppValue = {
   track: Track | null;
   badges: Badge[];
   missions: Mission[];
+  /**
+   * Sinal one-shot de nível/missão. O shell consome `levelUp` abrindo a
+   * cerimônia; a Home consome `missionDone` no próprio bloco. Nunca são
+   * derivados de XP nem de cache antigo.
+   */
+  levelUp: LevelUpEvent | null;
+  missionDone: MissionDoneEvent | null;
+  dismissLevelUp: () => void;
+  ackMissionDone: () => void;
   matches: MatchSummary[];
   /** Entradas `waiting` confirmadas pelo servidor (contrato 0057). */
   queue: QueueEntry[];
@@ -353,6 +370,17 @@ export function AppProvider({ children }: PropsWithChildren) {
   const [track, setTrack] = useState<Track | null>(null);
   const [badges, setBadges] = useState<Badge[]>([]);
   const [missions, setMissions] = useState<Mission[]>([]);
+  const [levelUp, setLevelUp] = useState<LevelUpEvent | null>(null);
+  const [missionDone, setMissionDone] = useState<MissionDoneEvent | null>(null);
+  const progressSignalRef = useRef<{ userId: string | null; level: number }>({
+    userId: null,
+    level: 0,
+  });
+  const missionSignalRef = useRef<{ userId: string | null; seen: Set<string> }>({
+    userId: null,
+    seen: new Set<string>(),
+  });
+  const signalSeq = useRef(0);
   const [matches, setMatches] = useState<MatchSummary[]>([]);
   const [queue, setQueueState] = useState<QueueEntry[]>([]);
   const [matchedEntry, setMatchedEntry] = useState<QueueEntry | null>(null);
@@ -722,6 +750,8 @@ export function AppProvider({ children }: PropsWithChildren) {
   }, [token, commitQueueSnapshot, queueCacheKey]);
 
   const clearQueueNotice = useCallback(() => setQueueNotice(null), []);
+  const dismissLevelUp = useCallback(() => setLevelUp(null), []);
+  const ackMissionDone = useCallback(() => setMissionDone(null), []);
 
   const setSession = useCallback(async (tokens: Parameters<typeof saveSession>[0]) => {
     const stored = await saveSession(tokens);
@@ -746,6 +776,10 @@ export function AppProvider({ children }: PropsWithChildren) {
     setTrack(null);
     setBadges([]);
     setMissions([]);
+    setLevelUp(null);
+    setMissionDone(null);
+    progressSignalRef.current = { userId: null, level: 0 };
+    missionSignalRef.current = { userId: null, seen: new Set<string>() };
     setMatches([]);
     setQueue([], null);
     setRatings({});
@@ -2449,6 +2483,54 @@ export function AppProvider({ children }: PropsWithChildren) {
 
   const hydrated = !token || hydratedToken === token;
 
+  // Nível: primeiro aplicado da sessão semeia; só uma leitura posterior, maior,
+  // vira evento. Cache antigo, mesmo nível e correção para baixo não celebram.
+  useEffect(() => {
+    if (!userId || !progress) {
+      return;
+    }
+    const state = progressSignalRef.current;
+    if (state.userId !== userId) {
+      progressSignalRef.current = { userId, level: progress.level };
+      return;
+    }
+    const signal = levelUpSignal(state.level, progress.level);
+    if (signal) {
+      signalSeq.current += 1;
+      const id = signalSeq.current;
+      setLevelUp((current) =>
+        current
+          ? { id, from: Math.min(current.from, signal.from), to: signal.to }
+          : { id, ...signal },
+      );
+      progressSignalRef.current = { userId, level: progress.level };
+      return;
+    }
+    if (progress.level > 0 && progress.level !== state.level) {
+      progressSignalRef.current = { userId, level: progress.level };
+    }
+  }, [progress, userId]);
+
+  // Missão: semeia na primeira lista real da sessão; depois só transição
+  // `false → true` (reset semanal devolve false e libera a próxima).
+  useEffect(() => {
+    if (!userId || missions.length === 0) {
+      return;
+    }
+    const state = missionSignalRef.current;
+    if (state.userId !== userId) {
+      missionSignalRef.current = { userId, seen: seedMissionCodes(missions) };
+      return;
+    }
+    const result = missionSignals(state.seen, missions);
+    missionSignalRef.current = { userId, seen: result.seen };
+    const first = result.events[0];
+    if (first) {
+      signalSeq.current += 1;
+      setMissionDone({ id: signalSeq.current, code: first.code, xp: first.xp });
+    }
+  }, [missions, userId]);
+
   const value = useMemo<AppValue>(
     () => ({
       ready,
@@ -2473,6 +2555,10 @@ export function AppProvider({ children }: PropsWithChildren) {
       track,
       badges,
       missions,
+      levelUp,
+      missionDone,
+      dismissLevelUp,
+      ackMissionDone,
       matches,
       queue,
       matchedEntry,
@@ -2578,6 +2664,10 @@ export function AppProvider({ children }: PropsWithChildren) {
       track,
       badges,
       missions,
+      levelUp,
+      missionDone,
+      dismissLevelUp,
+      ackMissionDone,
       matches,
       queue,
       matchedEntry,

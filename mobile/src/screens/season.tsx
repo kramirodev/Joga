@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { Animated, Pressable, View } from 'react-native';
 
 import { api } from '../api/client';
 import type { Track, TrackLevel } from '../api/types';
 import { useEntryPerf } from '../perf/useEntryPerf';
 import { useApp } from '../state/app';
 import { useNav, useTheme } from '../state/context';
+import { rewardClaimPayload } from '../state/progression';
 import { trailSummary } from '../state/trailSummary';
 import {
   Badge,
@@ -29,6 +30,7 @@ import {
 import { cents, dateOnly, number } from '../ui/datetime';
 import { Kicker, Muted, ScreenHero, SectionTitle } from '../ui/editorial';
 import { Icon } from '../ui/icons';
+import { duration, easing, useAnimatedRatio, useReducedMotion } from '../ui/motion';
 import {
   SEASON_PASS_PENDING_LABEL,
   seasonPassEntryLabel,
@@ -628,6 +630,9 @@ function SeasonTrack() {
   const [trailHeight, setTrailHeight] = useState(0);
   const currentLevel = level ?? 0;
   const levels = useMemo(() => buildTrackLevels(track, currentLevel), [track, currentLevel]);
+  // A linha da trilha é `scaleY` a partir do topo: acompanha o XP sem animar
+  // altura e sem salto quando o dado muda.
+  const trailRatio = useAnimatedRatio(Math.min(100, percent) / 100);
 
   const openLevel = (levelNumber: number, itemTrack?: string, xpRequired?: number) => {
     if (levelNumber > currentLevel + 1) {
@@ -844,7 +849,7 @@ function SeasonTrack() {
               backgroundColor: palette.lineStrong,
             }}
           />
-          <View
+          <Animated.View
             pointerEvents="none"
             style={{
               position: 'absolute',
@@ -852,8 +857,10 @@ function SeasonTrack() {
               top: 12,
               width: 2,
               marginLeft: -1,
-              height: Math.max(2, ((trailHeight - 24) * Math.min(100, percent)) / 100),
+              height: Math.max(2, trailHeight - 24),
               backgroundColor: palette.lime,
+              transformOrigin: 'center top',
+              transform: [{ scaleY: trailRatio }],
             }}
           />
           {levels.map((item, index) => {
@@ -1035,6 +1042,91 @@ function SeasonTrack() {
   );
 }
 
+function useCeremony() {
+  const reduceMotion = useReducedMotion();
+  const [settle] = useState(() => new Animated.Value(0));
+  const [seal] = useState(() => new Animated.Value(0));
+  const [sealScale] = useState(() => new Animated.Value(1.2));
+  const [details] = useState(() => new Animated.Value(0));
+  const [actions] = useState(() => new Animated.Value(0));
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    if (reduceMotion) {
+      settle.setValue(1);
+      seal.setValue(1);
+      sealScale.setValue(1);
+      details.setValue(1);
+      actions.setValue(1);
+      const immediate = setTimeout(() => setReady(true), 0);
+      return () => clearTimeout(immediate);
+    }
+    settle.setValue(0);
+    seal.setValue(0);
+    sealScale.setValue(1.2);
+    details.setValue(0);
+    actions.setValue(0);
+    // A preferência do sistema começa "reduzida" até responder; ao virar
+    // movimento normal, as ações voltam a ficar desabilitadas até aparecerem.
+    const reset = setTimeout(() => setReady(false), 0);
+    // Cerimônia de ~1,3 s: assentamento, selo (com antecipação), o que entrou,
+    // ações. Só opacity/transform, driver nativo; nenhum loop.
+    const run = Animated.parallel([
+      Animated.timing(settle, {
+        toValue: 1,
+        duration: 200,
+        easing: easing.enter,
+        useNativeDriver: true,
+      }),
+      Animated.sequence([
+        Animated.delay(300),
+        Animated.timing(seal, {
+          toValue: 1,
+          duration: duration.fast,
+          easing: easing.enter,
+          useNativeDriver: true,
+        }),
+      ]),
+      Animated.sequence([
+        Animated.delay(300),
+        Animated.timing(sealScale, {
+          toValue: 1,
+          duration: 200,
+          easing: easing.enter,
+          useNativeDriver: true,
+        }),
+      ]),
+      Animated.sequence([
+        Animated.delay(700),
+        Animated.timing(details, {
+          toValue: 1,
+          duration: duration.fast,
+          easing: easing.enter,
+          useNativeDriver: true,
+        }),
+      ]),
+      Animated.sequence([
+        Animated.delay(1200),
+        Animated.timing(actions, {
+          toValue: 1,
+          duration: duration.fast,
+          easing: easing.enter,
+          useNativeDriver: true,
+        }),
+      ]),
+    ]);
+    run.start();
+    const timer = setTimeout(() => setReady(true), 1200);
+    return () => {
+      run.stop();
+      clearTimeout(reset);
+      clearTimeout(timer);
+    };
+  }, [actions, details, reduceMotion, seal, sealScale, settle]);
+
+  return { settle, seal, sealScale, details, actions, ready };
+}
+
 function RewardClaim() {
   const nav = useNav();
   const { session, track, loadSeason } = useApp();
@@ -1048,18 +1140,24 @@ function RewardClaim() {
   const [busy, setBusy] = useState(false);
   const claim = async () => {
     setBusy(true);
-    if (session) {
-      try {
-        await api.progress.claim(session.accessToken, level);
-        await loadSeason();
-      } catch {
-        nav.toast('Não foi possível resgatar agora.');
-        setBusy(false);
-        return;
-      }
+    if (!session) {
+      setBusy(false);
+      nav.replace('reward-claimed', { level, itemName, track: itemTrack, freeTickets: 0 });
+      return;
     }
-    setBusy(false);
-    nav.replace('reward-claimed');
+    try {
+      // O POST devolve o `TrackLevel` já concedido. A cerimônia usa essa
+      // resposta e não espera a recarga da temporada (4 GETs) para navegar.
+      const claimed = await api.progress.claim(session.accessToken, level);
+      void loadSeason({ force: true }).catch(() => undefined);
+      nav.replace(
+        'reward-claimed',
+        rewardClaimPayload(claimed, { level, itemName, track: itemTrack }),
+      );
+    } catch {
+      nav.toast('Não foi possível resgatar agora.');
+      setBusy(false);
+    }
   };
   return (
     <Page brandHeader title="Recompensa">
@@ -1093,18 +1191,148 @@ function RewardClaim() {
 }
 
 function RewardClaimed() {
+  const nav = useNav();
+  const { settle, seal, sealScale, details, actions, ready } = useCeremony();
+  const level = typeof nav.params.level === 'number' ? nav.params.level : null;
+  const itemName =
+    typeof nav.params.itemName === 'string' && nav.params.itemName.length > 0
+      ? nav.params.itemName
+      : 'Recompensa da temporada';
+  const itemTrack = nav.params.track === 'pass' ? 'pass' : 'free';
+  const freeTickets = typeof nav.params.freeTickets === 'number' ? nav.params.freeTickets : 0;
+  const entry =
+    freeTickets > 0
+      ? `${itemName} · ${freeTickets} ${freeTickets === 1 ? 'ingresso' : 'ingressos'}`
+      : itemName;
   return (
-    <Page brandHeader title="Recompensa">
-      <StateScreen
-        icon="check"
-        title="Recompensa resgatada"
-        text="A recompensa foi para o seu inventário."
-        actions={
-          <Btn tone="primary" go="inventory">
-            Ver inventário
-          </Btn>
-        }
-      />
+    <Page
+      brandHeader
+      title="Recompensa"
+      rightNode={
+        <TextBtn muted onPress={() => nav.back()}>
+          Pular
+        </TextBtn>
+      }
+    >
+      <Animated.View
+        style={{
+          opacity: settle,
+          transform: [
+            {
+              translateY: settle.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }),
+            },
+          ],
+        }}
+      >
+        <Card tone="lime" style={{ alignItems: 'center', padding: 22 }}>
+          {level != null ? <Badge tone="lime">NÍVEL {level}</Badge> : null}
+          <Animated.View
+            style={{
+              alignItems: 'center',
+              marginTop: level != null ? 10 : 0,
+              opacity: seal,
+              transform: [{ scale: sealScale }],
+            }}
+          >
+            <Txt
+              variant="display"
+              align="center"
+              style={{ fontSize: 30, lineHeight: 32, marginBottom: 4 }}
+            >
+              {itemName}
+            </Txt>
+            <Txt variant="tiny" align="center">
+              Item de temporada · {itemTrack === 'pass' ? 'Passe de Elite' : 'Grátis'}
+            </Txt>
+          </Animated.View>
+        </Card>
+      </Animated.View>
+
+      <Animated.View style={{ opacity: details, gap: 20 }}>
+        <Card>
+          <Kv label="Entrou na conta" value={entry} />
+          <Kv
+            label="Origem"
+            value={itemTrack === 'pass' ? 'Trilha do Passe de Elite' : 'Trilha gratuita'}
+          />
+          <Kv label="Onde ver" value="Inventário" />
+        </Card>
+      </Animated.View>
+
+      <Animated.View style={{ opacity: actions, gap: 8 }}>
+        <Btn tone="primary" onPress={() => nav.replace('inventory')} disabled={!ready}>
+          Ver no inventário
+        </Btn>
+        <Btn tone="ghost" onPress={() => nav.back()} disabled={!ready}>
+          Voltar à trilha
+        </Btn>
+      </Animated.View>
+    </Page>
+  );
+}
+
+function LevelUpCeremony() {
+  const nav = useNav();
+  const { settle, seal, sealScale, details, actions, ready } = useCeremony();
+  const from = typeof nav.params.from === 'number' ? nav.params.from : null;
+  const to = typeof nav.params.to === 'number' ? nav.params.to : null;
+  return (
+    <Page
+      brandHeader
+      title="Novo nível"
+      rightNode={
+        <TextBtn muted onPress={() => nav.back()}>
+          Pular
+        </TextBtn>
+      }
+    >
+      <Animated.View
+        style={{
+          opacity: settle,
+          transform: [
+            {
+              translateY: settle.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }),
+            },
+          ],
+        }}
+      >
+        <Card tone="ink" style={{ alignItems: 'center', padding: 22, gap: 8 }}>
+          <Animated.View
+            style={{ alignItems: 'center', opacity: seal, transform: [{ scale: sealScale }] }}
+          >
+            <Txt
+              variant="display"
+              color="onInk"
+              align="center"
+              style={{ fontSize: 56, lineHeight: 58 }}
+            >
+              {to != null ? `NÍVEL ${to}` : 'NOVO NÍVEL'}
+            </Txt>
+          </Animated.View>
+          {from != null && to != null ? (
+            <Txt variant="tiny" color="softOnInk">
+              {`de ${from} para ${to}`}
+            </Txt>
+          ) : null}
+        </Card>
+      </Animated.View>
+
+      <Animated.View style={{ opacity: details, gap: 20 }}>
+        <Card>
+          <Kv label="Nível anterior" value={from != null ? String(from) : '—'} />
+          <Kv label="Nível atual" value={to != null ? String(to) : '—'} />
+          <Kv label="Onde ver" value="Trilha da temporada" />
+        </Card>
+      </Animated.View>
+
+      <Animated.View style={{ opacity: actions, gap: 8 }}>
+        <Btn tone="primary" onPress={() => nav.replace('season-track')} disabled={!ready}>
+          Ver trilha
+        </Btn>
+        <Btn tone="ghost" onPress={() => nav.back()} disabled={!ready}>
+          Agora não
+        </Btn>
+      </Animated.View>
     </Page>
   );
 }
@@ -1321,7 +1549,7 @@ function Inventory() {
   if (status === 'loading') {
     return (
       <Page brandHeader title="Inventário" sub="Itens que você resgatou nesta temporada.">
-        <LoadingState label="Buscando seus itens." />
+        <LoadingState label="Buscando seus itens." variant="list" />
       </Page>
     );
   }
@@ -1538,6 +1766,7 @@ export const seasonScreens: ScreenDef[] = [
   },
   { id: 'reward-claim', tab: 'jogar', render: () => <RewardClaim /> },
   { id: 'reward-claimed', tab: 'jogar', render: () => <RewardClaimed /> },
+  { id: 'level-up', tab: 'jogar', parent: 'home', render: () => <LevelUpCeremony /> },
   { id: 'level-locked-xp', tab: 'jogar', render: () => <LevelLockedXp /> },
   { id: 'item-locked-pass', tab: 'jogar', render: () => <ItemLockedPass /> },
   { id: 'missions', tab: 'jogar', render: () => <Missions /> },
