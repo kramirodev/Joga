@@ -10,6 +10,7 @@ import {
   useState,
 } from 'react';
 import {
+  ActivityIndicator,
   Animated,
   KeyboardAvoidingView,
   Platform,
@@ -388,7 +389,7 @@ export function Progress({
   trackColor,
 }: {
   value: number;
-  tone?: string;
+  tone?: 'ink' | 'lime' | 'orange' | 'blue' | 'green' | 'red';
   /** Altura da barra; o padrão continua 8 dp. */
   height?: number;
   /** Trilho; sem ele, usa o tom padrão do tema. */
@@ -399,6 +400,19 @@ export function Progress({
   // `scaleX` a partir da esquerda: nenhum frame de layout é pago e o valor não
   // salta quando o dado chega. No mount e em reduced motion, assume direto.
   const ratio = useAnimatedRatio(clamped / 100);
+  // O tom pedido pela tela é respeitado; sem tom, a barra continua de marca.
+  const fill =
+    tone === 'ink'
+      ? palette.ink
+      : tone === 'orange'
+        ? palette.orange
+        : tone === 'blue'
+          ? palette.blue
+          : tone === 'green'
+            ? palette.green
+            : tone === 'red'
+              ? palette.red
+              : palette.lime;
   return (
     <View
       style={{
@@ -412,7 +426,7 @@ export function Progress({
         style={{
           height: '100%',
           width: '100%',
-          backgroundColor: tone === 'ink' ? palette.ink : palette.lime,
+          backgroundColor: fill,
           borderRadius: 999,
           transformOrigin: 'left center',
           transform: [{ scaleX: ratio }],
@@ -487,6 +501,7 @@ export function Btn({
   small,
   block,
   onPress,
+  busy,
   ...action
 }: PropsWithChildren<
   ActionProps & {
@@ -495,12 +510,15 @@ export function Btn({
     small?: boolean;
     block?: boolean;
     onPress?: () => void;
+    /** Operação em andamento: trava o duplo toque e mostra progresso real. */
+    busy?: boolean;
   }
 >) {
   const { palette, dark, largeTargets } = useTheme();
   const run = useAction();
   const inRow = useContext(BtnRowContext);
-  const textColor = action.disabled
+  const disabled = !!action.disabled || !!busy;
+  const textColor = disabled
     ? palette.muted
     : tone === 'primary' || tone === 'danger'
       ? palette.brandInk
@@ -519,13 +537,13 @@ export function Btn({
   }
   // Desabilitado vira uma placa neutra legível (texto `muted` sobre
   // `surface3`): opacidade baixa apagava o texto e parecia defeito.
-  const disabledNeutral = !!action.disabled;
+  const disabledNeutral = disabled;
   return (
     <Pressable
-      disabled={action.disabled}
+      disabled={disabled}
       onPress={() => run(action, onPress)}
       accessibilityRole="button"
-      accessibilityState={{ disabled: !!action.disabled }}
+      accessibilityState={{ disabled, busy: !!busy }}
       style={({ pressed }) => ({
         width: inRow ? undefined : block ? '100%' : small ? undefined : '100%',
         flex: inRow ? 1 : undefined,
@@ -534,8 +552,8 @@ export function Btn({
         borderWidth: 0,
         borderColor: 'transparent',
         backgroundColor: disabledNeutral ? palette.surface3 : backgroundColor,
-        opacity: action.disabled ? 1 : pressed ? 0.9 : 1,
-        transform: pressed && !action.disabled ? [{ scale: scale.button }] : [],
+        opacity: disabled ? 1 : pressed ? 0.9 : 1,
+        transform: pressed && !disabled ? [{ scale: scale.button }] : [],
         paddingHorizontal: small ? 16 : 20,
         flexDirection: 'row',
         alignItems: 'center',
@@ -543,7 +561,11 @@ export function Btn({
         gap: 8,
       })}
     >
-      {icon ? <Icon name={icon} size={17} color={textColor} /> : null}
+      {busy ? (
+        <ActivityIndicator size="small" color={textColor} />
+      ) : icon ? (
+        <Icon name={icon} size={17} color={textColor} />
+      ) : null}
       <Text
         numberOfLines={1}
         adjustsFontSizeToFit

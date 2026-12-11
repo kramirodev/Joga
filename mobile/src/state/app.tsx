@@ -2506,7 +2506,9 @@ export function AppProvider({ children }: PropsWithChildren) {
       progressSignalRef.current = { userId, level: progress.level };
       return;
     }
-    if (progress.level > 0 && progress.level !== state.level) {
+    if (progress.level !== state.level) {
+      // Correção para baixo (ou leitura real depois de cache) atualiza a
+      // memória sem celebrar; sem isso, 0 → N viraria uma festa falsa.
       progressSignalRef.current = { userId, level: progress.level };
     }
   }, [progress, userId]);

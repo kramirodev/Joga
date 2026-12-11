@@ -6,8 +6,14 @@ import type { Track, TrackLevel } from '../api/types';
 import { useEntryPerf } from '../perf/useEntryPerf';
 import { useApp } from '../state/app';
 import { useNav, useTheme } from '../state/context';
-import { rewardClaimPayload } from '../state/progression';
-import { trailSummary } from '../state/trailSummary';
+import { isRewardLevel, nextTrackReward, rewardClaimPayload } from '../state/progression';
+import type { TrackReward } from '../state/progression';
+import {
+  levelPercent,
+  levelProgressLabel,
+  seasonSnapshot,
+  trailSummary,
+} from '../state/trailSummary';
 import {
   Badge,
   Btn,
@@ -16,6 +22,7 @@ import {
   Chip,
   ChipRow,
   EmptyState,
+  InlineNotice,
   Kv,
   ListRow,
   LoadingState,
@@ -64,6 +71,8 @@ type TrackRow = {
   available: boolean;
   freeTickets: number;
   milestone: boolean;
+  /** Entrega item ou ingressos; XP puro é checkpoint, não recompensa. */
+  hasReward: boolean;
 };
 
 /**
@@ -81,6 +90,7 @@ function buildTrackLevels(track: Track | null, level: number): TrackRow[] {
       available: item.available,
       freeTickets: item.free_tickets,
       milestone: MILESTONES.includes(item.level),
+      hasReward: isRewardLevel(item),
     }));
   }
   return Array.from({ length: 30 }, (_, index) => {
@@ -95,15 +105,49 @@ function buildTrackLevels(track: Track | null, level: number): TrackRow[] {
       available: n === level,
       freeTickets: 0,
       milestone: MILESTONES.includes(n),
+      hasReward: !!definition?.[1],
     };
   });
 }
 
-/** Texto de uma linha da trilha (item, ingressos ou XP), sem inventar. */
+/** Texto de uma linha da trilha (item, ingressos ou checkpoint de XP). */
 function trackRowTitle(item: TrackRow): string {
   if (item.item) return item.item;
-  if (item.freeTickets > 0) return `${item.freeTickets} ingressos`;
-  return `+${number(item.xpRequired)} XP`;
+  if (item.freeTickets > 0) {
+    return item.freeTickets === 1 ? '1 ingresso' : `${item.freeTickets} ingressos`;
+  }
+  return 'Checkpoint de XP';
+}
+
+/** XP que falta para o nível abrir, a partir do XP total do servidor. */
+function missingXpFor(item: TrackRow, xp: number): number {
+  return Math.max(0, item.xpRequired - Math.max(0, xp));
+}
+
+/** Estado honesto de uma linha: nada é "Disponível" se não entrega nada. */
+function trackRowStatus(item: TrackRow, xp: number): string {
+  if (item.claimed) return 'Resgatado';
+  const missing = missingXpFor(item, xp);
+  if (missing > 0) return `Faltam ${number(missing)} XP`;
+  if (!item.hasReward) return 'Alcançado';
+  return item.available ? 'Disponível' : 'Liberado ao resgatar';
+}
+
+/** Nome da recompensa real (item ou ingressos), nunca "Bônus de XP". */
+function rewardTitle(reward: TrackReward | null): string {
+  if (!reward) {
+    return 'Recompensa da temporada';
+  }
+  if (reward.itemName) {
+    return reward.itemName;
+  }
+  if (reward.freeTickets === 1) {
+    return '1 ingresso';
+  }
+  if (reward.freeTickets > 1) {
+    return `${reward.freeTickets} ingressos`;
+  }
+  return 'Recompensa da temporada';
 }
 
 function useSeasonData() {
@@ -136,14 +180,15 @@ function useSeasonData() {
       .catch(() => setFailed(true))
       .finally(() => setLoaded(true));
   };
-  // Mesma regra da Home (Q-32): nível 0/negativo é ausência de dado, nunca um
-  // número para exibir.
-  const trail = trailSummary(track, progress?.level, progress?.xp_total ?? track?.xp_total);
+  // Uma leitura só (a mais recente) alimenta nível e XP; nunca mistura as duas.
+  const snapshot = seasonSnapshot(track, progress);
+  const trail = trailSummary(track, snapshot.level, snapshot.xp, snapshot.nextXp);
   const xp = trail.xp ?? 0;
   const level = trail.level;
   const tier = progress?.tier ?? 'Ouro';
   const maxXp = track?.levels[track.levels.length - 1]?.xp_required ?? 4500;
   const percent = Math.min(100, Math.round((xp / Math.max(1, maxXp)) * 100));
+  const nextPercent = levelPercent(trail);
   const days = progress
     ? Math.max(0, Math.ceil((new Date(progress.season.ends_at).getTime() - now) / 86_400_000))
     : 0;
@@ -152,6 +197,8 @@ function useSeasonData() {
     progress,
     track,
     missions,
+    trail,
+    nextPercent,
     xp,
     level,
     tier,
@@ -167,8 +214,21 @@ function useSeasonData() {
 
 function Season() {
   const nav = useNav();
-  const { progress, xp, level, maxXp, percent, days, loaded, failed, retry, missions, track } =
-    useSeasonData();
+  const {
+    progress,
+    trail,
+    nextPercent,
+    xp,
+    level,
+    maxXp,
+    percent,
+    days,
+    loaded,
+    failed,
+    retry,
+    missions,
+    track,
+  } = useSeasonData();
   const { palette } = useTheme();
   const {
     badges,
@@ -234,9 +294,16 @@ function Season() {
   });
   const passPending = passEntryLabel === SEASON_PASS_PENDING_LABEL;
   const claimedLevels = levels.filter((item) => item.claimed).length;
-  const nextLevels = levels
-    .filter((item) => !item.claimed && item.level >= (level ?? 0))
-    .slice(0, 3);
+  // A prévia da Home mostra as próximas recompensas reais; checkpoints de XP
+  // aparecem na trilha completa, não como se fossem prêmio.
+  const upcomingRewards = levels.filter(
+    (item) => !item.claimed && item.hasReward && item.level >= (level ?? 0),
+  );
+  const nextLevels = (
+    upcomingRewards.length
+      ? upcomingRewards
+      : levels.filter((item) => !item.claimed && item.level >= (level ?? 0))
+  ).slice(0, 3);
   return (
     <Page
       brandHeader
@@ -319,7 +386,7 @@ function Season() {
                   fontVariant: ['tabular-nums'],
                 }}
               >
-                {level != null ? Math.min(totalLevels, level + 1) : '—'}
+                {trail.nextLevel != null ? trail.nextLevel : '—'}
               </Text>
             </View>
           </View>
@@ -351,7 +418,9 @@ function Season() {
                 fontVariant: ['tabular-nums'],
               }}
             >
-              {`${number(xp)} / ${number(maxXp)} XP`}
+              {trail.levelSpan != null
+                ? `${number(trail.levelXp ?? 0)} / ${number(trail.levelSpan)} XP`
+                : `${number(xp)} / ${number(maxXp)} XP`}
             </Text>
             <Text
               style={{
@@ -361,14 +430,31 @@ function Season() {
                 fontVariant: ['tabular-nums'],
               }}
             >
-              {`Faltam ${number(Math.max(0, maxXp - xp))} XP`}
+              {trail.nextLevel != null
+                ? `Faltam ${number(trail.xpToNext ?? 0)} XP`
+                : 'Nível máximo da temporada'}
             </Text>
           </View>
-          <Progress value={percent} tone="ink" />
+          <Progress
+            value={nextPercent ?? (trail.nextLevel == null ? 100 : 0)}
+            tone="ink"
+            height={4}
+            trackColor={palette.lineStrong}
+          />
           <Text style={{ fontSize: 12.5, lineHeight: 18, color: palette.muted }}>
-            {level != null
-              ? `Alcance o Nível ${Math.min(totalLevels, level + 1)} para liberar novas recompensas da temporada.`
-              : 'Alcance o próximo nível para liberar novas recompensas da temporada.'}
+            {trail.nextLevel != null
+              ? `Alcance o Nível ${trail.nextLevel} para liberar novas recompensas da temporada.`
+              : 'Você alcançou o nível máximo desta temporada.'}
+          </Text>
+          <Text
+            style={{
+              fontSize: 12,
+              lineHeight: 16,
+              color: palette.muted,
+              fontVariant: ['tabular-nums'],
+            }}
+          >
+            {`Temporada: ${number(xp)} de ${number(maxXp)} XP · ${percent}%`}
           </Text>
         </TutorialAnchor>
       </View>
@@ -387,10 +473,15 @@ function Season() {
         >
           {nextLevels.length ? (
             nextLevels.map((item, index) => (
-              <View
+              <Pressable
                 key={item.level}
-                accessibilityLabel={`Nível ${item.level}, ${trackRowTitle(item)}`}
-                style={{
+                onPress={() => nav.go('season-track')}
+                accessibilityRole="button"
+                accessibilityLabel={`Nível ${item.level}, ${trackRowTitle(item)}, ${trackRowStatus(
+                  item,
+                  xp,
+                )}`}
+                style={({ pressed }) => ({
                   paddingVertical: 12,
                   borderTopWidth: index === 0 ? 0 : 1,
                   borderTopColor: palette.line,
@@ -398,7 +489,8 @@ function Season() {
                   alignItems: 'center',
                   justifyContent: 'space-between',
                   gap: 12,
-                }}
+                  opacity: pressed ? 0.7 : 1,
+                })}
               >
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Text
@@ -415,23 +507,24 @@ function Season() {
                   <Text style={{ fontSize: 12.5, lineHeight: 17, color: palette.muted }}>
                     {`Nível ${item.level} · ${
                       item.track === 'pass' ? 'Passe de Elite' : 'Grátis'
-                    }${item.milestone ? ' · marco' : ''}${
+                    } · abre com ${number(item.xpRequired)} XP${
                       item.freeTickets > 0 && item.item ? ` · +${item.freeTickets} ingressos` : ''
                     }`}
                   </Text>
                 </View>
                 <Text
+                  numberOfLines={1}
                   style={{
                     fontSize: 12,
                     lineHeight: 16,
                     fontWeight: '700',
-                    color: item.available ? palette.ink : palette.muted,
+                    color: item.available || item.claimed ? palette.ink : palette.muted,
                     fontVariant: ['tabular-nums'],
                   }}
                 >
-                  {item.available ? 'Disponível' : `#${String(item.level).padStart(2, '0')}`}
+                  {trackRowStatus(item, xp)}
                 </Text>
-              </View>
+              </Pressable>
             ))
           ) : (
             <Text
@@ -624,7 +717,7 @@ function SeasonTrack() {
   const nav = useNav();
   const { palette } = useTheme();
   const { seasonPass } = useApp();
-  const { track, xp, level, percent, progress, maxXp, days, loaded, failed, retry } =
+  const { track, trail, nextPercent, xp, level, percent, progress, days, loaded, failed, retry } =
     useSeasonData();
   const hasPass = seasonPass ? seasonPass.active : !!track?.has_pass;
   const [trailHeight, setTrailHeight] = useState(0);
@@ -634,27 +727,34 @@ function SeasonTrack() {
   // altura e sem salto quando o dado muda.
   const trailRatio = useAnimatedRatio(Math.min(100, percent) / 100);
 
-  const openLevel = (levelNumber: number, itemTrack?: string, xpRequired?: number) => {
-    if (levelNumber > currentLevel + 1) {
+  const openLevel = (levelNumber: number) => {
+    const definition = levels.find((item) => item.level === levelNumber);
+    if (!definition) {
+      return;
+    }
+    if (definition.claimed) {
+      nav.toast(`Nível ${levelNumber} já foi resgatado.`);
+      return;
+    }
+    if (!definition.available && xp < definition.xpRequired) {
       nav.go('level-locked-xp', {
         level: levelNumber,
-        xpRequired: xpRequired ?? levelNumber * 150,
+        xpRequired: definition.xpRequired,
       });
       return;
     }
-    const definition = levels.find((item) => item.level === levelNumber);
-    if (itemTrack === 'pass' && !hasPass) {
+    if (definition.track === 'pass' && !hasPass) {
       nav.go('item-locked-pass', {
         level: levelNumber,
-        item: definition?.item ?? undefined,
+        item: definition.item ?? undefined,
       });
       return;
     }
-    if (definition?.item) {
-      nav.go('reward-claim', { level: levelNumber });
+    if (definition.hasReward) {
+      nav.go('reward-claim', { level: levelNumber, xpRequired: definition.xpRequired });
       return;
     }
-    nav.toast(`Nível ${levelNumber} concluído.`);
+    nav.toast(`Nível ${levelNumber} alcançado. Sem item neste nível.`);
   };
 
   if (!loaded) {
@@ -682,12 +782,23 @@ function SeasonTrack() {
     );
   }
 
-  // Uma regra só para o rótulo e o botão: o nível que o servidor marcou como
-  // disponível; sem ele, o próximo nível. Nunca "#24" no texto e "#23" no CTA.
-  const claimable = levels.find((item) => item.available && !item.claimed);
-  const seasonComplete = !claimable && level != null && level >= levels.length;
-  const nextRewardLevel = claimable?.level ?? Math.min(levels.length, currentLevel + 1);
-  const nextReward = levels.find((item) => item.level === nextRewardLevel);
+  // Uma regra só para o rótulo e o botão: a próxima recompensa real (item ou
+  // ingressos) ainda não resgatada. Checkpoints de XP não são recompensas e o
+  // botão nunca finge resgatar algo que não existe.
+  const nextReward = nextTrackReward(
+    levels.map((item) => ({
+      level: item.level,
+      xp_required: item.xpRequired,
+      item_name: item.item,
+      free_tickets: item.freeTickets,
+      track: item.track,
+      claimed: item.claimed,
+      available: item.available,
+    })),
+    xp,
+  );
+  const seasonComplete = !nextReward;
+  const rewardClaimable = !!nextReward?.available;
   return (
     <Page
       brandHeader
@@ -762,8 +873,20 @@ function SeasonTrack() {
                 fontVariant: ['tabular-nums'],
               }}
             >
-              {`${level != null ? `Nível ${level}` : 'Nível —'} · ${number(xp)} / ${number(maxXp)} XP`}
+              {levelProgressLabel(trail, number)}
             </Text>
+            {trail.nextLevel != null && trail.xpToNext != null ? (
+              <Text
+                style={{
+                  fontSize: 12,
+                  lineHeight: 16,
+                  color: palette.muted,
+                  fontVariant: ['tabular-nums'],
+                }}
+              >
+                {`Faltam ${number(trail.xpToNext)} XP para o nível ${trail.nextLevel}`}
+              </Text>
+            ) : null}
           </View>
           <View
             style={{
@@ -778,7 +901,11 @@ function SeasonTrack() {
             </Text>
           </View>
         </View>
-        <Progress value={percent} />
+        <Progress
+          value={nextPercent ?? (trail.nextLevel == null ? 100 : 0)}
+          height={4}
+          trackColor={palette.lineStrong}
+        />
         <View
           style={{
             borderTopWidth: 1,
@@ -792,34 +919,58 @@ function SeasonTrack() {
         >
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={{ fontSize: 12, lineHeight: 16, color: palette.muted }}>
-              {seasonComplete ? 'Trilha completa' : `Próxima recompensa (#${nextRewardLevel})`}
+              {seasonComplete
+                ? 'Trilha completa'
+                : `Próxima recompensa (#${String(nextReward.level).padStart(2, '0')})`}
             </Text>
             <Text
               numberOfLines={1}
               style={{ fontSize: 13, lineHeight: 18, fontWeight: '800', color: palette.ink }}
             >
               {seasonComplete
-                ? 'Você resgatou tudo nesta temporada.'
-                : nextReward
-                  ? trackRowTitle(nextReward)
-                  : 'Bônus de XP'}
+                ? 'Você resgatou todas as recompensas da temporada.'
+                : rewardTitle(nextReward)}
             </Text>
+            {!seasonComplete && !rewardClaimable ? (
+              <Text
+                style={{
+                  fontSize: 12,
+                  lineHeight: 16,
+                  color: palette.muted,
+                  fontVariant: ['tabular-nums'],
+                }}
+              >
+                {`Abre no nível ${nextReward.level} · faltam ${number(nextReward.missingXp)} XP`}
+              </Text>
+            ) : null}
           </View>
-          {seasonComplete ? null : (
-            <Btn
-              small
-              block={false}
-              tone="primary"
-              onPress={() =>
-                openLevel(
-                  nextRewardLevel,
-                  nextReward?.item ? nextReward.track : undefined,
-                  nextReward?.xpRequired,
-                )
-              }
-            >
-              {`Resgatar #${String(nextRewardLevel).padStart(2, '0')}`}
+          {seasonComplete ? null : rewardClaimable ? (
+            <Btn small block={false} tone="primary" onPress={() => openLevel(nextReward.level)}>
+              {`Resgatar #${String(nextReward.level).padStart(2, '0')}`}
             </Btn>
+          ) : (
+            <View
+              style={{
+                minHeight: 40,
+                justifyContent: 'center',
+                paddingHorizontal: 14,
+                borderRadius: 999,
+                backgroundColor: palette.surface3,
+              }}
+              accessibilityState={{ disabled: true }}
+            >
+              <Text
+                style={{
+                  fontSize: 13,
+                  lineHeight: 17,
+                  fontWeight: '800',
+                  color: palette.muted,
+                  fontVariant: ['tabular-nums'],
+                }}
+              >
+                {`Faltam ${number(nextReward.missingXp)} XP`}
+              </Text>
+            </View>
           )}
         </View>
       </Card>
@@ -866,14 +1017,15 @@ function SeasonTrack() {
           {levels.map((item, index) => {
             const isLeft = index % 2 === 0;
             const claimed = item.claimed;
-            const available = !claimed && item.available;
+            // XP do servidor é monotônico; a flag `available` pode estar em cache.
+            const available = !claimed && (item.available || xp >= item.xpRequired);
+            const rewardAvailable = available && item.hasReward;
+            const status = trackRowStatus(item, xp);
             const card = (
               <Pressable
-                onPress={() =>
-                  openLevel(item.level, item.item ? item.track : undefined, item.xpRequired)
-                }
+                onPress={() => openLevel(item.level)}
                 accessibilityRole="button"
-                accessibilityLabel={`Nível ${item.level}${item.item ? `, ${item.item}` : ''}`}
+                accessibilityLabel={`Nível ${item.level}, ${trackRowTitle(item)}, ${status}`}
                 style={({ pressed }) => ({
                   width: '100%',
                   borderRadius: 14,
@@ -943,18 +1095,7 @@ function SeasonTrack() {
                   </Text>
                 ) : null}
                 <View style={{ paddingTop: 2, alignItems: isLeft ? 'flex-end' : 'flex-start' }}>
-                  {claimed ? (
-                    <Text
-                      style={{
-                        fontSize: 12,
-                        lineHeight: 16,
-                        fontWeight: '700',
-                        color: palette.muted,
-                      }}
-                    >
-                      Resgatado
-                    </Text>
-                  ) : available ? (
+                  {rewardAvailable ? (
                     <View
                       style={{
                         paddingHorizontal: 8,
@@ -980,10 +1121,11 @@ function SeasonTrack() {
                         fontSize: 12,
                         lineHeight: 16,
                         fontWeight: '700',
-                        color: palette.muted,
+                        color: claimed || available ? palette.ink : palette.muted,
+                        fontVariant: ['tabular-nums'],
                       }}
                     >
-                      Bloqueado
+                      {status}
                     </Text>
                   )}
                 </View>
@@ -1129,20 +1271,41 @@ function useCeremony() {
 
 function RewardClaim() {
   const nav = useNav();
-  const { session, track, loadSeason } = useApp();
+  const { session, track, progress, loadSeason } = useApp();
   const paramLevel = typeof nav.params.level === 'number' ? nav.params.level : null;
-  const availableLevel = track?.levels.find((item) => item.available)?.level;
-  const level = paramLevel ?? availableLevel ?? 24;
-  const trackItem = track?.levels.find((item) => item.level === level);
-  const definition = ITEM_DEFS.find(([itemLevel]) => itemLevel === level);
-  const itemName = trackItem?.item_name ?? definition?.[1] ?? 'Recompensa';
+  const paramXpRequired = typeof nav.params.xpRequired === 'number' ? nav.params.xpRequired : null;
+  const trackItem =
+    paramLevel != null ? track?.levels.find((item) => item.level === paramLevel) : null;
+  const level = paramLevel ?? trackItem?.level ?? null;
+  const definition = level != null ? ITEM_DEFS.find(([itemLevel]) => itemLevel === level) : null;
+  const itemName =
+    trackItem?.item_name?.trim() ||
+    definition?.[1] ||
+    ((trackItem?.free_tickets ?? 0) > 0 ? 'Ingressos da temporada' : null);
   const itemTrack = trackItem?.track ?? definition?.[2] ?? 'free';
+  const xp = Math.max(progress?.xp_total ?? 0, track?.xp_total ?? 0);
+  const xpRequired = trackItem?.xp_required ?? paramXpRequired;
+  const missingXp = xpRequired != null ? Math.max(0, xpRequired - xp) : null;
+  // O servidor é a única fonte do direito ao resgate. Sem trilha carregada,
+  // usa o XP/limiar conhecidos; nunca deixa resgatar no escuro.
+  const canClaim =
+    level != null &&
+    !!itemName &&
+    (trackItem
+      ? !trackItem.claimed && (trackItem.available || (missingXp != null && missingXp === 0))
+      : missingXp != null && missingXp === 0);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
   const claim = async () => {
+    if (!canClaim || level == null || !itemName || busy) {
+      return;
+    }
     setBusy(true);
+    setError(null);
     if (!session) {
       setBusy(false);
-      nav.replace('reward-claimed', { level, itemName, track: itemTrack, freeTickets: 0 });
+      setError('Entre na sua conta para resgatar a recompensa.');
       return;
     }
     try {
@@ -1150,15 +1313,67 @@ function RewardClaim() {
       // resposta e não espera a recarga da temporada (4 GETs) para navegar.
       const claimed = await api.progress.claim(session.accessToken, level);
       void loadSeason({ force: true }).catch(() => undefined);
-      nav.replace(
-        'reward-claimed',
-        rewardClaimPayload(claimed, { level, itemName, track: itemTrack }),
-      );
+      nav.replace('reward-claimed', {
+        ...rewardClaimPayload(claimed, { level, itemName, track: itemTrack }),
+        ticketsOnly: itemName === 'Ingressos da temporada',
+      });
     } catch {
-      nav.toast('Não foi possível resgatar agora.');
+      // Reversão honesta: o botão volta ao normal e a tela diz o motivo.
       setBusy(false);
+      setError('Não foi possível resgatar agora. Nada foi cobrado nem creditado. Tente de novo.');
     }
   };
+
+  if (level == null || !itemName) {
+    return (
+      <Page brandHeader title="Recompensa">
+        <StateScreen
+          icon="medal"
+          title="Recompensa indisponível"
+          text="Esta recompensa não faz parte da temporada atual. Volte para a trilha e escolha um nível."
+          actions={
+            <Btn tone="primary" go="season-track">
+              Ver a trilha
+            </Btn>
+          }
+        />
+      </Page>
+    );
+  }
+
+  if (!canClaim) {
+    return (
+      <Page brandHeader title="Recompensa">
+        <StateScreen
+          icon="lock"
+          title={missingXp != null ? `Faltam ${number(missingXp)} XP` : 'Recompensa bloqueada'}
+          text={
+            missingXp != null
+              ? `O nível ${level} abre com ${number(xpRequired ?? 0)} XP. Jogue partidas, complete missões e visite quadras novas para chegar lá.`
+              : 'A recompensa deste nível não está liberada na sua conta.'
+          }
+          actions={
+            <>
+              <Btn tone="primary" onPress={() => nav.go('queue', { mode: 'casual' })}>
+                Jogar para ganhar XP
+              </Btn>
+              <Btn tone="ghost" back>
+                Voltar à trilha
+              </Btn>
+            </>
+          }
+        />
+        <Progress
+          value={
+            missingXp != null && xpRequired
+              ? Math.min(100, Math.round((xp / Math.max(1, xpRequired)) * 100))
+              : 0
+          }
+        />
+      </Page>
+    );
+  }
+
   return (
     <Page brandHeader title="Recompensa">
       <Card tone="lime" style={{ alignItems: 'center', padding: 22 }}>
@@ -1179,11 +1394,16 @@ function RewardClaim() {
         <Kv label="Estado" value="Disponível para resgate" />
         <Kv label="Expira" value="Fim da temporada" />
       </Card>
-      <Notice tone="blue" icon="info">
-        Itens gratuitos são creditados automaticamente no fechamento; itens do Passe de Elite exigem
-        resgate manual.
-      </Notice>
-      <Btn tone="primary" onPress={claim} disabled={busy}>
+      {error ? (
+        <InlineNotice tone="orange" icon="alert">
+          {error}
+        </InlineNotice>
+      ) : (
+        <Notice tone="blue" icon="info">
+          O item entra na sua conta só depois da confirmação do servidor.
+        </Notice>
+      )}
+      <Btn tone="primary" onPress={() => void claim()} busy={busy}>
         {busy ? 'Resgatando…' : 'Resgatar recompensa'}
       </Btn>
     </Page>
@@ -1200,10 +1420,13 @@ function RewardClaimed() {
       : 'Recompensa da temporada';
   const itemTrack = nav.params.track === 'pass' ? 'pass' : 'free';
   const freeTickets = typeof nav.params.freeTickets === 'number' ? nav.params.freeTickets : 0;
+  const ticketsOnly = nav.params.ticketsOnly === true;
   const entry =
-    freeTickets > 0
+    freeTickets > 0 && !ticketsOnly
       ? `${itemName} · ${freeTickets} ${freeTickets === 1 ? 'ingresso' : 'ingressos'}`
-      : itemName;
+      : freeTickets > 0
+        ? `${freeTickets} ${freeTickets === 1 ? 'ingresso' : 'ingressos'} na carteira`
+        : itemName;
   return (
     <Page
       brandHeader
@@ -1255,13 +1478,17 @@ function RewardClaimed() {
             label="Origem"
             value={itemTrack === 'pass' ? 'Trilha do Passe de Elite' : 'Trilha gratuita'}
           />
-          <Kv label="Onde ver" value="Inventário" />
+          <Kv label="Onde ver" value={ticketsOnly ? 'Carteira' : 'Inventário'} />
         </Card>
       </Animated.View>
 
       <Animated.View style={{ opacity: actions, gap: 8 }}>
-        <Btn tone="primary" onPress={() => nav.replace('inventory')} disabled={!ready}>
-          Ver no inventário
+        <Btn
+          tone="primary"
+          onPress={() => nav.replace(ticketsOnly ? 'wallet' : 'inventory')}
+          disabled={!ready}
+        >
+          {ticketsOnly ? 'Ver na carteira' : 'Ver no inventário'}
         </Btn>
         <Btn tone="ghost" onPress={() => nav.back()} disabled={!ready}>
           Voltar à trilha
@@ -1339,11 +1566,11 @@ function LevelUpCeremony() {
 
 function LevelLockedXp() {
   const nav = useNav();
-  const { progress } = useApp();
+  const { progress, track } = useApp();
   const level = typeof nav.params.level === 'number' ? nav.params.level : 25;
   const xpRequired =
     typeof nav.params.xpRequired === 'number' ? nav.params.xpRequired : level * 150;
-  const xp = progress?.xp_total ?? 0;
+  const xp = Math.max(progress?.xp_total ?? 0, track?.xp_total ?? 0);
   const missing = Math.max(0, xpRequired - xp);
   const percent = Math.min(100, Math.round((xp / Math.max(1, xpRequired)) * 100));
   return (

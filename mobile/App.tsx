@@ -538,10 +538,12 @@ function ScreenLayer({ entry }: { entry: StackEntry }) {
 
 function Toast({
   message,
+  tone = 'info',
   onHide,
   bottom,
 }: {
   message: string;
+  tone?: 'info' | 'success' | 'error';
   onHide: () => void;
   bottom: number;
 }) {
@@ -599,6 +601,7 @@ function Toast({
       }}
     >
       <View
+        accessibilityLiveRegion={tone === 'error' ? 'assertive' : 'polite'}
         style={{
           backgroundColor: dark ? palette.surface3 : palette.ink,
           borderWidth: 1.5,
@@ -608,11 +611,22 @@ function Toast({
           paddingHorizontal: 14.5,
           paddingVertical: 9.5,
           maxWidth: '100%',
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 8,
         }}
       >
+        {tone !== 'info' ? (
+          <Icon
+            name={tone === 'success' ? 'check' : 'alert'}
+            size={15}
+            color={tone === 'success' ? palette.green : palette.red}
+          />
+        ) : null}
         <Text
           maxFontSizeMultiplier={1.3}
           style={{
+            flexShrink: 1,
             fontSize: 13,
             fontWeight: '700',
             color: dark ? palette.ink : palette.onInk,
@@ -863,7 +877,11 @@ function Shell() {
   const [tabStacks, setTabStacks] = useState<TabStacks>(() => createStacks(signedIn));
   const [tab, setTab] = useState<TabKey>('jogar');
   const [modal, setModal] = useState<{ id: string; onConfirm?: () => void } | null>(null);
-  const [toast, setToast] = useState<{ message: string; id: number } | null>(null);
+  const [toast, setToast] = useState<{
+    message: string;
+    id: number;
+    tone: 'info' | 'success' | 'error';
+  } | null>(null);
   const toastSeq = useRef(0);
   const [tutorialRun, setTutorialRun] = useState<{ userId: string; index: number } | null>(null);
   /** Chave lida por conta; `version: null` = nunca viu. */
@@ -873,9 +891,9 @@ function Shell() {
   }>({ userId: null, version: null });
   /** Evita reabrir na mesma sessão mesmo se a gravação local falhar. */
   const tutorialDoneRef = useRef(false);
-  const showToast = useCallback((message: string) => {
+  const showToast = useCallback((message: string, tone: 'info' | 'success' | 'error' = 'info') => {
     toastSeq.current += 1;
-    setToast({ message, id: toastSeq.current });
+    setToast({ message, tone, id: toastSeq.current });
   }, []);
   const signedInRef = useRef(signedIn);
   const tabRef = useRef<TabKey>(tab);
@@ -1272,8 +1290,8 @@ function Shell() {
         beginTransition('enter', 'tab');
       },
       openModal: (id, onConfirm) => setModal({ id, onConfirm }),
-      toast: (message) => {
-        showToast(message);
+      toast: (message, tone) => {
+        showToast(message, tone);
       },
       startTutorial,
     }),
@@ -1607,6 +1625,7 @@ function Shell() {
             <Toast
               key={toast.id}
               message={toast.message}
+              tone={toast.tone}
               bottom={toastBottom}
               onHide={() =>
                 setToast((currentToast) => (currentToast?.id === toast.id ? null : currentToast))
