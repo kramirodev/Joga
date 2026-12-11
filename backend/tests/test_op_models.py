@@ -90,6 +90,15 @@ def test_lenda_has_no_subdivision(db_session: Session) -> None:
     assert loaded.lenda is True
 
 
+def test_lenda_flag_must_match_elo(db_session: Session) -> None:
+    _assert_constraint_violation(
+        db_session, _state(db_session, elo="INICIADO", subdivision=4, lenda=True)
+    )
+    _assert_constraint_violation(
+        db_session, _state(db_session, elo="LENDA", subdivision=None, lenda=False)
+    )
+
+
 @pytest.mark.parametrize("subdivision", [0, 5])
 def test_subdivision_must_be_between_1_and_4(db_session: Session, subdivision: int) -> None:
     _assert_constraint_violation(
@@ -173,3 +182,52 @@ def test_events_without_match_are_not_unique(db_session: Session) -> None:
         select(OpEvent).where(OpEvent.user_id == user_id, OpEvent.match_id.is_(None))
     ).all()
     assert len(events) == 2
+
+
+def test_event_types_coexist_for_the_same_match(db_session: Session) -> None:
+    match, users, _, sport_format = build_match(db_session)
+    season_id = _season_id(db_session)
+    common = {
+        "user_id": users[0],
+        "format_id": sport_format.id,
+        "season_id": season_id,
+        "match_id": match.id,
+        "delta": 0,
+        "op_after": 0,
+    }
+    db_session.add(OpEvent(event_type="ranked_match", **common))
+    db_session.add(OpEvent(event_type="legend_enter", **common))
+    db_session.commit()
+
+    events = db_session.scalars(
+        select(OpEvent).where(OpEvent.match_id == match.id, OpEvent.user_id == users[0])
+    ).all()
+    assert {event.event_type for event in events} == {"ranked_match", "legend_enter"}
+
+    duplicate = OpEvent(event_type="legend_enter", **common)
+    with pytest.raises(IntegrityError):
+        with db_session.begin_nested():
+            db_session.add(duplicate)
+            db_session.flush()
+
+
+def test_season_reset_is_unique_per_user_season_format(db_session: Session) -> None:
+    user_id = make_user(db_session)
+    _, sport_format = make_format(db_session)
+    season_id = _season_id(db_session)
+    common = {
+        "user_id": user_id,
+        "format_id": sport_format.id,
+        "season_id": season_id,
+        "match_id": None,
+        "event_type": "season_reset",
+        "delta": 0,
+        "op_after": 0,
+    }
+    db_session.add(OpEvent(**common))
+    db_session.flush()
+
+    with pytest.raises(IntegrityError):
+        with db_session.begin_nested():
+            db_session.add(OpEvent(**common))
+            db_session.flush()
