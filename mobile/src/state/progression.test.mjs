@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  isRewardLevel,
   levelUpSignal,
   missionSignals,
+  nextTrackReward,
   rewardClaimPayload,
   seedMissionCodes,
 } from './progression.ts';
@@ -21,8 +23,13 @@ test('progressão: mesmo nível, nível zero e correção para baixo não geram 
   assert.equal(levelUpSignal(24, 24), null);
   assert.equal(levelUpSignal(24, 0), null);
   assert.equal(levelUpSignal(24, 23), null);
-  // 0 é ausência de dado; a primeira leitura real não é level up.
-  assert.equal(levelUpSignal(0, 23), null);
+});
+
+test('progressão: nível 0 é real e 0 → 1 é a primeira subida', () => {
+  // Conta nova nasce no nível 0; o primeiro XP abre o nível 1 e merece sinal.
+  assert.deepEqual(levelUpSignal(0, 1), { from: 0, to: 1 });
+  // Semeia na primeira leitura, como qualquer outro nível.
+  assert.equal(levelUpSignal(null, 0), null);
 });
 
 test('progressão: missão já concluída na primeira leitura não celebra', () => {
@@ -95,4 +102,81 @@ test('progressão: payload cai no nome já conhecido e zera ingressos negativos'
   assert.equal(payload.itemCode, null);
   assert.equal(payload.track, 'pass');
   assert.equal(payload.freeTickets, 0);
+});
+
+function rewardRow(overrides = {}) {
+  return {
+    level: 1,
+    xp_required: 150,
+    item_name: null,
+    free_tickets: 0,
+    track: 'free',
+    claimed: false,
+    available: false,
+    ...overrides,
+  };
+}
+
+test('recompensa: XP puro é checkpoint, não recompensa', () => {
+  assert.equal(isRewardLevel(rewardRow({ level: 1 })), false);
+  assert.equal(isRewardLevel(rewardRow({ level: 4, item_name: 'Emote Joinha' })), true);
+  assert.equal(isRewardLevel(rewardRow({ level: 5, free_tickets: 1 })), true);
+  assert.equal(isRewardLevel(rewardRow({ level: 6, item_name: '   ' })), false);
+});
+
+test('recompensa: pula checkpoints e devolve a próxima recompensa real bloqueada', () => {
+  const next = nextTrackReward(
+    [
+      rewardRow({ level: 1 }),
+      rewardRow({ level: 2 }),
+      rewardRow({ level: 3 }),
+      rewardRow({ level: 4, xp_required: 600, item_name: 'Emote Joinha' }),
+      rewardRow({ level: 5, xp_required: 750, free_tickets: 1 }),
+    ],
+    0,
+  );
+  assert.deepEqual(next, {
+    level: 4,
+    itemName: 'Emote Joinha',
+    freeTickets: 0,
+    track: 'free',
+    xpRequired: 600,
+    missingXp: 600,
+    available: false,
+  });
+});
+
+test('recompensa: liberada quando o XP alcança o nível e o servidor marca available', () => {
+  const next = nextTrackReward(
+    [
+      rewardRow({ level: 4, xp_required: 600, item_name: 'Emote Joinha', available: true }),
+      rewardRow({ level: 5, xp_required: 750, free_tickets: 1 }),
+    ],
+    640,
+  );
+  assert.equal(next?.level, 4);
+  assert.equal(next?.missingXp, 0);
+  assert.equal(next?.available, true);
+});
+
+test('recompensa: XP do servidor já alcançado libera mesmo com flag em cache', () => {
+  const next = nextTrackReward(
+    [rewardRow({ level: 4, xp_required: 600, item_name: 'Emote Joinha', available: false })],
+    640,
+  );
+  assert.equal(next?.available, true);
+  assert.equal(next?.missingXp, 0);
+});
+
+test('recompensa: sem recompensa pendente devolve null', () => {
+  assert.equal(
+    nextTrackReward(
+      [
+        rewardRow({ level: 4, item_name: 'Emote', claimed: true }),
+        rewardRow({ level: 5, free_tickets: 1, claimed: true }),
+      ],
+      4500,
+    ),
+    null,
+  );
 });

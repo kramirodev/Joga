@@ -4875,6 +4875,7 @@ function ClanRanking() {
 }
 
 function Ranking() {
+  const nav = useNav();
   const { palette } = useTheme();
   const { session, primaryFormatId, loadRating, clan, visualCatalog, avatar } = useApp();
   const token = session?.accessToken ?? null;
@@ -4907,7 +4908,10 @@ function Ranking() {
     data?: ClanRankingData;
   } | null>(null);
   const [retryTick, setRetryTick] = useState(0);
-  const requestSeq = useRef(0);
+  // Sequências separadas: a resposta de clãs não pode invalidar a de jogadores
+  // (antes, trocar de aba durante a carga deixava o ranking preso no skeleton).
+  const playerSeq = useRef(0);
+  const clanSeq = useRef(0);
 
   const formatId = useMemo(() => {
     if (selected && formats.some((format) => format.id === selected)) {
@@ -4945,7 +4949,7 @@ function Ranking() {
     if (!token || !formatId) {
       return;
     }
-    const run = ++requestSeq.current;
+    const run = ++playerSeq.current;
     Promise.all([
       api.ratings.ranking(token, formatId, 20),
       loadRating(formatId)
@@ -4953,7 +4957,7 @@ function Ranking() {
         .catch(() => ({ ok: false as const, value: null })),
     ])
       .then(([ranking, mine]) => {
-        if (run !== requestSeq.current) {
+        if (run !== playerSeq.current) {
           return;
         }
         setResult({
@@ -4983,7 +4987,7 @@ function Ranking() {
         });
       })
       .catch(() => {
-        if (run !== requestSeq.current) {
+        if (run !== playerSeq.current) {
           return;
         }
         setResult({ key: requestKey, status: 'error' });
@@ -5003,17 +5007,17 @@ function Ranking() {
     if (tab !== 'Clãs' || !token || !formatId) {
       return;
     }
-    const run = ++requestSeq.current;
+    const run = ++clanSeq.current;
     api.clans
       .ranking(token, formatId, 20)
       .then((response) => {
-        if (run !== requestSeq.current) {
+        if (run !== clanSeq.current) {
           return;
         }
         setClanResult({ key: clanRequestKey, status: 'ready', data: response });
       })
       .catch(() => {
-        if (run !== requestSeq.current) {
+        if (run !== clanSeq.current) {
           return;
         }
         setClanResult({ key: clanRequestKey, status: 'error' });
@@ -5198,13 +5202,18 @@ function Ranking() {
             <Pressable
               key={item}
               onPress={() => setTab(item)}
-              accessibilityRole="button"
+              accessibilityRole="tab"
               accessibilityState={{ selected: active }}
+              accessibilityLabel={`Ranking por ${item.toLowerCase()}`}
+              hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
               style={({ pressed }) => ({
+                minHeight: 44,
+                justifyContent: 'flex-end',
+                paddingTop: 10,
                 paddingBottom: 10,
                 borderBottomWidth: 2,
                 borderBottomColor: active ? palette.ink : 'transparent',
-                opacity: pressed ? 0.7 : 1,
+                opacity: pressed ? 0.6 : 1,
               })}
             >
               <Text
@@ -5240,11 +5249,18 @@ function Ranking() {
           <EmptyState
             title="Ranking vazio"
             text="Jogadores aparecem aqui depois das primeiras partidas ranqueadas neste formato."
+            actions={
+              <Btn tone="primary" onPress={() => nav.go('queue', { mode: 'ranked' })}>
+                Buscar partida ranqueada
+              </Btn>
+            }
           />
         ) : (
           <View style={{ borderBottomWidth: 1, borderBottomColor: palette.line }}>
             {entries.map((item) => {
-              const mine = myRating?.position === item.position;
+              const selfId = session?.userId ?? null;
+              const mine =
+                selfId != null ? item.userId === selfId : myRating?.position === item.position;
               const elo = eloFromProgress(
                 item.divisionCode ?? item.division,
                 item.divisionProgress ?? null,
@@ -5256,23 +5272,42 @@ function Ranking() {
                 inLegend: item.inLegend,
               });
               const eloLabel = serverElo.eloLabel ?? elo.label;
+              // Linha clicável: abre o perfil público do jogador quando o
+              // servidor mandou o id. Sem id, a linha continua informativa.
+              const openProfile = item.userId
+                ? () =>
+                    mine
+                      ? nav.go('profile-me')
+                      : nav.go('profile-other', { userId: item.userId, name: item.name })
+                : undefined;
+              const rowStyle = (pressed: boolean) =>
+                ({
+                  paddingVertical: 12,
+                  paddingHorizontal: mine ? 12 : 0,
+                  marginHorizontal: mine ? -12 : 0,
+                  borderTopWidth: 1,
+                  borderTopColor: palette.line,
+                  borderLeftWidth: mine ? 4 : 0,
+                  borderLeftColor: mine ? palette.ink : 'transparent',
+                  backgroundColor: mine ? palette.surface2 : 'transparent',
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 12,
+                  opacity: pressed ? 0.72 : 1,
+                }) as const;
               return (
-                <View
+                <Pressable
                   key={item.position}
-                  style={{
-                    paddingVertical: 12,
-                    paddingHorizontal: mine ? 12 : 0,
-                    marginHorizontal: mine ? -12 : 0,
-                    borderTopWidth: 1,
-                    borderTopColor: palette.line,
-                    borderLeftWidth: mine ? 4 : 0,
-                    borderLeftColor: mine ? palette.ink : 'transparent',
-                    backgroundColor: mine ? palette.surface2 : 'transparent',
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 12,
-                  }}
+                  onPress={openProfile}
+                  disabled={!openProfile}
+                  accessibilityRole={openProfile ? 'button' : undefined}
+                  accessibilityLabel={
+                    openProfile
+                      ? `Abrir perfil de ${item.name}, posição ${item.position}`
+                      : undefined
+                  }
+                  style={({ pressed }) => rowStyle(pressed && !!openProfile)}
                 >
                   <View
                     style={{
@@ -5329,19 +5364,19 @@ function Ranking() {
                         </View>
                       ) : null}
                     </View>
+                    <Text
+                      style={{
+                        fontSize: 12,
+                        lineHeight: 16,
+                        fontWeight: '700',
+                        color: palette.muted,
+                        fontVariant: ['tabular-nums'],
+                      }}
+                    >
+                      {serverElo.opLabel ?? `${item.matches} jogos`}
+                    </Text>
                   </View>
-                  <Text
-                    style={{
-                      fontSize: 12,
-                      lineHeight: 16,
-                      fontWeight: '700',
-                      color: palette.muted,
-                      fontVariant: ['tabular-nums'],
-                    }}
-                  >
-                    {serverElo.opLabel ?? `${item.matches} jogos`}
-                  </Text>
-                </View>
+                </Pressable>
               );
             })}
           </View>

@@ -18,8 +18,9 @@ export function levelUpSignal(previous: number | null, next: number): LevelUpSig
   if (previous == null || !Number.isFinite(next) || next <= 0) {
     return null;
   }
-  // Nível 0 é ausência de dado; 0 → 23 é chegada de dado, não level up.
-  if (!Number.isFinite(previous) || previous <= 0 || next <= previous) {
+  // Nível 0 é um nível real (conta nova), mas ainda não é evento: a primeira
+  // leitura da sessão semeia. 0 → 1 é subida de verdade e celebra.
+  if (!Number.isFinite(previous) || previous < 0 || next <= previous) {
     return null;
   }
   return { from: previous, to: next };
@@ -77,5 +78,58 @@ export function rewardClaimPayload(
     itemCode: claimed.item_code,
     track: claimed.track || fallback.track,
     freeTickets: Math.max(0, claimed.free_tickets ?? 0),
+  };
+}
+
+export type TrackReward = {
+  level: number;
+  itemName: string | null;
+  freeTickets: number;
+  track: string;
+  xpRequired: number;
+  /** XP que falta para este nível abrir; 0 quando já abriu. */
+  missingXp: number;
+  /** O servidor já liberou o resgate deste nível. */
+  available: boolean;
+};
+
+type TrackRewardRow = Pick<
+  TrackLevel,
+  'level' | 'item_name' | 'free_tickets' | 'track' | 'xp_required' | 'claimed' | 'available'
+>;
+
+/**
+ * Um nível só é recompensa quando entrega algo (item ou ingressos). Níveis de
+ * XP puro são checkpoints: resgatar não credita nada e a UI não deve chamá-los
+ * de "recompensa".
+ *
+ * `xp` é o XP total do servidor; `missingXp` usa o `xp_required` de cada nível.
+ */
+export function isRewardLevel(level: Pick<TrackLevel, 'item_name' | 'free_tickets'>): boolean {
+  return !!level.item_name?.trim() || level.free_tickets > 0;
+}
+
+/**
+ * Próxima recompensa real ainda não resgatada, na ordem da trilha. Devolve
+ * `null` quando não há nenhuma (tudo resgatado ou trilha sem itens).
+ */
+export function nextTrackReward(levels: TrackRewardRow[], xp: number): TrackReward | null {
+  const next = levels
+    .filter((item) => isRewardLevel(item) && !item.claimed)
+    .sort((left, right) => left.level - right.level)[0];
+  if (!next) {
+    return null;
+  }
+  const missingXp = Math.max(0, next.xp_required - Math.max(0, xp));
+  return {
+    level: next.level,
+    itemName: next.item_name?.trim() || null,
+    freeTickets: Math.max(0, next.free_tickets),
+    track: next.track,
+    xpRequired: next.xp_required,
+    missingXp,
+    // O XP do servidor é monotônico: se ele já alcança o nível, a recompensa
+    // abriu, mesmo que a flag `available` venha de um track em cache.
+    available: next.available || missingXp === 0,
   };
 }

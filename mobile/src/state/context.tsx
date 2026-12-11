@@ -18,7 +18,11 @@ export type NavValue = {
   back: () => void;
   tabTo: (tab: TabKey) => void;
   openModal: (id: string, onConfirm?: () => void) => void;
-  toast: (message: string) => void;
+  /**
+   * Aviso curto e não bloqueante. `tone` distingue sucesso/erro de informação
+   * (cor + ícone + anúncio para leitor de tela); o padrão continua `info`.
+   */
+  toast: (message: string, tone?: 'info' | 'success' | 'error') => void;
   /** Abre o tutorial guiado do passo 1; sempre disponível em Ajuda. */
   startTutorial: () => void;
 };

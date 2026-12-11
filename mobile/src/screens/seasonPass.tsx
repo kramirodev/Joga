@@ -8,13 +8,19 @@ import { useApp } from '../state/app';
 import { useNav, useTheme } from '../state/context';
 import { useScreenFocus } from '../state/useScreenFocus';
 import {
+  levelPercent,
+  levelProgressLabel,
+  seasonSnapshot,
+  trailSummary,
+} from '../state/trailSummary';
+import {
   catalogPixParts,
   installmentValuesLabel,
   paymentMethodLabel,
   seasonPassInstallmentValues,
   seasonPassPrice,
 } from '../ui/catalog';
-import { cents, dateOnly } from '../ui/datetime';
+import { cents, dateOnly, number } from '../ui/datetime';
 import { Muted, ScreenHero, SectionTitle } from '../ui/editorial';
 import {
   Badge,
@@ -28,6 +34,7 @@ import {
   LoadingState,
   Notice,
   Page,
+  Progress,
   Row,
   StateScreen,
   TextBtn,
@@ -476,6 +483,9 @@ export function SeasonPassScreen() {
   const levels = track?.levels ?? [];
   const trackLevels = levels.length;
   const passLevels = levels.filter((item) => item.track === 'pass').length;
+  const snapshot = seasonSnapshot(track, progress);
+  const trail = trailSummary(track, snapshot.level, snapshot.xp, snapshot.nextXp);
+  const nextPercent = levelPercent(trail);
 
   return (
     <Page
@@ -535,6 +545,48 @@ export function SeasonPassScreen() {
               : 'Você está no tier gratuito. A trilha gratuita e o XP continuam valendo.'}
           </Txt>
         )}
+        <View
+          style={{
+            marginTop: 12,
+            paddingTop: 10,
+            borderTopWidth: 1,
+            borderTopColor: active ? palette.lineStrong : palette.line,
+            gap: 6,
+          }}
+        >
+          <Row between>
+            <Text
+              style={{
+                fontSize: 13,
+                lineHeight: 18,
+                fontWeight: '800',
+                color: palette.ink,
+                fontVariant: ['tabular-nums'],
+              }}
+            >
+              {levelProgressLabel(trail, number)}
+            </Text>
+            <Text
+              style={{
+                fontSize: 12,
+                lineHeight: 16,
+                color: palette.muted,
+                fontVariant: ['tabular-nums'],
+              }}
+            >
+              {trail.nextLevel != null && trail.xpToNext != null
+                ? `Faltam ${number(trail.xpToNext)} XP`
+                : trail.nextLevel == null
+                  ? 'Nível máximo'
+                  : ''}
+            </Text>
+          </Row>
+          <Progress
+            value={nextPercent ?? (trail.nextLevel == null && trail.level != null ? 100 : 0)}
+            height={4}
+            trackColor={palette.lineStrong}
+          />
+        </View>
       </Card>
 
       {!active && order ? (

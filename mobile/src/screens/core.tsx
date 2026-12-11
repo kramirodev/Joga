@@ -41,7 +41,12 @@ import {
 } from '../state/lobbies';
 import { activeLobbyIdForInvite, lobbyInviteErrorCopy } from '../state/lobbyInvites';
 import { matchOriginLabel } from '../state/matchOrigin';
-import { trailSummary } from '../state/trailSummary';
+import {
+  levelPercent,
+  levelProgressLabel,
+  seasonSnapshot,
+  trailSummary,
+} from '../state/trailSummary';
 import { BETA_COURT_MODAL_ID } from '../state/betaCourt';
 import { useActiveInterval } from '../state/useActiveInterval';
 import { useClosedLobbyName } from '../state/useClosedLobbyName';
@@ -257,7 +262,8 @@ function Home() {
   const [fallbackKeyBalance, setFallbackKeyBalance] = useState<number | null>(null);
   const [keysUnavailable, setKeysUnavailable] = useState(false);
   const keyBalance = lobbyKeysBalance ?? fallbackKeyBalance;
-  const trail = trailSummary(track, progress?.level, track?.xp_total ?? progress?.xp_total);
+  const snapshot = seasonSnapshot(track, progress);
+  const trail = trailSummary(track, snapshot.level, snapshot.xp, snapshot.nextXp);
   useActiveInterval(() => setNow(Date.now()), 60_000);
   useEntryPerf('home', !session || hydrated);
   useEffect(() => {
@@ -306,9 +312,14 @@ function Home() {
     (match) => !['CANCELLED', 'EXPIRED', 'FINALIZED', 'VOIDED'].includes(match.state),
   );
   const start = nextMatch ? new Date(nextMatch.scheduled_start_at) : null;
-  // Nível nunca 0: `trailSummary` só devolve nível real; sem dado, `null`.
+  // Nível 0 é o nível real de uma conta nova. Só `null` é ausência de dado.
   const level = trail.level;
-  const levelText = !hydrated ? 'Nível carregando…' : level != null ? `Nível ${level}` : 'Nível —';
+  const levelText = !hydrated
+    ? 'Nível carregando…'
+    : level != null
+      ? levelProgressLabel(trail, number)
+      : 'Nível —';
+  const levelProgress = levelPercent(trail);
   const tier = progress?.tier ?? 'Bronze';
   const xp = progress?.xp_total ?? 0;
   const maxLevelXp = track?.levels[track.levels.length - 1]?.xp_required ?? 4500;
@@ -598,6 +609,23 @@ function Home() {
             <Text style={{ fontSize: 15, lineHeight: 21, fontWeight: '800', color: palette.ink }}>
               {levelText}
             </Text>
+            {levelProgress != null && trail.nextLevel != null ? (
+              <View style={{ gap: 5, marginTop: 2 }}>
+                <Progress value={levelProgress} height={4} trackColor={palette.lineStrong} />
+                <Text
+                  style={{
+                    fontSize: 12,
+                    lineHeight: 16,
+                    color: palette.muted,
+                    fontVariant: ['tabular-nums'],
+                  }}
+                >
+                  {trail.xpToNext != null
+                    ? `Faltam ${number(trail.xpToNext)} XP para o nível ${trail.nextLevel}`
+                    : `Próximo nível: ${trail.nextLevel}`}
+                </Text>
+              </View>
+            ) : null}
             <Text style={{ fontSize: 13, lineHeight: 18, color: palette.muted }}>
               {trail.reward
                 ? `${trail.rewardAvailable ? 'Recompensa disponível' : 'Próxima recompensa'}: ${trail.reward}`
@@ -2214,7 +2242,8 @@ function ProfileMe() {
     loadSeason().catch(() => undefined);
   }, [loadSeason]);
   const rating = formatId ? ratings[formatId] : undefined;
-  const trail = trailSummary(track, progress?.level, track?.xp_total ?? progress?.xp_total);
+  const snapshot = seasonSnapshot(track, progress);
+  const trail = trailSummary(track, snapshot.level, snapshot.xp, snapshot.nextXp);
   const name = profile?.display_name ?? onboarding.displayName ?? 'Jogador';
   // O clã vem do estado global: já está disponível no primeiro frame em que o
   // perfil renderiza e não depende de uma segunda chamada ou de scroll.
@@ -2374,7 +2403,7 @@ function ProfileMe() {
                 {!hydrated
                   ? 'Nível carregando…'
                   : trail.level != null
-                    ? `Nível ${trail.level}${trail.xp != null ? ` · ${number(trail.xp)} XP` : ''}`
+                    ? levelProgressLabel(trail, number)
                     : 'Nível e recompensas da temporada'}
               </Text>
             </View>
