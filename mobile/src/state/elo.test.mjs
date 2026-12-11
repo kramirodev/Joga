@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { eloFromPoints, eloFromProgress } from './elo.ts';
+import { eloFromPoints, eloFromProgress, rankingEntryDisplay } from './elo.ts';
 
 test('elo: 90 + 16 = 106 sobe de IV para III e fica com 6 pontos', () => {
   const before = eloFromPoints('GOLD', 90);
@@ -60,4 +60,42 @@ test('elo: topo não transborda para um elo inexistente', () => {
   const display = eloFromPoints('DIAMOND', 400);
   assert.equal(display.label, 'LENDA I');
   assert.equal(display.barPercent, 100);
+});
+
+test('ranking: elo + subdivisão e OP vêm do servidor', () => {
+  assert.deepEqual(
+    rankingEntryDisplay({ op: 0, elo: 'INICIADO', subdivision: 4, inLegend: false }),
+    { eloLabel: 'INICIADO IV', opLabel: '0 OP', legacy: false },
+  );
+  assert.deepEqual(
+    rankingEntryDisplay({ op: 45, elo: 'COROADO', subdivision: 1, inLegend: false }),
+    { eloLabel: 'COROADO I', opLabel: '45 OP', legacy: false },
+  );
+});
+
+test('ranking: in_legend mostra LENDA e o OP da disputa', () => {
+  assert.deepEqual(
+    rankingEntryDisplay({ op: 130, elo: 'LENDA', subdivision: null, inLegend: true }),
+    { eloLabel: 'LENDA', opLabel: '130 OP', legacy: false },
+  );
+  assert.equal(
+    rankingEntryDisplay({ op: 130, elo: null, subdivision: null, inLegend: true }).eloLabel,
+    'LENDA',
+  );
+});
+
+test('ranking: op=0 e elo=null mantém a leitura legada por divisão', () => {
+  assert.deepEqual(rankingEntryDisplay({ op: 0, elo: null, subdivision: null, inLegend: false }), {
+    eloLabel: null,
+    opLabel: null,
+    legacy: true,
+  });
+  assert.equal(rankingEntryDisplay({ op: null, elo: null, inLegend: null }).legacy, true);
+});
+
+test('ranking: sem OP mas com elo não inventa pontos', () => {
+  assert.deepEqual(
+    rankingEntryDisplay({ op: null, elo: 'COMPETIDOR', subdivision: 3, inLegend: false }),
+    { eloLabel: 'COMPETIDOR III', opLabel: null, legacy: false },
+  );
 });

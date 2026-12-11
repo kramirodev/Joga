@@ -351,6 +351,16 @@ export type RankingEntry = {
   avatar_url?: string | null;
   /** `progress` 0..1 dentro da divisão, quando o backend expõe. */
   progress?: number | null;
+  /**
+   * Leitura por OP da temporada (ADR 0092 §2.11). `op=0` e `elo=null` é a
+   * leitura legada: jogador sem estado de OP, exibido pela `division` do MMR.
+   */
+  op: number;
+  /** Elo canônico do servidor; nulo na leitura legada. */
+  elo: string | null;
+  /** 1 = I, 2 = II, 3 = III, 4 = IV; nulo em Lenda e na leitura legada. */
+  subdivision: number | null;
+  in_legend: boolean;
 };
 
 export type Ranking = {
