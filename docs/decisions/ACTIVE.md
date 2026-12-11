@@ -61,6 +61,9 @@ supersedes: []
 | 0074 | Push Expo | vigente |
 | 0070 | Pedido de entrada em clã | vigente |
 | 0079–0080 | Catálogo 20/40/70, passe, P1 de checkout | PLANNED_CONFIRMED; implementação faseada |
+| 0091 | LGPD do jogador e banimento anti-fuga | vigente |
+| 0092 | Sistema de elos e OP | implementada no backend (fases A–D; PRs #269/#277/#282 e #284); no-show, endpoint de Lenda, conciliação e concorrência PostgreSQL pendentes |
+| 0093 | Temporada, trilha e teto de XP | PLANNED_CONFIRMED; trilha de 8 e teto de 500 XP/dia valem a partir de 2027-Q1 |
 | 0094 | Assinatura com franquia | PLANNED_CONFIRMED; catálogo substituído pela 0079 |
 
 ## Superadas e arquivadas
