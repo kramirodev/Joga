@@ -334,7 +334,7 @@ class MercadoPagoAdapter:
                     "title": request.description[:256],
                     "quantity": 1,
                     "currency_id": "BRL",
-                    "unit_price": _amount_string(request.amount_cents),
+                    "unit_price": round(request.amount_cents / 100, 2),
                 }
             ],
             "external_reference": request.external_reference,
@@ -709,7 +709,7 @@ def verify_webhook_signature(
     received = parts.get("v1")
     if not timestamp or not received:
         return False
-    manifest = f"id:{data_id};request-id:{request_id};ts:{timestamp};"
+    manifest = f"id:{data_id.lower()};request-id:{request_id};ts:{timestamp};"
     expected = hmac.new(secret.encode(), manifest.encode(), hashlib.sha256).hexdigest()
     return hmac.compare_digest(expected, received)
 
