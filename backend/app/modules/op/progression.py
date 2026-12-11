@@ -5,18 +5,16 @@ MMR usado na convergência e a fórmula do delta de uma partida ranqueada.
 
 Decisões de contrato desta fase:
 
-- A colocação termina em **Iniciado IV com 0 OP** (instrução da Q-67 fase B).
-  A ADR 0092 §2.3 prevê elo/subdivisão pelo MMR com teto Coroado III, mas os
-  cortes de MMR por subdivisão seguem **[PROPOSED]** (§9.2 item 1). Esta fase
-  usa a subdivisão inicial fixa e deixa a atribuição por MMR para decisão
-  posterior.
+- A colocação termina com elo/subdivisão derivados do **MMR após a 5ª
+  partida**, OP 0 e teto **Coroado III** (ADR 0092 §2.3). A colocação nunca
+  atribui Lenda; a faixa acima do teto é truncada em Coroado III.
 - O degrau derivado do MMR divide cada faixa de 200 MMR em quatro subdivisões
   de 50, na ordem IV → I. A faixa Iniciado usa o piso nominal de 1000 MMR.
-  Esse mapeamento é o contrato provisório usado só pela convergência e segue
-  **[PROPOSED]** na ADR 0092 §9.2 item 1 (cortes de MMR por subdivisão ainda
-  não fechados pelo dono). A ADR fixa apenas os cortes de elo em 1200, 1400,
-  1600 e 1800; os 200 MMR por elo e 50 por subdivisão são a leitura adotada
-  enquanto o ponto estiver aberto.
+  Esse é o mapping adotado em 2026-12-11 (ADR 0092 §2.4): cortes de elo em
+  1200, 1400, 1600 e 1800; 200 MMR por elo e 50 por subdivisão. A divisão usa
+  o piso inteiro (``// 50``), então o limite inferior pertence à subdivisão
+  mais alta da faixa (1200 → Competidor IV, 1250 → Competidor III) e MMR
+  abaixo de 1000 cai no piso Iniciado IV.
 - A promoção/queda usa carry: o excedente atravessa quantos degraus forem
   necessários, o piso é Iniciado IV com 0 OP e Coroado I pode passar de 100 OP
   (pontuação da disputa de Lenda). Lenda nunca é alcançada por carry; a vaga é
@@ -64,6 +62,13 @@ LENDA_ORDINAL = 16
 
 INICIAL_ELO = "INICIADO"
 INICIAL_SUBDIVISION = 4
+
+# Teto da colocação: Coroado III (ordinal 13), nunca Lenda (ADR 0092 §2.3).
+PLACEMENT_MAX_ELO = "COROADO"
+PLACEMENT_MAX_SUBDIVISION = 3
+PLACEMENT_MAX_ORDINAL = ELO_ORDER.index(PLACEMENT_MAX_ELO) * SUBDIVISIONS_PER_ELO + (
+    SUBDIVISIONS_PER_ELO - PLACEMENT_MAX_SUBDIVISION
+)
 
 # Piso nominal da faixa Iniciado para dividir o MMR em subdivisões de 50.
 INICIADO_FLOOR = 1000.0
@@ -152,6 +157,25 @@ def position_for_ordinal(ordinal: int) -> tuple[str, int | None]:
         ELO_ORDER[ordinal // SUBDIVISIONS_PER_ELO],
         4 - (ordinal % SUBDIVISIONS_PER_ELO),
     )
+
+
+def placement_position(mmr: float) -> tuple[str, int]:
+    """Elo e subdivisão ao concluir a colocação, a partir do MMR após a partida.
+
+    Usa o mesmo mapping da convergência (``mmr_ordinal``): 200 MMR por elo, 50
+    por subdivisão, cortes 1200/1400/1600/1800 e ordem IV → I. A divisão usa o
+    piso inteiro (``// 50``), então o limite inferior de cada faixa pertence à
+    subdivisão mais alta: 1200 → Competidor IV, 1250 → Competidor III, 1650 →
+    Coroado III. MMR abaixo de 1000 cai no piso Iniciado IV e o resultado é
+    truncado em Coroado III (ordinal 13); MMR ≥ 1800 nunca vira Lenda na
+    colocação. O OP inicial continua 0 e é aplicado pelo serviço.
+    """
+
+    ordinal = min(mmr_ordinal(mmr), PLACEMENT_MAX_ORDINAL)
+    elo, subdivision = position_for_ordinal(ordinal)
+    if subdivision is None:  # pragma: no cover - ordinal máximo é 13
+        raise ValueError(f"colocação não pode resultar em {elo!r}")
+    return elo, subdivision
 
 
 def apply_carry(
@@ -301,6 +325,9 @@ __all__ = [
     "MMR_RESET_RETENTION",
     "OP_PER_SUBDIVISION",
     "PLACEMENT_MATCHES",
+    "PLACEMENT_MAX_ELO",
+    "PLACEMENT_MAX_ORDINAL",
+    "PLACEMENT_MAX_SUBDIVISION",
     "SUBDIVISIONS_PER_ELO",
     "LadderPosition",
     "LegendCandidate",
@@ -314,6 +341,7 @@ __all__ = [
     "mmr_after_reset",
     "mmr_ordinal",
     "ordinal_for_elo",
+    "placement_position",
     "position_for_ordinal",
     "select_legend_members",
 ]

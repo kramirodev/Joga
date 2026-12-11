@@ -95,8 +95,8 @@ class PlayerSeasonOp(Base):
     entered_coroado_i_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
-    # Partidas de colocação da temporada/modalidade (0..5). Fonte do OP; o
-    # estado de colocação termina em Iniciado IV com 0 OP.
+    # Partidas de colocação da temporada/modalidade (0..5). Fonte do OP; ao
+    # completar 5, o elo/subdivisão vêm do MMR (teto Coroado III) com 0 OP.
     placement_matches: Mapped[int] = mapped_column(
         SmallInteger, nullable=False, default=0, server_default="0"
     )

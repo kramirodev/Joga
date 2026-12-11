@@ -8,10 +8,10 @@
   Fases A–C estão
   na `main` (PRs #269, #277 e #282); a fase D está no PR #284
   (`feat/backend-op-hooks`). O campo legado `division` de `/ratings/me` ainda é
-  derivado do MMR; a leitura nova é elo + subdivisão + OP. Permanecem abertos o
-  no-show, a conciliação de partidas sem OP, o endpoint público de Lenda, a
-  concorrência testada em PostgreSQL e a colocação por MMR com teto Coroado III
-  (ver §9.2 e §10).
+  derivado do MMR; a leitura nova é elo + subdivisão + OP. A colocação por MMR
+  com teto Coroado III foi implementada em 2026-12-11. Permanecem abertos o
+  no-show, a conciliação de partidas sem OP, o endpoint público de Lenda e a
+  concorrência testada em PostgreSQL (ver §9.2 e §10).
 - **Data:** 2026-12-09
 - **Decisores:** responsável pelo produto (decisão) e equipe técnica.
 - **Numeração:** esta ADR ocupa o número **0092**. Conferência em `docs/ADR/`:
@@ -178,15 +178,14 @@ ser reutilizada de temporadas anteriores. A partida de colocação não aplica
 promoção/queda. O estado final da 5ª partida grava `elo`, `subdivisão`,
 `op=0` e `placed_at`.
 
-**[F] Implementado (fase B, PR #277, migração `8f3a1c9d2e4b`).** Cada partida
-ranqueada com presença antes de `placed_at` grava um evento `placement` com
-`delta=0` e incrementa `player_season_op.placement_matches` (0..5). A 5ª
-partida encerra a colocação gravando **Iniciado IV com 0 OP** e `placed_at`;
-não há OP transitório de vitória durante a colocação. Esse estado inicial fixo
-é a leitura de contrato adotada na implementação (Q-67 fase B) enquanto a
-atribuição por MMR e o teto Coroado III não forem fechados; não é a regra [D]
-de elo por MMR desta seção. A derrota, a vitória e o empate em colocação valem
-0 OP.
+**[F] Implementado (fase B, PR #277, migração `8f3a1c9d2e4b`; atualizado em
+2026-12-11).** Cada partida ranqueada com presença antes de `placed_at` grava um
+evento `placement` com `delta=0` e incrementa
+`player_season_op.placement_matches` (0..5). A 5ª partida encerra a colocação
+gravando `placed_at`, OP 0 e elo/subdivisão derivados de
+`rating_event.rating_after` pelo mapping de §2.4, com **teto Coroado III** e
+piso Iniciado IV; a colocação nunca grava Lenda. A derrota, a vitória e o
+empate em colocação valem 0 OP.
 
 **[PROPOSED / implementação atual]** A decisão fecha a derrota em 0 OP e o
 estado final em 0 OP, mas não fecha se a **vitória durante a colocação** credita
@@ -240,8 +239,12 @@ empate: delta = 0
   cortes de elo em **1200, 1400, 1600 e 1800**. A faixa Iniciado é aberta abaixo
   de 1200 e usa **1000 MMR** como piso nominal. MMR ≥ 1800 mapeia para o
   ordinal 16 (Lenda) **apenas para a convergência**; Lenda não tem gap. Essa
-  tabela resolve o `gap` de convergência, mas **não** a atribuição de elo na
-  colocação: o teto Coroado III segue aberto (§9.2).
+  tabela resolve o `gap` de convergência e, desde 2026-12-11, também a
+  atribuição de elo na colocação, truncada em **Coroado III** (§2.3): MMR ≥
+  1650 nunca vira Lenda na colocação. A divisão usa o piso inteiro
+  (`// 50`), então o limite inferior pertence à subdivisão mais alta da faixa
+  (1200 → Competidor IV, 1250 → Competidor III) e MMR abaixo de 1000 cai no
+  piso Iniciado IV.
 - **[F] Implementado (fase B).** `mmr_ordinal()` aplica exatamente esse
   mapeamento e `convergence_for()` usa a diferença para o degrau visível,
   limitada a ±6. A fórmula executa com o `expected_score` e o `rating_before`
@@ -735,14 +738,14 @@ a conta é atualizada na mesma transação do evento.
 
 **[F] Estado em 2026-12-11:**
 
-- **Atendidos:** 1, 2, 3, 5, 6 (com `LENDA_MIN_OP=100`), 7, 9, 11 (o ledger
+- **Atendidos:** 1, 2, 3, 4 (elo por MMR, piso Iniciado IV, teto Coroado III,
+  Lenda nunca por colocação), 5, 6 (com `LENDA_MIN_OP=100`), 7, 9, 11 (o ledger
   tem antes/depois e eventos de vaga/reset; não há comando de rebuild) e 12.
-- **Parciais:** 4 (a colocação existe, mas termina em Iniciado IV com 0 OP, sem
-  elo por MMR nem teto Coroado III); 8 (só ranqueada `FINALIZED` com presença
-  gera OP; o no-show ainda não gera derrota de OP); 10 (idempotência por
-  partida coberta; concorrência de 50 vagas coberta no banco de teste, não em
-  PostgreSQL real); 13 (fórmula, carry, piso, Lenda e reset cobertos; no-show e
-  concorrência real não).
+- **Parciais:** 8 (só ranqueada `FINALIZED` com presença gera OP; o no-show
+  ainda não gera derrota de OP); 10 (idempotência por partida coberta;
+  concorrência de 50 vagas coberta no banco de teste, não em PostgreSQL real);
+  13 (fórmula, carry, piso, Lenda e reset cobertos; no-show e concorrência real
+  não).
 - **Não implementado:** endpoint público de Lenda, conciliação de partidas sem
   OP, ajuste/compensação administrativa e teste de concorrência em PostgreSQL.
 
@@ -785,7 +788,7 @@ a conta é atualizada na mesma transação do evento.
 
 | # | Questão | Estado em 2026-12-11 |
 |---|---|---|
-| 1 | Cortes de MMR que definem cada subdivisão. | **RESOLVIDO para a convergência** com o mapping 200/50 (1200/1400/1600/1800, piso nominal 1000) adotado em §2.4. O teto Coroado III da colocação continua aberto (item 12). |
+| 1 | Cortes de MMR que definem cada subdivisão. | **RESOLVIDO** em 2026-12-11 com o mapping 200/50 (1200/1400/1600/1800, piso nominal 1000) adotado em §2.4. O mesmo mapping é usado na convergência e na colocação, que trunca em Coroado III (teto). |
 | 2 | Crédito de OP em vitória durante a colocação (transitório ou zero). | **IMPLEMENTADO como zero** — todo evento de colocação grava `delta=0`; exibir `+OP` continua dependendo do dono. |
 | 3 | Destino de quem não completa as 5 partidas de colocação até o fim da temporada. | **ABERTO** — o estado permanece em colocação; o reset da temporada seguinte cria um novo estado de colocação. Não há regra explícita para o resíduo. |
 | 4 | Ordem de preenchimento de vaga livre de Lenda com empate de OP. | **RESOLVIDO** — `LENDA_MIN_OP=100` e ordenação completa por OP → MMR → vitórias → chegada → `user_id` (§2.6). |
@@ -796,7 +799,7 @@ a conta é atualizada na mesma transação do evento.
 | 9 | Se o reset preserva `matches_played` vitalício e como a colocação da nova temporada se relaciona com ele. | **ABERTO** — o reset não altera `rating_accounts.matches_played`; a nova temporada nasce em colocação no OP. A relação entre o vitalício e a colocação não foi formalizada. |
 | 10 | Mínimo de OP para ocupar **vaga livre** de Lenda. | **RESOLVIDO** — `LENDA_MIN_OP=100`. |
 | 11 | Contagem de **vitórias da temporada** usada no desempate da Lenda. | **RESOLVIDO** — `rating_events` com `result='WIN'` na janela `starts_at`/`ends_at` da temporada, por modalidade. |
-| 12 | Estado final da colocação: elo por MMR com teto Coroado III (decisão [D]) × Iniciado IV com 0 OP (implementação). | **ABERTO** — a implementação da fase B usa Iniciado IV com 0 OP; elo por MMR e teto Coroado III não foram implementados. |
+| 12 | Estado final da colocação: elo por MMR com teto Coroado III (decisão [D]) × Iniciado IV com 0 OP (implementação). | **RESOLVIDO** em 2026-12-11 — a 5ª partida usa `rating_event.rating_after` no mapping de §2.4, com piso Iniciado IV, teto Coroado III e OP 0; nunca grava Lenda. |
 | 13 | Job de reconciliação de partidas `FINALIZED` que ficaram sem evento de OP. | **ABERTO** — não existe worker/job de reconciliação; falhas de escrita só são cobertas pela transação da finalização. |
 | 14 | Concorrência de OP testada em PostgreSQL real (duas finalizações e o 50º lugar). | **ABERTO** — os testes de integração atuais não exercitam PostgreSQL real; a garantia de código é lock + constraints. |
 | 15 | Duas contagens de colocação: `season_placements.matches_played` e `player_season_op.placement_matches`. | **ABERTO** — coexistem; o ranking da fase D exige a primeira e o estado de OP usa a segunda. |
@@ -811,8 +814,8 @@ a conta é atualizada na mesma transação do evento.
 - tabelas `player_season_op` e `op_events`, com constraints e índices;
 - cálculo de ganho/perda, convergência, delta limitado e empate;
 - subdivisões IV–I, promoção/queda com carry e piso Iniciado IV;
-- colocação de 5 partidas por temporada/modalidade (estado final em Iniciado
-  IV com 0 OP);
+- colocação de 5 partidas por temporada/modalidade com elo/subdivisão por MMR
+  (piso Iniciado IV, teto Coroado III) e 0 OP;
 - Lenda com 50 vagas, mínimo de 100 OP, desempate determinístico e troca de
   vaga na mesma transação;
 - reset trimestral de OP e regressão de MMR para 1500 com RD/volatilidade
@@ -828,8 +831,6 @@ a conta é atualizada na mesma transação do evento.
 - **endpoint público de Lenda** com as 50 vagas e paginação;
 - **job de reconciliação** de partidas `FINALIZED` sem evento de OP;
 - **concorrência testada em PostgreSQL real** para OP e para a 50ª vaga;
-- colocação com **elo por MMR e teto Coroado III** (hoje termina em Iniciado
-  IV com 0 OP);
 - compensação de OP para partida `DISPUTED` corrigida depois;
 - ajuste administrativo (`admin_adjust`) e compensação (`compensation`);
 - fonte única das duas contagens de colocação;
@@ -851,7 +852,7 @@ PR #284 e depende de merge para chegar à `main`.
 | Quantos elos? | **5**: Iniciado, Competidor, Campeão, Coroado, Lenda. |
 | Subdivisões? | **4 (IV–I)** em todos, exceto Lenda. |
 | OP por subdivisão? | **100**, com carry na subida e na queda. |
-| Colocação? | **5 partidas/temporada**; derrota 0; ao fim, elo por MMR com 0 OP; teto **Coroado III**. A implementação atual encerra em **Iniciado IV com 0 OP**; elo por MMR/teto seguem abertos. |
+| Colocação? | **5 partidas/temporada**; derrota 0; ao fim, elo/subdivisão por MMR (`rating_after`) com 0 OP; piso **Iniciado IV**, teto **Coroado III**; Lenda nunca por colocação. |
 | Ganho por partida? | Base **40** (30–50 por probabilidade), convergência **±2/subdivisão** (cap ±6), limite **±55**, empate **0**. |
 | Lenda? | **50 vagas por modalidade**, por OP, com **mínimo de 100 OP**; sem promoção automática; quem sai mantém OP e volta a **Coroado I**. Desempate: OP → MMR → vitórias → chegada → `user_id`. |
 | Reset? | OP **zera**; MMR **regride 25% para 1500** por `1500 + 0,75*(MMR-1500)`; RD/volatilidade preservados. |

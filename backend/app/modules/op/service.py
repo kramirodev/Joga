@@ -2,9 +2,10 @@
 
 Cada partida ranqueada finalizada com presença gera no máximo um evento de OP
 por jogador. A colocação usa ``player_season_op.placement_matches`` como fonte
-por temporada/modalidade; ao completar cinco partidas o estado nasce em
-Iniciado IV com 0 OP. Depois da colocação, a fórmula de ``progression`` calcula
-o delta e ``apply_carry`` aplica promoção/queda com o excedente.
+por temporada/modalidade; ao completar cinco partidas o elo e a subdivisão são
+derivados do MMR após a última partida (teto Coroado III) com OP 0. Depois da
+colocação, a fórmula de ``progression`` calcula o delta e ``apply_carry`` aplica
+promoção/queda com o excedente.
 
 A fase C também mantém a Lenda (50 vagas por temporada/modalidade) e o reset
 trimestral. A fase D liga o hook da finalização de partida e do fechamento da
@@ -33,8 +34,6 @@ from app.modules.matchmaking.models import Lobby
 from app.modules.op.models import OpEvent, PlayerSeasonOp
 from app.modules.op.progression import (
     ELO_ORDER,
-    INICIAL_ELO,
-    INICIAL_SUBDIVISION,
     LENDA_ELO,
     LENDA_MIN_OP,
     PLACEMENT_MATCHES,
@@ -44,6 +43,7 @@ from app.modules.op.progression import (
     delta_for,
     mmr_after_reset,
     ordinal_for_elo,
+    placement_position,
     select_legend_members,
 )
 from app.modules.profile.models import UserProfile
@@ -603,13 +603,13 @@ class OpService:
         subdivision_before = state.subdivision
 
         if state.placed_at is None:
-            # Colocação: derrota/vitória/empate valem 0 OP; a 5ª partida grava
-            # o estado inicial (Iniciado IV com 0 OP) e encerra a colocação.
+            # Colocação: derrota/vitória/empate valem 0 OP. A 5ª partida grava
+            # elo/subdivisão derivados do MMR após a partida (teto Coroado III)
+            # com 0 OP e encerra a colocação.
             event_type = EVENT_PLACEMENT
             state.placement_matches = min(PLACEMENT_MATCHES, state.placement_matches + 1)
             if state.placement_matches >= PLACEMENT_MATCHES:
-                state.elo = INICIAL_ELO
-                state.subdivision = INICIAL_SUBDIVISION
+                state.elo, state.subdivision = placement_position(rating_event.rating_after)
                 state.op = 0
                 state.placed_at = moment
             op_after = state.op
