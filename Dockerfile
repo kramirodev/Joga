@@ -32,7 +32,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     HOME=/app
 
 # Caddy >= 2.8 pelo repositorio oficial (pacote arch-aware). A diretiva
-# basic_auth usada em deploy/Caddyfile exige essa versao.
+# basic_auth do snippet gerado pelo start.sh exige essa versao.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl gnupg \
     && curl -1sLf -o /tmp/caddy.key https://dl.cloudsmith.io/public/caddy/stable/gpg.key \
@@ -59,7 +59,9 @@ RUN groupadd --system app \
     && useradd --system --gid app --home-dir /app --no-create-home --shell /usr/sbin/nologin app \
     && mkdir -p /app/backend/var/media /app/.local/share/caddy /app/.config/caddy \
     && chmod +x /app/start.sh \
-    && chown -R app:app /app /srv/web
+    && printf '# gate de basic auth: deploy/start.sh decide no boot\n' > /etc/caddy/basic-auth.caddyfile \
+    && caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile \
+    && chown -R app:app /app /srv/web /etc/caddy/basic-auth.caddyfile
 
 USER app
 

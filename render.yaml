@@ -100,5 +100,7 @@ services:
         sync: false
       - key: JOGA_MEDIA_ROOT
         value: /app/backend/var/media
+      # Opcional: presente = painel com basic auth (demo); ausente = painel
+      # público com login web (beta/produção). Ver docs/DEPLOY_DEMO.md §5.
       - key: DEMO_BASIC_AUTH_HASH
         sync: false

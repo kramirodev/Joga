@@ -5,11 +5,18 @@
 #                propria (tokens/cookies SameSite=Strict).
 # /api/v1/health/* tambem fica aberto: Render e UptimeRobot nao enviam basic
 # auth.
-# /           -> SPA compilado em /srv/web, protegido por basic auth.
+# /           -> SPA compilado em /srv/web. O basic auth e OPCIONAL: so existe
+#                quando DEMO_BASIC_AUTH_HASH esta definido (demo). Sem a
+#                variavel (beta/producao), o painel abre na tela de login web.
 #
 # DEMO_BASIC_AUTH_HASH e um hash bcrypt gerado por:
 #   caddy hash-password --plaintext '<senha-do-demo>'
 # Nunca coloque a senha em claro neste arquivo ou no Git.
+#
+# O deploy/start.sh escreve o bloco condicional em basic-auth.caddyfile no boot:
+# com a variavel, um bloco `basic_auth { demo <hash> }`; sem ela, apenas um
+# comentario. Este Caddyfile nao le a env diretamente para nao falhar o parse
+# quando o hash esta ausente.
 #
 # IP real do cliente:
 # O trafego externo passa pelo Cloudflare e chega ao Render; o peer imediato
@@ -81,11 +88,12 @@
 	}
 
 	handle {
-		# O nome de usuario e fixo ("demo"); a senha vem apenas do hash bcrypt.
-		# A diretiva exige o par <usuario> <hash>; um hash sozinho e invalido.
-		basic_auth {
-			demo {$DEMO_BASIC_AUTH_HASH}
-		}
+		# Gate opcional do painel. O start.sh grava /etc/caddy/basic-auth.caddyfile
+		# a partir de DEMO_BASIC_AUTH_HASH: bloco `basic_auth` quando a variavel
+		# existe (demo) ou arquivo so com comentario quando ela nao existe
+		# (beta/producao). O import e textual, resolvido antes do parse, entao um
+		# trecho vazio nao deixa diretiva incompleta.
+		import basic-auth.caddyfile
 		root * /srv/web
 		try_files {path} /index.html
 		file_server

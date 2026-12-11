@@ -51,15 +51,15 @@ limit. Resultado em `docs/RUNBOOK.md` §10.3.
 |---|---|---|
 | `/api/*` (inclui `/api/v1/health/live` e `/ready`) | `127.0.0.1:8000` | **não** (app mobile e monitores não enviam credencial HTTP) |
 | `/.well-known/assetlinks.json` | `/srv/web/.well-known/assetlinks.json` | **não** (Digital Asset Links do Android; expõe só este arquivo) |
-| `/` e assets do SPA | `/srv/web` com fallback `index.html` | **sim** |
+| `/` e assets do SPA | `/srv/web` com fallback `index.html` | **sim no demo**; sem `DEMO_BASIC_AUTH_HASH` o painel é público e usa o login web |
 
 ## 3. Artefatos
 
 | Artefato | Estado | Observação |
 |---|---|---|
 | `Dockerfile` (raiz) | **Pronto** | Multi-stage: Node 22 + pnpm 9.15.4; Python 3.12 + `requirements.lock`; Caddy oficial >= 2.8 validado no build |
-| `deploy/Caddyfile` | **Pronto** | `handle /api/*` sem basic auth; SPA com `basic_auth`; `try_files` |
-| `deploy/start.sh` | **Pronto** | `alembic upgrade head` com 3 tentativas; uvicorn em loopback; `exec caddy run` |
+| `deploy/Caddyfile` | **Pronto** | `handle /api/*` sem basic auth; SPA com `import basic-auth.caddyfile` (gate opcional); `try_files` |
+| `deploy/start.sh` | **Pronto** | Escreve o gate de basic auth conforme `DEMO_BASIC_AUTH_HASH`; `alembic upgrade head` com 3 tentativas; uvicorn em loopback; `exec caddy run` |
 | `.dockerignore` | **Pronto** | Exclui `.git`, `node_modules`, `.venv`, `__pycache__`, `web/dist`, `mobile`, `telas`, `backend/var`, `.env*`, `dist` |
 | `render.yaml` | **Pronto** | Web service Docker, `plan: free`, `JOGA_ENVIRONMENT=demo`, `autoDeploy: false` como política desejada, health check `/api/v1/health/ready`; o dashboard é a fonte e o serviço atual ainda está `autoDeploy=yes` (seção 5.1) |
 | `backend/scripts/seed_demo.py` | **Pronto** | Idempotente; usa `pricing.service`, `EmailAccountService`, `OrganizationService` e `VenueService` |
@@ -174,7 +174,8 @@ JOGA_MIN_APP_VERSION=1.0.1
 JOGA_LATEST_APP_VERSION=1.0.1
 # JOGA_APP_UPDATE_URL=https://...   # opcional; quando existir, use HTTPS
 JOGA_MEDIA_ROOT=/app/backend/var/media
-DEMO_BASIC_AUTH_HASH                   # segredo: hash bcrypt do Caddy
+DEMO_BASIC_AUTH_HASH                   # segredo, opcional no demo: hash bcrypt do
+                                       # Caddy; ausente = painel com login web
 ```
 
 `JOGA_ENVIRONMENT=demo` **não** exige Mercado Pago: o boot aceita o perfil sem
@@ -248,19 +249,48 @@ FROM email_deliveries
 WHERE status = 'sent';
 ```
 
-### Hash do basic auth
+### Hash do basic auth (gate opcional do painel)
 
-O usuário é fixo `demo`; o que varia é a senha. Gerar dentro da imagem (a senha
-não é versionada):
+O basic auth em `/` é **opcional**. Ele existe para o demo não expor o painel
+antes do beta; no beta/produção (`joga-beta`) o painel usa o próprio login web
+(organização e admin) e não deve haver credencial HTTP na frente. A regra vem
+só do ambiente:
+
+| `DEMO_BASIC_AUTH_HASH` | Comportamento em `/` | Uso |
+|---|---|---|
+| **definido (não vazio)** | `basic_auth` do Caddy com usuário fixo `demo`; `401` sem credencial | demo privado |
+| **ausente ou vazio** | sem `basic_auth`; o painel abre na tela de login web | beta/produção |
+
+`/api/*` e `/.well-known/*` continuam abertos nas duas configurações, como
+antes. Nenhum header de segurança muda.
+
+**Como funciona.** O `deploy/Caddyfile` não lê a variável: dentro do `handle` do
+SPA ele faz `import basic-auth.caddyfile`. No boot, o `deploy/start.sh` escreve
+esse arquivo:
+
+- com a variável: `basic_auth { demo <hash> }`;
+- sem a variável: somente um comentário, então o trecho importado fica vazio.
+
+O `import` é textual e resolvido antes do parse; por isso `caddy validate` passa
+nos dois estados e não existe bloco `basic_auth` com hash vazio. O `Dockerfile`
+cria o arquivo neutro e valida o Caddyfile no build; o `start.sh` o regrava no
+boot, então a imagem sobe mesmo sem a variável. O script também recusa hash com
+caractere fora de `[A-Za-z0-9./$]` (evita injetar diretivas no Caddyfile) e
+falha o boot em vez de subir em estado indefinido.
+
+Gerar o hash dentro da imagem (a senha não é versionada):
 
 ```bash
 docker run --rm joga-demo caddy hash-password --plaintext '<senha-do-demo>'
 ```
 
-No Render, cole o hash em `DEMO_BASIC_AUTH_HASH` (secret). O Caddyfile lê a
-variável em tempo de execução; sem ela, o Caddy falha fechado. A diretiva
-`basic_auth` do Caddy exige o par `<usuário> <hash>` — por isso o Caddyfile tem
-`demo {$DEMO_BASIC_AUTH_HASH}` e não apenas o hash.
+No Render, cole o hash em `DEMO_BASIC_AUTH_HASH` (secret). O usuário é fixo
+`demo`.
+
+**Ligar/desligar:** para desligar o gate, remova `DEMO_BASIC_AUTH_HASH` do
+serviço e reinicie (deploy); para ligar, defina o hash e reinicie. Mudar a
+variável sozinha não reinicia o processo no Render (ver §5.1). A validação local
+sem Docker está em `docs/RUNBOOK.md` §10.4.
 
 ### Rate limit do basic auth: risco aceito (2026-11-20)
 
@@ -779,6 +809,7 @@ certificado de debug.
    `JOGA_DATABASE_URL`, `JOGA_EMAIL_API_KEY`, `JOGA_EMAIL_FROM`.
 5. **UptimeRobot:** remover o monitor.
 6. **Basic auth:** trocar `DEMO_BASIC_AUTH_HASH` por um hash novo e reiniciar.
+   Remover a variável desliga o gate (painel com login web).
 7. **Contas do seed:** são contas de demonstração. Ao encerrar, remova o serviço
    e rotacione a senha do banco; não há admin de usuários no painel.
 

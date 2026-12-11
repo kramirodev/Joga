@@ -1277,3 +1277,59 @@ registrado como risco residual.
 
 **Limpeza:** o teste consome janelas de rate limit; use contas/endereços de
 teste, não contas de jogadores, e não deixe os limites estourados no demo.
+
+### 10.4 Gate de basic auth do painel: opcional
+
+Regra única: **`DEMO_BASIC_AUTH_HASH` definido (não vazio) = painel protegido;
+ausente ou vazio = painel público com login próprio** (login web de
+organização/admin). `/api/*` e `/.well-known/*` não mudam em nenhum dos casos.
+
+- O `deploy/Caddyfile` importa `basic-auth.caddyfile` dentro do `handle` do SPA.
+  O `deploy/start.sh` grava o arquivo no boot: bloco `basic_auth { demo <hash> }`
+  com a variável; só um comentário sem ela (o import fica vazio).
+- O demo mantém a variável definida; beta/produção (`joga-beta`) sobe sem ela.
+- Não use placeholder vazio dentro do bloco `basic_auth`: sem a variável o bloco
+  não existe. `caddy validate` precisa passar nos dois estados.
+- O `start.sh` recusa hash fora de `[A-Za-z0-9./$]` e falha o boot, para não
+  injetar diretivas no Caddyfile.
+
+Ligar/desligar no Render (mudar variável não reinicia sozinho; dispare um
+deploy — ver `docs/DEPLOY_DEMO.md` §5.1):
+
+```bash
+# ligar (demo): gere o hash e cole em DEMO_BASIC_AUTH_HASH
+caddy hash-password --plaintext '<senha>'
+# desligar (beta): remova DEMO_BASIC_AUTH_HASH do serviço e reinicie
+```
+
+Validação local sem Docker (Git Bash + binário oficial do Caddy). Os dois
+estados usam o mesmo `deploy/Caddyfile`; só o snippet muda:
+
+```bash
+mkdir -p /tmp/joga-caddy && cd /tmp/joga-caddy
+cp /c/prog/joga/deploy/Caddyfile .
+printf '# gate desativado\n' > basic-auth.caddyfile
+PORT=8080 caddy validate --config Caddyfile --adapter caddyfile   # sem hash
+printf 'basic_auth {\n\tdemo %s\n}\n' "$HASH" > basic-auth.caddyfile
+PORT=8080 caddy validate --config Caddyfile --adapter caddyfile   # com hash
+sh -n /c/prog/joga/deploy/start.sh
+```
+
+**Resultado local em 2026-12-11 (Caddy 2.11.9, Windows, sem Docker):** o
+`snippet` gerado pelo trecho real do `start.sh` (extraído do arquivo) passou em
+`caddy validate` com e sem hash (`Valid configuration`, exit 0). Com o Caddy em
+execução: sem hash, `GET /` e rota do SPA `200` e `/api/*`/`/.well-known/*`
+chegaram ao destino **sem desafio de basic auth** (havia um backend local em
+8000; sem ele o proxy responderia `502`, nunca `401`); com hash, `GET /` sem
+credencial `401`, credencial errada `401`, `demo:<senha>` `200`, e
+`/api/*`/`/.well-known/*` seguem sem desafio. O `Dockerfile` não pôde ser
+construído neste host (Docker ausente).
+
+**Riscos ao desligar:** o SPA (HTML/JS estáticos) fica público; os dados
+continuam atrás de autenticação e rate limit da API. O login web passa a ser o
+único controle de entrada do painel — confira `JOGA_EMAIL_LOGIN_MAX_PER_EMAIL`,
+`JOGA_EMAIL_LOGIN_MAX_PER_IP`, `JOGA_SIGNUP_MODE` e os cookies
+`JOGA_WEB_COOKIE_SECURE` do ambiente. O basic auth do Caddy não tem rate limit
+(risco aceito em `docs/DEPLOY_DEMO.md` §5); esse risco deixa de existir quando o
+gate está desligado, mas o login web precisa estar protegido pelos limites do
+backend.
