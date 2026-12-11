@@ -74,6 +74,20 @@ def test_passe_exemplo_da_adr_1_mes_usado_e_6_tickets() -> None:
     assert result.net_cents == 1_305
 
 
+def test_passe_sem_ingressos_usa_somente_o_tempo_nao_usado() -> None:
+    # Regra de 2026-12-10: o Passe de Elite não inclui tickets. A base é o
+    # tempo não usado, sem dedução por ingresso e sem divisão por quantidade.
+    result = season_pass_refund(
+        months_unused=2,
+        tickets_redeemed=0,
+        payment_method="pix",
+    )
+    assert result.gross_cents == 2_833
+    assert result.fee_cents == 28
+    assert result.tickets_deduction_cents == 0
+    assert result.net_cents == 2_805
+
+
 def test_passe_3x_usa_905_bps() -> None:
     result = season_pass_refund(
         months_unused=2,

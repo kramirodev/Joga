@@ -3,10 +3,11 @@
 Regras:
 - preço congelado no contrato a partir de ``quote_for_product``; ativação só
   com pagamento confirmado (webhook ou sync);
-- assinatura entrega um ciclo mensal; passe entrega os 6 tickets uma vez, com
-  validade da temporada de 3 meses;
-- tickets usam ``tickets.service.grant`` com ``ref_type`` próprio e chave de
-  idempotência determinística;
+- assinatura entrega um ciclo mensal de tickets; o passe de temporada não
+  entrega ingressos, apenas benefícios do app e a trilha, com validade de 3
+  meses;
+- os tickets da assinatura usam ``tickets.service.grant`` com ``ref_type``
+  próprio e chave de idempotência determinística;
 - receita e reembolso passam pelo ledger de dupla entrada;
 - repetir webhook/sync não entrega nem lança de novo;
 - reembolso proporcional é reversível por flag e auditado com IP hash.
@@ -507,7 +508,12 @@ def activate_catalog_season_pass(
     *,
     now: datetime | None = None,
 ) -> CatalogV2SeasonPass:
-    """Ativa o passe pago e entrega os tickets inclusos uma única vez."""
+    """Ativa o passe pago; benefícios e trilha não entregam ingressos.
+
+    O Passe de Elite deixou de conceder tickets. A ativação não cria lote nem
+    lançamento de entrega de tickets; ``tickets_granted`` permanece no contrato
+    apenas como zero, mantendo compatibilidade com o app.
+    """
 
     moment = ensure_utc(now or utcnow())
     season_pass = _lock_season_pass(session, season_pass_id)
@@ -521,13 +527,13 @@ def activate_catalog_season_pass(
     starts_at = ensure_utc(season_pass.starts_at) if season_pass.starts_at else moment
     ends_at = add_months(starts_at, PASS_MONTHS)
     product = session.get(CatalogV2Product, season_pass.product_id)
-    if product is None or product.tickets_included is None:
+    if product is None:
         product = get_active_product(session, "passe_temporada")
-    tickets_included = int(product.tickets_included or 0) if product else 0
     season_pass.status = "active"
     season_pass.starts_at = starts_at
     season_pass.ends_at = ends_at
     season_pass.paid_at = season_pass.paid_at or moment
+    season_pass.tickets_granted = 0
 
     post_catalog_v2_sale(
         session,
@@ -536,34 +542,8 @@ def activate_catalog_season_pass(
         amount_cents=season_pass.amount_cents,
         now=moment,
     )
-    delivery = delivery_for(session, season_pass.id)
-    if delivery is None:
-        delivery = CatalogV2SeasonPassDelivery(
-            season_pass_id=season_pass.id,
-            tickets=tickets_included,
-            granted_at=moment,
-            expires_at=ends_at,
-            status="delivered",
-            delivered_at=moment,
-        )
-        session.add(delivery)
-        session.flush()
-    else:
-        delivery.status = "delivered"
-        delivery.delivered_at = delivery.delivered_at or moment
-    if tickets_included > 0:
-        grant(
-            session,
-            season_pass.user_id,
-            tickets_included,
-            source="pass",
-            idempotency_key=f"catalog_v2:{season_pass.id}:delivery",
-            ref_type=PASS_DELIVERY_REF,
-            ref_id=delivery.id,
-            period=starts_at.strftime("%Y-%m"),
-            expires_at=ensure_utc(delivery.expires_at),
-        )
-    season_pass.tickets_granted = tickets_included
+    # Nenhuma ``CatalogV2SeasonPassDelivery`` é criada sem ingressos: a tabela
+    # exige ``tickets > 0`` e a entrega não existe para este produto.
     post_catalog_v2_delivery(
         session,
         reference_id=season_pass.id,
@@ -579,7 +559,7 @@ def activate_catalog_season_pass(
         "sku": SEASON_PASS_REF,
         "plan_code": product.code if product is not None else "passe_temporada",
         "cycle_months": PASS_MONTHS,
-        "tickets_included": tickets_included,
+        "tickets_included": 0,
         "payment_method": season_pass.payment_method,
         "catalog_version": season_pass.catalog_version,
     }

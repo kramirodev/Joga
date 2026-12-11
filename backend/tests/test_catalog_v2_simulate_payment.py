@@ -35,7 +35,6 @@ from tests.helpers_results import make_token, make_user
 
 SEASON_PASS_REF = "catalog_v2_season_pass"
 SEASON_PASS_BENEFITS = (
-    "tickets",
     "season_track",
     "cosmetics",
     "advanced_stats",
@@ -98,7 +97,9 @@ def test_simulate_approves_and_activates_the_season_pass(
     assert body["season_pass"]["id"] == str(pass_id)
     assert body["season_pass"]["status"] == "active"
     assert body["season_pass"]["paid_at"] is not None
-    assert body["season_pass"]["tickets_granted"] == 6
+    assert body["season_pass"]["tickets_included"] == 0
+    assert body["season_pass"]["tickets_granted"] == 0
+    assert body["season_pass"]["tickets_redeemed"] == 0
     assert body["season_pass"]["starts_at"] is not None
     assert body["season_pass"]["ends_at"] is not None
     assert body["payment"]["status"] == "paid"
@@ -113,10 +114,23 @@ def test_simulate_approves_and_activates_the_season_pass(
     assert payment.paid_at is not None
     assert payment.provider == "simulator"
     assert payment.provider_status == "approved"
-    assert get_balance(db_session, user_id) == 6
+    assert season_pass.tickets_granted == 0
+    assert get_balance(db_session, user_id) == 0
+    assert (
+        db_session.scalar(
+            select(func.count())
+            .select_from(TicketLot)
+            .where(
+                TicketLot.user_id == user_id,
+                TicketLot.ref_type == "catalog_v2_pass",
+            )
+        )
+        == 0
+    )
 
     for benefit in SEASON_PASS_BENEFITS:
         assert has_entitlement(db_session, user_id, benefit) is True
+    assert has_entitlement(db_session, user_id, "tickets") is False
     assert has_entitlement(db_session, user_id, "unknown_benefit") is False
 
     sales = db_session.scalar(
@@ -145,7 +159,7 @@ def test_repeated_simulation_does_not_duplicate_delivery(
     assert second.json()["payment"]["status"] == "paid"
 
     db_session.expire_all()
-    assert get_balance(db_session, user_id) == 6
+    assert get_balance(db_session, user_id) == 0
     lots = list(
         db_session.scalars(
             select(TicketLot).where(
@@ -154,14 +168,13 @@ def test_repeated_simulation_does_not_duplicate_delivery(
             )
         ).all()
     )
-    assert len(lots) == 1
-    assert lots[0].original_amount == 6
+    assert lots == []
     deliveries = db_session.scalar(
         select(func.count())
         .select_from(CatalogV2SeasonPassDelivery)
         .where(CatalogV2SeasonPassDelivery.season_pass_id == pass_id)
     )
-    assert deliveries == 1
+    assert deliveries == 0
     payments = db_session.scalar(
         select(func.count())
         .select_from(PurchasePayment)
@@ -213,7 +226,7 @@ def test_simulate_already_active_pass_is_idempotent(
     assert response.json()["payment"]["status"] == "paid"
 
     db_session.expire_all()
-    assert get_balance(db_session, user_id) == 6
+    assert get_balance(db_session, user_id) == 0
     assert (
         db_session.scalar(
             select(func.count())
@@ -265,7 +278,7 @@ def test_simulate_card_checkout_uses_a_stable_payment_id(
     replay = payment_for(db_session, SEASON_PASS_REF, pass_id)
     assert replay is not None
     assert replay.provider_payment_id == stable_id
-    assert get_balance(db_session, user_id) == 6
+    assert get_balance(db_session, user_id) == 0
 
 
 def test_other_user_gets_404(client: TestClient, db_session: Session) -> None:

@@ -322,6 +322,7 @@ def test_season_pass_state_with_active_pass(client: TestClient, db_session: Sess
     assert "season_track" in body["benefits"]
     assert "cep_search" in body["benefits"]
     assert "network" in body["benefits"]
+    assert "tickets" not in body["benefits"]
     assert body["purchase_available"] is False
     assert body["offer"] is None
 
@@ -387,7 +388,7 @@ def test_grant_is_audited_and_idempotent(client: TestClient, db_session: Session
     body = first.json()
     assert body["created"] is True
     assert body["status"] == "active"
-    assert body["tickets_granted"] == 6
+    assert body["tickets_granted"] == 0
     season_pass_id = body["season_pass_id"]
 
     second = api.post(
@@ -405,7 +406,7 @@ def test_grant_is_audited_and_idempotent(client: TestClient, db_session: Session
         .where(CatalogV2SeasonPass.user_id == target_id)
     )
     assert count == 1
-    assert get_balance(db_session, target_id) == 6
+    assert get_balance(db_session, target_id) == 0
 
     audits = list(
         db_session.scalars(

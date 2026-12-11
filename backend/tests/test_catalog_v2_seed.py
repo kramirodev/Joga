@@ -52,7 +52,7 @@ def test_seed_cria_tres_mensais_e_um_passe(db_session: Session) -> None:
     assert len(passes) == 1
     assert passes[0].code == "passe_temporada"
     assert passes[0].months == 3
-    assert passes[0].tickets_included == 6
+    assert passes[0].tickets_included == 0
     assert all(item.catalog_version == 2 for item in products)
     assert all(item.active for item in products)
 
@@ -106,13 +106,13 @@ def test_seed_entitlements_separam_assinatura_e_passe(db_session: Session) -> No
     )
     assert subscription_keys == {"tickets"}
     assert pass_keys == {
-        "tickets",
         "season_track",
         "cosmetics",
         "advanced_stats",
         "private_lobby",
         "cep_search",
     }
+    assert "tickets" not in pass_keys
     assert "season_track" not in subscription_keys
 
 
@@ -129,7 +129,7 @@ def test_seed_e_idempotente(db_session: Session) -> None:
         db_session.scalar(select(func.count()).select_from(CatalogV2Price)),
         db_session.scalar(select(func.count()).select_from(CatalogV2ProductEntitlement)),
     )
-    assert first == second == (4, 9, 9)
+    assert first == second == (4, 9, 8)
 
 
 def test_seed_nao_toca_no_catalogo_do_piloto(db_session: Session) -> None:
