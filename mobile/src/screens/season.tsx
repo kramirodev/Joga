@@ -762,7 +762,7 @@ function SeasonTrack() {
                 fontVariant: ['tabular-nums'],
               }}
             >
-              {`Nível ${level} · ${number(xp)} / ${number(maxXp)} XP`}
+              {`${level != null ? `Nível ${level}` : 'Nível —'} · ${number(xp)} / ${number(maxXp)} XP`}
             </Text>
           </View>
           <View
