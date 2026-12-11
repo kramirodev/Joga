@@ -160,6 +160,13 @@ class UserProfile(Base):
     # Tema do cartão de perfil (cosmético). O pattern completo é validado na
     # escrita; o banco garante limite e caixa baixa.
     theme_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    # Esporte/elo principal exibido no perfil. Nulo em contas antigas; a leitura
+    # usa o primeiro formato do jogador como fallback determinístico.
+    main_format_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("sport_formats.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     # nonce(12) || ciphertext || tag(16). O texto claro nunca é persistido.
     cpf_ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
     cpf_key_id: Mapped[str | None] = mapped_column(String(20), nullable=True)

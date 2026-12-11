@@ -36,6 +36,7 @@ from app.modules.profile.service import (
     InvalidAvailability,
     InvalidProfile,
     InvalidSportFormat,
+    MainFormatNotInProfile,
     ProfileService,
     ProfileSnapshot,
     RegionRequired,
@@ -102,6 +103,12 @@ class ProfileResponse(BaseModel):
     avatar_url: str | None
     bio: str | None
     theme_id: str | None
+    # Esporte/elo principal exibido no perfil. Efetivo: já inclui o fallback
+    # para o primeiro formato do jogador quando não há escolha gravada.
+    main_format_id: UUID | None
+    main_sport_slug: str | None
+    main_sport_name: str | None
+    main_format_name: str | None
     sports: list[UserSportResponse]
     availability: list[AvailabilityResponse]
     region: RegionResponse | None
@@ -118,6 +125,10 @@ class ThemeUpdateRequest(BaseModel):
 
 class ThemeView(BaseModel):
     theme_id: str | None
+
+
+class MainFormatRequest(BaseModel):
+    format_id: UUID
 
 
 class SportProfileRequest(BaseModel):
@@ -228,6 +239,22 @@ def profile_response(session: Session, snapshot: ProfileSnapshot) -> ProfileResp
             )
         )
 
+    # Rótulos do principal; um formato removido do catálogo zera o conjunto
+    # inteiro em vez de devolver um id sem nome.
+    main_format_id = snapshot.main_format_id
+    main_sport_slug: str | None = None
+    main_sport_name: str | None = None
+    main_format_name: str | None = None
+    if main_format_id is not None:
+        main_format = session.get(SportFormat, main_format_id)
+        main_sport = session.get(Sport, main_format.sport_id) if main_format else None
+        if main_format is not None and main_sport is not None:
+            main_sport_slug = main_sport.slug
+            main_sport_name = main_sport.name
+            main_format_name = main_format.name
+        else:
+            main_format_id = None
+
     region = snapshot.region
     return ProfileResponse(
         user_id=snapshot.user_id,
@@ -236,6 +263,10 @@ def profile_response(session: Session, snapshot: ProfileSnapshot) -> ProfileResp
         avatar_url=avatar_url_for(session, snapshot.user_id),
         bio=snapshot.bio,
         theme_id=snapshot.theme_id,
+        main_format_id=main_format_id,
+        main_sport_slug=main_sport_slug,
+        main_sport_name=main_sport_name,
+        main_format_name=main_format_name,
         sports=sports,
         availability=[
             AvailabilityResponse(
@@ -390,6 +421,30 @@ def update_my_profile(
         display_name=payload.display_name,
         bio=payload.bio,
     )
+    session.commit()
+    return profile_response(session, snapshot)
+
+
+@router.put("/me/profile/main-format", response_model=ProfileResponse)
+def set_my_main_format(
+    payload: MainFormatRequest,
+    current: Annotated[AuthenticatedSession, Depends(get_current_session)],
+    session: Annotated[Session, Depends(get_session)],
+    service: Annotated[ProfileService, Depends(get_profile_service)],
+) -> ProfileResponse:
+    """Escolhe/troca o esporte principal exibido no perfil.
+
+    Só aceita formato ativo que já esteja em ``PUT /me/sports``. Sem escolha,
+    a leitura usa o primeiro formato do jogador; repetir a mesma escolha é
+    idempotente.
+    """
+
+    try:
+        snapshot = service.set_main_format(current.user_id, payload.format_id)
+    except InvalidSportFormat:
+        raise _error(status.HTTP_404_NOT_FOUND, "format_not_found") from None
+    except MainFormatNotInProfile:
+        raise _error(status.HTTP_409_CONFLICT, "main_format_not_in_profile") from None
     session.commit()
     return profile_response(session, snapshot)
 

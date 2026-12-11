@@ -52,6 +52,10 @@ class InvalidSportFormat(ProfileError):
     """Formato inexistente ou inativo."""
 
 
+class MainFormatNotInProfile(ProfileError):
+    """Formato escolhido como principal não pertence ao perfil do jogador."""
+
+
 class InvalidAvailability(ProfileError):
     """Janelas de disponibilidade inválidas ou sobrepostas."""
 
@@ -84,9 +88,49 @@ class ProfileSnapshot:
     tag: str
     bio: str | None
     theme_id: str | None
+    main_format_id: uuid.UUID | None
     sports: list[UserSportProfile]
     availability: list[Availability]
     region: UserRegion | None
+
+
+def resolve_main_format_id(session: Session, user_id: uuid.UUID) -> uuid.UUID | None:
+    """Formato principal efetivo do jogador (o elo exibido no perfil).
+
+    A escolha explícita vence quando o jogador ainda tem ``UserSportProfile``
+    para ela e o formato está ativo. Sem escolha (contas antigas), com escolha
+    órfã ou com formato desativado, o fallback é o primeiro formato ativo do
+    jogador em ordem estável: ``created_at`` e, para desempate, ``id``. Sem
+    nenhum formato ativo, devolve ``None`` -- quem lê decide se exige
+    ``format_id`` explícito.
+    """
+
+    chosen = session.scalar(
+        select(UserProfile.main_format_id).where(UserProfile.user_id == user_id)
+    )
+    if chosen is not None:
+        still_played = session.scalar(
+            select(UserSportProfile.id)
+            .join(SportFormat, SportFormat.id == UserSportProfile.format_id)
+            .where(
+                UserSportProfile.user_id == user_id,
+                UserSportProfile.format_id == chosen,
+                SportFormat.active.is_(True),
+            )
+            .limit(1)
+        )
+        if still_played is not None:
+            return chosen
+    return session.scalar(
+        select(UserSportProfile.format_id)
+        .join(SportFormat, SportFormat.id == UserSportProfile.format_id)
+        .where(
+            UserSportProfile.user_id == user_id,
+            SportFormat.active.is_(True),
+        )
+        .order_by(UserSportProfile.created_at, UserSportProfile.id)
+        .limit(1)
+    )
 
 
 @dataclass(frozen=True)
@@ -165,7 +209,7 @@ class ProfileService:
             self._session.scalars(
                 select(UserSportProfile)
                 .where(UserSportProfile.user_id == user_id)
-                .order_by(UserSportProfile.created_at)
+                .order_by(UserSportProfile.created_at, UserSportProfile.id)
             )
         )
         availability = list(
@@ -182,6 +226,7 @@ class ProfileService:
             tag=user.tag if user else "",
             bio=profile.bio if profile else None,
             theme_id=profile.theme_id if profile else None,
+            main_format_id=resolve_main_format_id(self._session, user_id),
             sports=sports,
             availability=availability,
             region=region,
@@ -214,6 +259,32 @@ class ProfileService:
             profile = UserProfile(user_id=user_id)
             self._session.add(profile)
         profile.theme_id = normalized
+        self._session.flush()
+        return self.get_profile(user_id)
+
+    def set_main_format(self, user_id: uuid.UUID, format_id: uuid.UUID) -> ProfileSnapshot:
+        """Define o esporte principal; exige formato ativo já presente no perfil.
+
+        Repetir a mesma escolha é idempotente: grava o mesmo valor e devolve o
+        mesmo snapshot, sem criar linhas extras.
+        """
+
+        sport_format = self._session.get(SportFormat, format_id)
+        if sport_format is None or not sport_format.active:
+            raise InvalidSportFormat("formato inexistente ou inativo")
+        played = self._session.scalar(
+            select(UserSportProfile.id).where(
+                UserSportProfile.user_id == user_id,
+                UserSportProfile.format_id == format_id,
+            )
+        )
+        if played is None:
+            raise MainFormatNotInProfile("formato fora do perfil do jogador")
+        profile = self._session.get(UserProfile, user_id)
+        if profile is None:
+            profile = UserProfile(user_id=user_id)
+            self._session.add(profile)
+        profile.main_format_id = format_id
         self._session.flush()
         return self.get_profile(user_id)
 
@@ -313,6 +384,13 @@ class ProfileService:
                     court_preference=court,
                 )
             )
+
+        profile = self._session.get(UserProfile, user_id)
+        if profile is not None and profile.main_format_id not in seen:
+            # O principal precisa continuar sendo um formato que o jogador tem.
+            # Sem isso, a leitura cairia num fallback silencioso e a escolha
+            # antiga ficaria como referência órfã no banco.
+            profile.main_format_id = None
 
         self._session.execute(delete(UserSportProfile).where(UserSportProfile.user_id == user_id))
         self._session.add_all(rows)

@@ -17,6 +17,7 @@ from app.modules.identity.clock import utcnow
 from app.modules.identity.sessions import AuthenticatedSession
 from app.modules.op.service import OpService
 from app.modules.profile.models import SportFormat
+from app.modules.profile.service import resolve_main_format_id
 from app.modules.ratings.engine import (
     DEFAULT_RATING,
     PLACEMENT_MATCHES,
@@ -88,11 +89,21 @@ def _format_or_404(session: Session, format_id: UUID) -> SportFormat:
 
 @router.get("/ratings/me", response_model=MyRatingResponse)
 def get_my_rating(
-    format_id: UUID,
     current: Annotated[AuthenticatedSession, Depends(get_current_session)],
     session: Annotated[Session, Depends(get_session)],
+    format_id: Annotated[UUID | None, Query()] = None,
 ) -> MyRatingResponse:
-    """Divisão e progresso do usuário, sem expor MMR bruto ou Trust Factor."""
+    """Divisão e progresso do usuário, sem expor MMR bruto ou Trust Factor.
+
+    Sem ``format_id`` explícito, usa o esporte principal do perfil (a escolha
+    ou o fallback determinístico). Sem formato nenhum, responde 409
+    ``main_format_not_set`` e o app precisa enviar ``format_id``.
+    """
+
+    if format_id is None:
+        format_id = resolve_main_format_id(session, current.user_id)
+    if format_id is None:
+        raise _error("main_format_not_set", status.HTTP_409_CONFLICT)
     _format_or_404(session, format_id)
     service = RatingService(session)
     moment = utcnow()
