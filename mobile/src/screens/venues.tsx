@@ -45,6 +45,7 @@ import {
   Page,
   Photo,
   PlayerRow,
+  Progress,
   Row,
   StateScreen,
   Textarea,
@@ -2954,22 +2955,8 @@ function MatchDetail() {
         </View>
 
         {matchElo.barPercent != null ? (
-          <View
-            style={{
-              height: 4,
-              borderRadius: 2,
-              backgroundColor: palette.line,
-              overflow: 'hidden',
-              marginTop: -2,
-            }}
-          >
-            <View
-              style={{
-                width: `${matchElo.barPercent}%`,
-                height: 4,
-                backgroundColor: palette.lime,
-              }}
-            />
+          <View style={{ marginTop: -2 }}>
+            <Progress value={matchElo.barPercent} height={4} trackColor={palette.line} />
           </View>
         ) : null}
 

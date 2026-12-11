@@ -18,6 +18,8 @@ export const duration = {
   base: 180,
   medium: 240,
   slow: 320,
+  /** Saída de navegação: 1/2–1/3 da entrada, nunca empata com ela. */
+  exit: 110,
 } as const;
 
 export const easing = {
@@ -160,6 +162,44 @@ export function useSelectionScale(selected: boolean): Animated.Value {
     animation.start();
     return () => animation.stop();
   }, [reduceMotion, selected, value]);
+
+  return value;
+}
+
+/**
+ * Razão 0..1 animada por `transform` (scaleX/scaleY), nunca por `width`/`height`.
+ *
+ * - No mount não anima: assume o valor atual (sem "encher a barra" toda visita).
+ * - Quando o dado muda, vai do valor anterior ao novo em `slow` (320 ms).
+ * - Com redução de movimento, salta direto para o novo valor.
+ *
+ * O chamador aplica `transformOrigin: 'left center'` / `'center top'` no
+ * elemento animado.
+ */
+export function useAnimatedRatio(ratio: number): Animated.Value {
+  const reduceMotion = useReducedMotion();
+  const target = Number.isFinite(ratio) ? Math.max(0, Math.min(1, ratio)) : 0;
+  const [value] = useState(() => new Animated.Value(target));
+  const previous = useRef(target);
+
+  useLayoutEffect(() => {
+    const from = previous.current;
+    previous.current = target;
+    if (reduceMotion || from === target) {
+      value.stopAnimation();
+      value.setValue(target);
+      return;
+    }
+    value.setValue(from);
+    const animation = Animated.timing(value, {
+      toValue: target,
+      duration: duration.slow,
+      easing: easing.standard,
+      useNativeDriver: true,
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [reduceMotion, target, value]);
 
   return value;
 }

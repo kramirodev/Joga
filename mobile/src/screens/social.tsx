@@ -116,6 +116,7 @@ import {
   LoadingState,
   Notice,
   Page,
+  Progress,
   Row,
   Seg,
   SegBtn,
@@ -4808,7 +4809,7 @@ function ClanRanking() {
         />
       </Field>
       {status === 'loading' ? (
-        <LoadingState label="Carregando ranking de clãs." variant="cards" />
+        <LoadingState label="Carregando ranking de clãs." variant="list" />
       ) : null}
       {status === 'error' ? (
         <StateScreen
@@ -5208,7 +5209,7 @@ function Ranking() {
 
       {tab === 'Jogadores' ? (
         status === 'loading' ? (
-          <LoadingState label="Carregando ranking." variant="cards" />
+          <LoadingState label="Carregando ranking." variant="list" />
         ) : status === 'error' ? (
           <StateScreen
             icon="wifi-off"
@@ -5301,22 +5302,8 @@ function Ranking() {
                         {`${elo.label} · ${item.matches} partidas`}
                       </Text>
                       {elo.barPercent != null ? (
-                        <View
-                          style={{
-                            marginTop: 4,
-                            height: 3,
-                            borderRadius: 2,
-                            backgroundColor: palette.line,
-                            overflow: 'hidden',
-                          }}
-                        >
-                          <View
-                            style={{
-                              width: `${elo.barPercent}%`,
-                              height: 3,
-                              backgroundColor: palette.lime,
-                            }}
-                          />
+                        <View style={{ marginTop: 4 }}>
+                          <Progress value={elo.barPercent} height={3} trackColor={palette.line} />
                         </View>
                       ) : null}
                     </View>
@@ -5338,7 +5325,7 @@ function Ranking() {
           </View>
         )
       ) : clanStatus === 'loading' ? (
-        <LoadingState label="Carregando ranking de clãs." variant="cards" />
+        <LoadingState label="Carregando ranking de clãs." variant="list" />
       ) : clanStatus === 'error' ? (
         <StateScreen
           icon="wifi-off"

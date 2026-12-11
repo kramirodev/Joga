@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
   AccessibilityInfo,
+  Animated,
   AppState,
   BackHandler,
   FlatList,
@@ -104,6 +105,7 @@ import {
   timeOnly,
 } from '../ui/datetime';
 import { Text } from '../ui/text';
+import { duration, easing, useReducedMotion } from '../ui/motion';
 import { tierLabel } from '../ui/TierEmblem';
 import { CardShareSheet, StoryShareCard } from '../ui/CardShareSheet';
 import { CardThemePicker } from '../ui/CardThemePicker';
@@ -170,6 +172,68 @@ function errorDetail(error: unknown): string {
   return 'Não foi possível concluir a ação.';
 }
 
+/**
+ * Sinal inline de missão concluída: um pulso curto no texto de XP, sem mover a
+ * linha e sem modal. Com redução de movimento o texto novo aparece direto.
+ */
+function MissionXp({
+  xp,
+  completed,
+  celebrated,
+}: {
+  xp: number;
+  completed: boolean;
+  celebrated: boolean;
+}) {
+  const { palette } = useTheme();
+  const reduceMotion = useReducedMotion();
+  const [pulse] = useState(() => new Animated.Value(1));
+
+  useEffect(() => {
+    if (!celebrated || reduceMotion) {
+      pulse.stopAnimation();
+      pulse.setValue(1);
+      return;
+    }
+    pulse.setValue(0.94);
+    const animation = Animated.sequence([
+      Animated.timing(pulse, {
+        toValue: 1.08,
+        duration: duration.fast,
+        easing: easing.enter,
+        useNativeDriver: true,
+      }),
+      Animated.timing(pulse, {
+        toValue: 1,
+        duration: duration.base,
+        easing: easing.enter,
+        useNativeDriver: true,
+      }),
+    ]);
+    animation.start();
+    return () => animation.stop();
+  }, [celebrated, pulse, reduceMotion]);
+
+  return (
+    <Animated.Text
+      numberOfLines={1}
+      adjustsFontSizeToFit
+      minimumFontScale={0.85}
+      accessibilityLiveRegion={celebrated ? 'polite' : 'none'}
+      style={{
+        fontSize: 12,
+        lineHeight: 16,
+        color: completed ? palette.limeDeep : palette.muted,
+        fontWeight: completed ? '800' : '400',
+        fontVariant: ['tabular-nums'],
+        transform: [{ scale: pulse }],
+      }}
+    >
+      {`${completed ? 'Concluída · ' : ''}+${xp} XP`}
+    </Animated.Text>
+  );
+}
+
 function Home() {
   const nav = useNav();
   const { palette } = useTheme();
@@ -179,6 +243,8 @@ function Home() {
     track,
     matches,
     missions,
+    missionDone,
+    ackMissionDone,
     hydrated,
     session,
     queue,
@@ -341,6 +407,15 @@ function Home() {
       <NotificationBell />
     </View>
   );
+  const missionCelebrated = !!mission && missionDone?.code === mission.code && mission.completed;
+  useEffect(() => {
+    if (!missionCelebrated) {
+      return;
+    }
+    const timer = setTimeout(() => ackMissionDone(), 1_600);
+    return () => clearTimeout(timer);
+  }, [ackMissionDone, missionCelebrated, missionDone?.id]);
+
   if (session && !hydrated) {
     return (
       <Page brandHeader rightNode={bellNode}>
@@ -622,9 +697,11 @@ function Home() {
               >
                 {`${Math.min(mission.progress, mission.target)} / ${mission.target}`}
               </Text>
-              <Text style={{ fontSize: 12, lineHeight: 16, color: palette.muted }}>
-                {`+${mission.xp_reward} XP`}
-              </Text>
+              <MissionXp
+                xp={mission.xp_reward}
+                completed={mission.completed}
+                celebrated={missionCelebrated}
+              />
             </View>
           ) : null}
         </Pressable>

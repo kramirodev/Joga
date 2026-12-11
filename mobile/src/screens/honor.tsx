@@ -138,7 +138,7 @@ export function HonorScreen() {
   if (loading) {
     return (
       <Page brandHeader title="Honrar jogadores">
-        <LoadingState label="Abrindo a partida." />
+        <LoadingState label="Abrindo a partida." variant="list" />
       </Page>
     );
   }
