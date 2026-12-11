@@ -334,7 +334,7 @@ class MercadoPagoAdapter:
                     "title": request.description[:256],
                     "quantity": 1,
                     "currency_id": "BRL",
-                    "unit_price": _amount_string(request.amount_cents),
+                    "unit_price": round(request.amount_cents / 100, 2),
                 }
             ],
             "external_reference": request.external_reference,

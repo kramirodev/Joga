@@ -313,7 +313,7 @@ def test_mercadopago_checkout_preference_has_no_card_data() -> None:
     assert captured["idempotency"] == "catalog_v2_season_pass:abc"
     payload = captured["payload"]
     assert isinstance(payload, dict)
-    assert payload["items"][0]["unit_price"] == "46.99"
+    assert payload["items"][0]["unit_price"] == 46.99
     assert payload["payment_methods"]["installments"] == 3
     assert payload["notification_url"] == "https://example.test/webhook"
     assert payload["back_urls"]["success"] == back_url
@@ -323,3 +323,49 @@ def test_mercadopago_checkout_preference_has_no_card_data() -> None:
         assert forbidden not in rendered
     assert result.preference_id == "PREF01"
     assert result.init_point.startswith("https://mercadopago.test/")
+
+
+def test_mercadopago_preference_uses_numeric_unit_price() -> None:
+    captured: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["path"] = request.url.path
+        captured["payload"] = json.loads(request.content)
+        return httpx.Response(
+            201,
+            json={
+                "id": "PREF-1",
+                "init_point": "https://mp.test/checkout/PREF-1",
+                "sandbox_init_point": "https://mp.test/sandbox/PREF-1",
+            },
+        )
+
+    client = httpx.Client(
+        base_url="https://api.mercadopago.test",
+        transport=httpx.MockTransport(handler),
+    )
+    adapter = MercadoPagoAdapter(
+        "TEST-TOKEN",
+        base_url="https://api.mercadopago.test",
+        notification_url="https://example.test/webhook",
+        timeout_seconds=5,
+        client=client,
+    )
+    adapter.create_checkout_preference(
+        CheckoutPreferenceRequest(
+            external_reference="season_pass:abc",
+            amount_cents=4250,
+            description="JOGA - Passe de Elite - temporada",
+            payer_email="test@example.com",
+            installments_max=1,
+            metadata={"kind": "season_pass"},
+            back_urls={"success": "https://example.test/back"},
+        )
+    )
+
+    assert captured["path"] == "/checkout/preferences"
+    payload = captured["payload"]
+    assert isinstance(payload, dict)
+    item = payload["items"][0]
+    assert item["unit_price"] == 42.5
+    assert isinstance(item["unit_price"], (int, float))
