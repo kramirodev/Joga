@@ -155,8 +155,8 @@ class OpEvent(Base):
     match_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("matches.id", ondelete="SET NULL"), nullable=True
     )
-    # ``placement``, ``ranked_match``, ``legend_enter``, ``legend_exit`` ou
-    # ``season_reset``.
+    # ``placement``, ``ranked_match``, ``no_show``, ``legend_enter``,
+    # ``legend_exit`` ou ``season_reset``.
     event_type: Mapped[str] = mapped_column(
         String(24), nullable=False, default="ranked_match", server_default="ranked_match"
     )

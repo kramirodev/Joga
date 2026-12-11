@@ -8,7 +8,9 @@ o delta e ``apply_carry`` aplica promoção/queda com o excedente.
 
 A fase C também mantém a Lenda (50 vagas por temporada/modalidade) e o reset
 trimestral. A fase D liga o hook da finalização de partida e do fechamento da
-temporada e expõe o ranking por OP. O no-show fica para a Q-70.
+temporada e expõe o ranking por OP. A Q-70 acrescenta o no-show: participante
+``no_show`` de partida ranqueada finalizada recebe uma derrota de OP uma única
+vez, sem OP positivo e sem duplicar as penalidades existentes de trust/honra.
 """
 
 from __future__ import annotations
@@ -45,16 +47,21 @@ from app.modules.op.progression import (
     select_legend_members,
 )
 from app.modules.profile.models import UserProfile
-from app.modules.ratings.engine import division_for
+from app.modules.ratings.engine import DEFAULT_RATING, division_for, expected_score
 from app.modules.ratings.models import RatingAccount, RatingEvent, SeasonPlacement
 from app.modules.season.models import Season
 from app.modules.season.service import SeasonNotFound, active_season
 
 EVENT_PLACEMENT = "placement"
 EVENT_RANKED = "ranked_match"
+EVENT_NO_SHOW = "no_show"
 EVENT_LEGEND_ENTER = "legend_enter"
 EVENT_LEGEND_EXIT = "legend_exit"
 EVENT_SEASON_RESET = "season_reset"
+
+# Eventos de resultado de uma partida; a idempotência cobre os três porque um
+# participante só pode estar em um dos estados (presente ou ausente).
+RESULT_EVENT_TYPES = (EVENT_PLACEMENT, EVENT_RANKED, EVENT_NO_SHOW)
 
 COROADO_ELO = "COROADO"
 COROADO_I_SUBDIVISION = 1
@@ -355,12 +362,16 @@ class OpService:
                 select(MatchParticipant)
                 .where(
                     MatchParticipant.match_id == match.id,
-                    MatchParticipant.status == "checked_in",
+                    MatchParticipant.status.in_(("checked_in", "no_show")),
                 )
                 .order_by(MatchParticipant.team, MatchParticipant.id)
             )
         )
-        if not participants:
+        present = [
+            participant for participant in participants if participant.status == "checked_in"
+        ]
+        absent = [participant for participant in participants if participant.status == "no_show"]
+        if not present:
             raise OpNotApplicable("partida sem presença")
 
         ratings = {
@@ -369,14 +380,15 @@ class OpService:
                 select(RatingEvent).where(RatingEvent.match_id == match.id)
             )
         }
-        eligible = [participant for participant in participants if participant.user_id in ratings]
+        eligible = [participant for participant in present if participant.user_id in ratings]
         if not eligible:
             raise OpNotApplicable("partida sem MMR aplicado")
 
         # Pré-validação sem escrita: um estado colocado sem elo é corrupção e
         # precisa abortar antes de qualquer evento, para que a finalização que
-        # ignora ``OpNotApplicable`` não persista OP parcial.
-        for participant in eligible:
+        # ignora ``OpNotApplicable`` não persista OP parcial. O no-show entra na
+        # trava mesmo sem MMR aplicado.
+        for participant in [*eligible, *absent]:
             state = self._session.get(
                 PlayerSeasonOp,
                 (participant.user_id, lobby.format_id, season.id),
@@ -393,7 +405,7 @@ class OpService:
                 select(OpEvent.id).where(
                     OpEvent.user_id == participant.user_id,
                     OpEvent.match_id == match.id,
-                    OpEvent.event_type.in_((EVENT_PLACEMENT, EVENT_RANKED)),
+                    OpEvent.event_type.in_(RESULT_EVENT_TYPES),
                 )
             )
             if existing is not None:
@@ -405,6 +417,34 @@ class OpService:
                 season=season,
                 match=match,
                 rating_event=ratings[participant.user_id],
+                moment=moment,
+            )
+            applied += 1
+
+        for participant in absent:
+            existing = self._session.scalar(
+                select(OpEvent.id).where(
+                    OpEvent.user_id == participant.user_id,
+                    OpEvent.match_id == match.id,
+                    OpEvent.event_type.in_(RESULT_EVENT_TYPES),
+                )
+            )
+            if existing is not None:
+                already += 1
+                continue
+            expected, mmr = self._no_show_baseline(
+                participant=participant,
+                present=present,
+                ratings=ratings,
+                format_id=lobby.format_id,
+            )
+            self._apply_no_show(
+                user_id=participant.user_id,
+                format_id=lobby.format_id,
+                season=season,
+                match=match,
+                expected=expected,
+                mmr=mmr,
                 moment=moment,
             )
             applied += 1
@@ -621,6 +661,116 @@ class OpService:
             expected=Decimal(str(rating_event.expected_score)),
             mmr_before=Decimal(str(rating_event.rating_before)),
             mmr_after=Decimal(str(rating_event.rating_after)),
+            created_at=moment,
+        )
+        self._session.add(event)
+        return event
+
+    def _no_show_baseline(
+        self,
+        *,
+        participant: MatchParticipant,
+        present: list[MatchParticipant],
+        ratings: dict[uuid.UUID, RatingEvent],
+        format_id: uuid.UUID,
+    ) -> tuple[float, float]:
+        """Probabilidade de vitória e MMR do ausente, sem evento de MMR.
+
+        O no-show não entra no Glicko-2, então não existe ``rating_event`` com a
+        probabilidade usada na partida. O MMR do jogador segue intacto e é lido
+        da conta; a probabilidade é calculada contra a média dos adversários
+        presentes com o mesmo ``expected_score`` do Glicko-2. Sem conta ou sem
+        adversário avaliado, usa-se ``p=0.5`` (derrota base de 40 OP).
+        """
+
+        account = self._session.scalar(
+            select(RatingAccount).where(
+                RatingAccount.user_id == participant.user_id,
+                RatingAccount.format_id == format_id,
+            )
+        )
+        mmr = account.rating if account is not None else DEFAULT_RATING
+        opponents = [
+            ratings[player.user_id]
+            for player in present
+            if player.team != participant.team and player.user_id in ratings
+        ]
+        if not opponents:
+            return 0.5, mmr
+        opponent_rating = sum(event.rating_before for event in opponents) / len(opponents)
+        opponent_deviation = sum(event.rating_deviation_before for event in opponents) / len(
+            opponents
+        )
+        return expected_score(mmr, opponent_rating, opponent_deviation), mmr
+
+    def _apply_no_show(
+        self,
+        *,
+        user_id: uuid.UUID,
+        format_id: uuid.UUID,
+        season: Season,
+        match: Match,
+        expected: float,
+        mmr: float,
+        moment: datetime,
+    ) -> OpEvent:
+        """Derrota de OP do ausente, uma vez por partida (§2.8).
+
+        O no-show nunca gera OP positivo: a fórmula de derrota é aplicada mesmo
+        quando a equipe dele venceu. Em colocação a derrota vale 0 OP e não
+        conta partida de colocação, porque o MMR/``season_placements`` não foi
+        aplicado; o evento fica registrado para auditoria e idempotência.
+        """
+
+        state = self._state_for(user_id, format_id, season.id, moment)
+        op_before = state.op
+        elo_before = state.elo
+        subdivision_before = state.subdivision
+        delta = 0
+        convergence: int | None = None
+
+        if state.placed_at is not None:
+            if state.elo is None:
+                raise OpNotApplicable("estado colocado sem elo")
+            outcome = delta_for(
+                expected=expected,
+                result="LOSS",
+                mmr=mmr,
+                elo=state.elo,
+                subdivision=state.subdivision,
+            )
+            position = apply_carry(
+                elo=state.elo,
+                subdivision=state.subdivision,
+                op=state.op,
+                delta=outcome.delta,
+            )
+            delta = outcome.delta
+            convergence = outcome.convergence
+            state.elo = position.elo
+            state.subdivision = position.subdivision
+            state.op = position.op
+
+        state.updated_at = moment
+        event = OpEvent(
+            user_id=user_id,
+            format_id=format_id,
+            season_id=season.id,
+            match_id=match.id,
+            event_type=EVENT_NO_SHOW,
+            delta=delta,
+            op_before=op_before,
+            op_after=state.op,
+            elo_before=elo_before,
+            elo_after=state.elo,
+            subdivision_before=subdivision_before,
+            subdivision_after=state.subdivision,
+            convergence=convergence,
+            in_legend_after=state.lenda,
+            expected=Decimal(str(expected)),
+            mmr_before=Decimal(str(mmr)),
+            # O MMR do ausente não é alterado; antes e depois são iguais.
+            mmr_after=Decimal(str(mmr)),
             created_at=moment,
         )
         self._session.add(event)
@@ -849,6 +999,7 @@ class OpService:
 __all__ = [
     "EVENT_LEGEND_ENTER",
     "EVENT_LEGEND_EXIT",
+    "EVENT_NO_SHOW",
     "EVENT_PLACEMENT",
     "EVENT_RANKED",
     "EVENT_SEASON_RESET",
