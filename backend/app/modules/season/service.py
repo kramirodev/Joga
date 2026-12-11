@@ -207,11 +207,17 @@ def close_expired_season(session: Session, now: datetime | None = None) -> Seaso
     """Fecha a temporada vencida e abre a do trimestre seguinte.
 
     O reset da divisão é suave: o rating interno persiste e a nova temporada
-    começa com contagem de colocação zerada (ADR 0045 §1.6).
+    começa com contagem de colocação zerada (ADR 0045 §1.6). Desde a fase D do
+    OP (ADR 0092 §2.7), o mesmo fechamento aplica a regressão de 25% do MMR e
+    zera o OP da nova temporada, sem apagar o histórico.
     """
 
     moment = now or utcnow()
-    active = session.scalars(select(Season).where(Season.status == "active")).all()
+    # A trava serializa dois workers de fechamento e conversa com a trava de
+    # temporada usada pela finalização de partida (OpService.apply_match).
+    active = list(
+        session.scalars(select(Season).where(Season.status == "active").with_for_update())
+    )
     expired = [item for item in active if ensure_utc(item.ends_at) <= moment]
     if not expired:
         return None
@@ -221,6 +227,15 @@ def close_expired_season(session: Session, now: datetime | None = None) -> Seaso
     seed_season_track(session, following)
     session.flush()
     _record_season_closed(session, closed, following, moment)
+    # Import local: o serviço de OP lê a temporada ativa deste módulo.
+    from app.modules.op.service import OpService
+
+    OpService(session).reset_season(
+        previous_season_id=closed.id,
+        season_id=following.id,
+        now=moment,
+    )
+    session.flush()
     return following
 
 

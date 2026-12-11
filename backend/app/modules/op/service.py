@@ -7,8 +7,8 @@ Iniciado IV com 0 OP. Depois da colocação, a fórmula de ``progression`` calcu
 o delta e ``apply_carry`` aplica promoção/queda com o excedente.
 
 A fase C também mantém a Lenda (50 vagas por temporada/modalidade) e o reset
-trimestral. A chamada à finalização de partida (hook), o no-show e a leitura
-pública por OP ficam para as fases seguintes.
+trimestral. A fase D liga o hook da finalização de partida e do fechamento da
+temporada e expõe o ranking por OP. O no-show fica para a Q-70.
 """
 
 from __future__ import annotations
@@ -17,10 +17,12 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
+from typing import Any
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.modules.identity.clock import ensure_utc, utcnow
 from app.modules.matches.models import Match, MatchParticipant
@@ -28,18 +30,23 @@ from app.modules.matches.service import MatchNotFound
 from app.modules.matchmaking.models import Lobby
 from app.modules.op.models import OpEvent, PlayerSeasonOp
 from app.modules.op.progression import (
+    ELO_ORDER,
     INICIAL_ELO,
     INICIAL_SUBDIVISION,
     LENDA_ELO,
     LENDA_MIN_OP,
     PLACEMENT_MATCHES,
+    SUBDIVISIONS_PER_ELO,
     LegendCandidate,
     apply_carry,
     delta_for,
     mmr_after_reset,
+    ordinal_for_elo,
     select_legend_members,
 )
-from app.modules.ratings.models import RatingAccount, RatingEvent
+from app.modules.profile.models import UserProfile
+from app.modules.ratings.engine import division_for
+from app.modules.ratings.models import RatingAccount, RatingEvent, SeasonPlacement
 from app.modules.season.models import Season
 from app.modules.season.service import SeasonNotFound, active_season
 
@@ -55,6 +62,24 @@ COROADO_I_SUBDIVISION = 1
 
 class OpNotApplicable(Exception):
     """Partida ou situação que não gera OP."""
+
+
+def _ordinal_expression() -> ColumnElement[int]:
+    """Ordinal do degrau em SQL (0 = Iniciado IV … 16 = Lenda).
+
+    ``elo`` nulo (colocação) resulta em ``NULL``; o chamador decide o valor de
+    ordenação (aqui, sempre depois de qualquer degrau real).
+    """
+    base = case(
+        (PlayerSeasonOp.elo == ELO_ORDER[0], 0),
+        (PlayerSeasonOp.elo == ELO_ORDER[1], 1),
+        (PlayerSeasonOp.elo == ELO_ORDER[2], 2),
+        (PlayerSeasonOp.elo == ELO_ORDER[3], 3),
+        (PlayerSeasonOp.elo == LENDA_ELO, 4),
+        else_=None,
+    )
+    subdivision = func.coalesce(4 - PlayerSeasonOp.subdivision, 0)
+    return base * SUBDIVISIONS_PER_ELO + subdivision
 
 
 @dataclass(frozen=True)
@@ -97,6 +122,20 @@ class OpSnapshot:
         return max(0, PLACEMENT_MATCHES - self.placement_matches)
 
 
+@dataclass(frozen=True)
+class OpLeaderboardRow:
+    """Linha do ranking por OP; nunca carrega MMR, RD ou volatilidade."""
+
+    user_id: uuid.UUID
+    display_name: str | None
+    division: str
+    matches_played: int
+    op: int
+    elo: str | None
+    subdivision: int | None
+    in_legend: bool
+
+
 class OpService:
     """Aplica OP uma única vez por partida/usuário."""
 
@@ -136,6 +175,141 @@ class OpService:
             placed_at=state.placed_at,
             in_legend=state.lenda,
         )
+
+    def leaderboard(
+        self,
+        format_id: uuid.UUID,
+        *,
+        limit: int,
+        offset: int,
+        now: datetime | None = None,
+    ) -> tuple[list[OpLeaderboardRow], int]:
+        """Ranking da temporada ativa ordenado pelo degrau e pelo OP (§2.11).
+
+        Só entra quem completou a colocação da temporada. Quem ainda não tem
+        linha de OP (dados anteriores à fase D) permanece listado no fim, com
+        ``op=0`` e a divisão legada derivada do MMR; nada de MMR vai à resposta.
+        Sem temporada ativa não existe OP: o chamador usa a leitura legada.
+        """
+        if limit <= 0 or offset < 0:
+            raise ValueError("paginação inválida")
+        season = self._season(ensure_utc(now or utcnow()))
+        if season is None:
+            return [], 0
+
+        def joined(statement: Any) -> Any:
+            return statement.join(
+                SeasonPlacement,
+                SeasonPlacement.user_id == RatingAccount.user_id,
+            ).outerjoin(
+                PlayerSeasonOp,
+                and_(
+                    PlayerSeasonOp.user_id == RatingAccount.user_id,
+                    PlayerSeasonOp.format_id == format_id,
+                    PlayerSeasonOp.season_id == season.id,
+                ),
+            )
+
+        filters = (
+            RatingAccount.format_id == format_id,
+            SeasonPlacement.season_id == season.id,
+            SeasonPlacement.matches_played >= PLACEMENT_MATCHES,
+        )
+        ordinal = func.coalesce(_ordinal_expression(), -1)
+        op_column = func.coalesce(PlayerSeasonOp.op, 0)
+        rows_statement = joined(
+            select(
+                RatingAccount,
+                UserProfile.display_name,
+                SeasonPlacement.matches_played,
+                PlayerSeasonOp,
+            ).outerjoin(UserProfile, UserProfile.user_id == RatingAccount.user_id)
+        ).where(*filters)
+        rows_statement = (
+            rows_statement.order_by(
+                ordinal.desc(),
+                op_column.desc(),
+                RatingAccount.user_id,
+            )
+            .limit(limit)
+            .offset(offset)
+        )
+        total = int(
+            self._session.scalar(
+                joined(select(func.count()).select_from(RatingAccount)).where(*filters)
+            )
+            or 0
+        )
+
+        entries: list[OpLeaderboardRow] = []
+        for account, display_name, matches, state in self._session.execute(rows_statement):
+            elo = state.elo if state is not None else None
+            entries.append(
+                OpLeaderboardRow(
+                    user_id=account.user_id,
+                    display_name=display_name,
+                    division=elo if elo is not None else division_for(account.rating, matches),
+                    matches_played=matches,
+                    op=state.op if state is not None else 0,
+                    elo=elo,
+                    subdivision=state.subdivision if state is not None else None,
+                    in_legend=bool(state.lenda) if state is not None else False,
+                )
+            )
+        return entries, total
+
+    def position_for(
+        self,
+        user_id: uuid.UUID,
+        format_id: uuid.UUID,
+        *,
+        now: datetime | None = None,
+    ) -> int | None:
+        """Posição no ranking por OP; ``None`` enquanto a colocação não termina."""
+        season = self._season(ensure_utc(now or utcnow()))
+        if season is None:
+            return None
+        state = self._session.get(PlayerSeasonOp, (user_id, format_id, season.id))
+        placement = self._session.get(SeasonPlacement, (user_id, season.id))
+        if (
+            state is None
+            or state.placed_at is None
+            or state.elo is None
+            or placement is None
+            or placement.matches_played < PLACEMENT_MATCHES
+        ):
+            return None
+        my_ordinal = ordinal_for_elo(state.elo, state.subdivision)
+        ordinal = func.coalesce(_ordinal_expression(), -1)
+        op_column = func.coalesce(PlayerSeasonOp.op, 0)
+        higher = self._session.scalar(
+            select(func.count())
+            .select_from(RatingAccount)
+            .join(SeasonPlacement, SeasonPlacement.user_id == RatingAccount.user_id)
+            .outerjoin(
+                PlayerSeasonOp,
+                and_(
+                    PlayerSeasonOp.user_id == RatingAccount.user_id,
+                    PlayerSeasonOp.format_id == format_id,
+                    PlayerSeasonOp.season_id == season.id,
+                ),
+            )
+            .where(
+                RatingAccount.format_id == format_id,
+                SeasonPlacement.season_id == season.id,
+                SeasonPlacement.matches_played >= PLACEMENT_MATCHES,
+                or_(
+                    ordinal > my_ordinal,
+                    and_(ordinal == my_ordinal, op_column > state.op),
+                    and_(
+                        ordinal == my_ordinal,
+                        op_column == state.op,
+                        RatingAccount.user_id < user_id,
+                    ),
+                ),
+            )
+        )
+        return int(higher or 0) + 1
 
     def apply_match(
         self,
@@ -198,6 +372,19 @@ class OpService:
         eligible = [participant for participant in participants if participant.user_id in ratings]
         if not eligible:
             raise OpNotApplicable("partida sem MMR aplicado")
+
+        # Pré-validação sem escrita: um estado colocado sem elo é corrupção e
+        # precisa abortar antes de qualquer evento, para que a finalização que
+        # ignora ``OpNotApplicable`` não persista OP parcial.
+        for participant in eligible:
+            state = self._session.get(
+                PlayerSeasonOp,
+                (participant.user_id, lobby.format_id, season.id),
+                with_for_update=True,
+                populate_existing=True,
+            )
+            if state is not None and state.placed_at is not None and state.elo is None:
+                raise OpNotApplicable("estado colocado sem elo")
 
         applied = 0
         already = 0
@@ -666,6 +853,7 @@ __all__ = [
     "EVENT_RANKED",
     "EVENT_SEASON_RESET",
     "OpApplicationResult",
+    "OpLeaderboardRow",
     "OpNotApplicable",
     "OpService",
     "OpSnapshot",
