@@ -58,6 +58,11 @@ class RankingEntry(BaseModel):
     avatar_url: str | None
     division: str
     matches_played: int
+    # Leitura por OP (ADR 0092 §2.11): degrau visível e vaga de Lenda.
+    op: int
+    elo: str | None
+    subdivision: int | None
+    in_legend: bool
 
 
 class RankingResponse(BaseModel):
@@ -92,7 +97,8 @@ def get_my_rating(
     service = RatingService(session)
     moment = utcnow()
     season = service.current_season(moment)
-    snapshot = OpService(session).read(current.user_id, format_id, now=moment)
+    op_service = OpService(session)
+    snapshot = op_service.read(current.user_id, format_id, now=moment)
     account = service.account_for(current.user_id, format_id)
     placed = service.placement_matches(current.user_id, season.id) if season is not None else 0
     if account is None:
@@ -119,6 +125,12 @@ def get_my_rating(
 
     effective_matches = placed if season is not None else account.matches_played
     progress_data = division_progress(account.rating, effective_matches)
+    position = op_service.position_for(current.user_id, format_id, now=moment)
+    if position is None:
+        position = service.position_for(
+            account,
+            season_id=season.id if season is not None else None,
+        )
     return MyRatingResponse(
         format_id=format_id,
         algorithm_version=account.algorithm_version,
@@ -133,7 +145,7 @@ def get_my_rating(
             if progress_data["next_division"] is not None
             else None
         ),
-        position=service.position_for(account, season_id=season.id if season is not None else None),
+        position=position,
         matches_played=effective_matches,
         last_rated_at=account.last_rated_at,
         op=snapshot.op,
@@ -154,25 +166,53 @@ def get_ranking(
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> RankingResponse:
-    """Top de jogadores colocados por formato, sem MMR bruto."""
+    """Top de jogadores colocados, ordenado por degrau e OP; sem MMR bruto."""
     _format_or_404(session, format_id)
-    rows, total = RatingService(session).leaderboard(
-        format_id,
-        limit=limit,
-        offset=offset,
-    )
-    avatars = avatar_urls_for(session, [account.user_id for account, _, _ in rows])
-    entries = [
-        RankingEntry(
-            position=offset + index + 1,
-            user_id=account.user_id,
-            display_name=display_name,
-            avatar_url=avatars.get(account.user_id),
-            division=division_for(account.rating, matches),
-            matches_played=matches,
+    moment = utcnow()
+    rating_service = RatingService(session)
+    entries: list[RankingEntry]
+    if rating_service.current_season(moment) is None:
+        # Fora de temporada não existe OP; mantém a leitura legada por MMR.
+        rows, total = rating_service.leaderboard(format_id, limit=limit, offset=offset)
+        avatars = avatar_urls_for(session, [account.user_id for account, _, _ in rows])
+        entries = [
+            RankingEntry(
+                position=offset + index + 1,
+                user_id=account.user_id,
+                display_name=display_name,
+                avatar_url=avatars.get(account.user_id),
+                division=division_for(account.rating, matches),
+                matches_played=matches,
+                op=0,
+                elo=None,
+                subdivision=None,
+                in_legend=False,
+            )
+            for index, (account, display_name, matches) in enumerate(rows)
+        ]
+    else:
+        op_rows, total = OpService(session).leaderboard(
+            format_id,
+            limit=limit,
+            offset=offset,
+            now=moment,
         )
-        for index, (account, display_name, matches) in enumerate(rows)
-    ]
+        avatars = avatar_urls_for(session, [row.user_id for row in op_rows])
+        entries = [
+            RankingEntry(
+                position=offset + index + 1,
+                user_id=row.user_id,
+                display_name=row.display_name,
+                avatar_url=avatars.get(row.user_id),
+                division=row.division,
+                matches_played=row.matches_played,
+                op=row.op,
+                elo=row.elo,
+                subdivision=row.subdivision,
+                in_legend=row.in_legend,
+            )
+            for index, row in enumerate(op_rows)
+        ]
     return RankingResponse(
         format_id=format_id,
         algorithm_version=ALGORITHM_VERSION,

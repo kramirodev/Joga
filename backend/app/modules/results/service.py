@@ -17,6 +17,7 @@ from app.modules.identity.clock import ensure_utc, utcnow
 from app.modules.matches.models import Match, MatchParticipant
 from app.modules.matches.service import MatchNotFound, MatchService, transition
 from app.modules.matchmaking.models import Lobby
+from app.modules.op.service import OpNotApplicable, OpService
 from app.modules.profile.models import Sport, SportFormat, UserProfile
 from app.modules.ratings.service import RatingService
 from app.modules.referrals.service import qualify_for_finalized_match
@@ -45,7 +46,7 @@ from app.modules.results.policy import (
     format_allows_draw,
     quorum_for,
 )
-from app.modules.season.models import XpEvent
+from app.modules.season.models import Season, XpEvent
 from app.modules.season.service import (
     SeasonNotFound,
     active_season,
@@ -336,7 +337,10 @@ class ResultsService:
         """Aplica o MMR do modo do lobby na mesma transação da finalização.
 
         Partida de lobby fechado é sempre casual e não entra na distribuição de
-        MMR (ADR 0081); o resultado fica só no histórico da partida.
+        MMR (ADR 0081); o resultado fica só no histórico da partida. Partida
+        ranqueada também aplica o OP na mesma transação (ADR 0092 §2.9): erro
+        real de OP desfaz a finalização inteira, enquanto uma situação que não
+        gera OP (sem temporada, sem presença) não impede o resultado.
         """
         if match.closed_lobby_id is not None:
             return
@@ -345,9 +349,39 @@ class ResultsService:
             return
         service = RatingService(self._session)
         if lobby.mode == "ranked":
+            # Mesma ordem do fechamento trimestral (temporada → conta de
+            # rating → estado de OP): sem isso, uma finalização concorrente
+            # com o fechamento poderia formar ciclo de espera.
+            self._lock_active_season(moment)
             service.apply_match(match.id, now=moment)
+            self._apply_op(match, moment)
         elif lobby.mode == "casual":
             service.apply_casual_match(match.id, now=moment)
+
+    def _lock_active_season(self, moment: datetime) -> None:
+        """Trava a temporada ativa antes do MMR; ausência de temporada é no-op."""
+        try:
+            season = active_season(self._session, moment)
+        except SeasonNotFound:
+            return
+        self._session.get(
+            Season,
+            season.id,
+            with_for_update=True,
+            populate_existing=True,
+        )
+
+    def _apply_op(self, match: Match, moment: datetime) -> None:
+        """Opera o OP do resultado ranqueado já com o MMR aplicado.
+
+        ``OpNotApplicable`` é a resposta esperada para partida sem temporada,
+        sem presença ou sem MMR; nesses casos o resultado continua válido e
+        nada é escrito. Qualquer outra falha sobe e desfaz a transação.
+        """
+        try:
+            OpService(self._session).apply_match(match.id, now=moment)
+        except OpNotApplicable:
+            return
 
     def _award_season_result(self, match: Match, moment: datetime) -> None:
         """XP de vitória e streak no resultado confirmado (ADR 0043 §3 e §4).

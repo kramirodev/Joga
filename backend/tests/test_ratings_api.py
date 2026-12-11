@@ -136,7 +136,7 @@ def test_player_card_shows_division_and_position(
     assert "trust" not in body
 
 
-def test_ranking_orders_by_mmr_and_excludes_provisional(
+def test_ranking_orders_by_op_and_excludes_provisional(
     client: TestClient,
     db_session: Session,
 ) -> None:
@@ -157,6 +157,32 @@ def test_ranking_orders_by_mmr_and_excludes_provisional(
         matches_played=2,
         display_name="Provisória",
     )
+    season = _active_season(db_session)
+    placed_at = datetime(2026, 11, 6, tzinfo=UTC)
+    db_session.add_all(
+        [
+            PlayerSeasonOp(
+                user_id=high_user,
+                format_id=sport_format.id,
+                season_id=season.id,
+                elo="INICIADO",
+                subdivision=4,
+                op=10,
+                placement_matches=5,
+                placed_at=placed_at,
+            ),
+            PlayerSeasonOp(
+                user_id=low_user,
+                format_id=sport_format.id,
+                season_id=season.id,
+                elo="COMPETIDOR",
+                subdivision=4,
+                op=90,
+                placement_matches=5,
+                placed_at=placed_at,
+            ),
+        ]
+    )
     db_session.commit()
 
     response = api.get(
@@ -167,10 +193,13 @@ def test_ranking_orders_by_mmr_and_excludes_provisional(
     assert response.status_code == 200
     body = response.json()
     assert body["total"] == 2
-    assert [entry["display_name"] for entry in body["entries"]] == ["Alta", "Baixa"]
+    # Ordenação por degrau/OP, não por MMR: "Baixa" tem MMR menor e OPl maior.
+    assert [entry["display_name"] for entry in body["entries"]] == ["Baixa", "Alta"]
     assert [entry["position"] for entry in body["entries"]] == [1, 2]
-    assert body["entries"][0]["division"] == "LENDA"
-    assert body["entries"][1]["division"] == "CAMPEAO"
+    assert body["entries"][0]["division"] == "COMPETIDOR"
+    assert body["entries"][0]["op"] == 90
+    assert body["entries"][1]["division"] == "INICIADO"
+    assert body["entries"][1]["op"] == 10
     assert "rating" not in body["entries"][0]
 
 

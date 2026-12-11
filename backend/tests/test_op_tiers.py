@@ -484,15 +484,16 @@ def test_season_reset_regresses_mmr_and_zeroes_new_season_op(db_session: Session
 
     following = close_expired_season(db_session, now=RESET_AT)
     assert following is not None
+    # O fechamento já executa o reset (fase D); repetir não duplica nada.
     result = OpService(db_session).reset_season(
         previous_season_id=closed.id,
         season_id=following.id,
         now=RESET_AT + timedelta(minutes=1),
     )
     assert result.players == 3
-    assert result.resets == 3
-    assert result.states_created == 3
-    assert result.already_applied is False
+    assert result.resets == 0
+    assert result.states_created == 0
+    assert result.already_applied is True
 
     db_session.refresh(first)
     db_session.refresh(second)
@@ -566,11 +567,13 @@ def test_season_reset_is_idempotent(db_session: Session) -> None:
         now=RESET_AT + timedelta(minutes=1),
     )
 
-    assert first.resets == 1
+    assert first.resets == 0
     assert second.resets == 0
+    assert first.already_applied is True
     assert second.already_applied is True
     db_session.refresh(account)
     assert account.rating == pytest.approx(1875)
+    assert close_expired_season(db_session, now=RESET_AT) is None
     assert (
         db_session.scalar(
             select(func.count())
