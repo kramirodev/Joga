@@ -39,9 +39,11 @@ import {
   type LobbyCreateFailure,
 } from '../state/lobbies';
 import { activeLobbyIdForInvite, lobbyInviteErrorCopy } from '../state/lobbyInvites';
+import { matchOriginLabel } from '../state/matchOrigin';
 import { trailSummary } from '../state/trailSummary';
 import { BETA_COURT_MODAL_ID } from '../state/betaCourt';
 import { useActiveInterval } from '../state/useActiveInterval';
+import { useClosedLobbyName } from '../state/useClosedLobbyName';
 import { IdentityBadge } from '../ui/IdentityBadge';
 import { ChatEmoteBody, ChatEmotePicker } from '../ui/ChatEmotePicker';
 import { chatEmoteOptions, emoteToken } from '../ui/emote';
@@ -769,6 +771,7 @@ function LobbyDetail() {
   }, [matchId, session]);
   const current = match ?? matches.find((item) => item.id === matchId) ?? null;
   const grouped = teams(current);
+  const closedLobbyName = useClosedLobbyName(session?.accessToken, current?.closed_lobby_id);
   const lobbyId = typeof nav.params.lobbyId === 'string' ? nav.params.lobbyId : current?.lobby_id;
   const start = current ? new Date(current.scheduled_start_at) : null;
   const cancel = async () => {
@@ -785,7 +788,7 @@ function LobbyDetail() {
   };
   return (
     <Page brandHeader>
-      <Kicker>Partida · futebol 5x5</Kicker>
+      <Kicker>{matchOriginLabel(current, closedLobbyName)}</Kicker>
       <Card tone="ink">
         <Row between>
           <Badge tone="lime">CONFIRMADA</Badge>
@@ -2196,6 +2199,12 @@ function ProfileMe() {
     level: progress?.level ?? null,
     qualifier,
     seasonLabel,
+    op: rating?.op ?? null,
+    elo: rating?.elo ?? null,
+    subdivision: rating?.subdivision ?? null,
+    inPlacement: rating ? (rating.in_placement ?? null) : false,
+    placementMatchesPlayed: rating?.placement_matches_played ?? null,
+    inLegend: rating?.in_legend ?? null,
     divisionProgress: rating && !rating.provisional ? rating.progress : null,
     record,
     wins: stats?.totals.wins ?? null,
@@ -2566,6 +2575,12 @@ function ProfileOther() {
     level: isSelf ? (progress?.level ?? null) : publicCard.level,
     qualifier: isSelf ? selfQualifier : publicCard.qualifier,
     seasonLabel: isSelf ? seasonLabelFor() : publicCard.seasonLabel,
+    op: isSelf ? (selfRating?.op ?? null) : null,
+    elo: isSelf ? (selfRating?.elo ?? null) : null,
+    subdivision: isSelf ? (selfRating?.subdivision ?? null) : null,
+    inPlacement: isSelf ? (selfRating ? (selfRating.in_placement ?? null) : false) : null,
+    placementMatchesPlayed: isSelf ? (selfRating?.placement_matches_played ?? null) : null,
+    inLegend: isSelf ? (selfRating?.in_legend ?? null) : null,
     divisionProgress: isSelf
       ? selfRating && !selfRating.provisional
         ? selfRating.progress

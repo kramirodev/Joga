@@ -2,7 +2,7 @@ import { Image, Pressable, View, useWindowDimensions } from 'react-native';
 
 import type { VisualCatalog, VisualIdentity } from '../api/types';
 import { useTheme } from '../state/context';
-import { eloFromProgress } from '../state/elo';
+import { eloForDivision, eloFromProgress } from '../state/elo';
 import { canEditProfileCard } from '../state/profileEdit';
 import { Card } from './kit';
 import { Icon } from './icons';
@@ -11,6 +11,7 @@ import { InsigniaMark } from './InsigniaMark';
 import {
   profileCardBadgeSummary,
   profileCardChrome,
+  profileCardEloBlock,
   profileCardHeightForWidth,
   profileCardMetrics,
   profileCardSeasonBadge,
@@ -35,6 +36,16 @@ export type ProfileCardData = {
   level: number | null;
   qualifier: string | null;
   seasonLabel: string | null;
+  /** OP da temporada; ausente = não exibir o número no bloco do elo. */
+  op?: number | null;
+  /** Elo canônico do servidor; ausente = usar `qualifier` como fallback. */
+  elo?: string | null;
+  /** 1 = I … 4 = IV, como o servidor devolve; ausente = não montar subdivisão. */
+  subdivision?: number | null;
+  /** Colocação canônica do servidor; ausente = inferir só pelo qualificador. */
+  inPlacement?: boolean | null;
+  placementMatchesPlayed?: number | null;
+  inLegend?: boolean | null;
   /** `progress` 0..1 da divisão; ausente = não inventar subdivisão. */
   divisionProgress?: number | null;
   /** Número do bloco de recorde (hoje, total de partidas). */
@@ -154,15 +165,23 @@ export function ProfileCard({
     textShadowRadius: 6,
   };
   const eloSource = data.qualifier ?? data.tier;
-  const eloDisplay = eloFromProgress(
-    eloSource,
-    data.divisionProgress,
-    (data.qualifier ?? '').toUpperCase() === 'PROVISÓRIO',
-  );
+  const provisionalFromQualifier = (data.qualifier ?? '').toUpperCase() === 'PROVISÓRIO';
+  const eloDisplay = eloFromProgress(eloSource, data.divisionProgress, provisionalFromQualifier);
   // Como no perfil próprio: com elo canônico mostra "COMPETIDOR III"; sem elo
-  // (provisório ou contrato incompleto) mostra "SEM COLOCAÇÃO".
-  const placementLabel = eloDisplay.elo ? eloDisplay.label : 'SEM COLOCAÇÃO';
-  const eloArtKey = eloDisplay.elo ?? eloKeyForTier(data.qualifier) ?? eloKeyForTier(data.tier);
+  // (provisório ou contrato incompleto) mostra "EM COLOCAÇÃO"/"SEM COLOCAÇÃO".
+  const eloBlock = profileCardEloBlock({
+    fallbackLabel: eloDisplay.elo ? eloDisplay.label : 'SEM COLOCAÇÃO',
+    elo: data.elo,
+    subdivision: data.subdivision,
+    op: data.op,
+    inPlacement: data.inPlacement ?? provisionalFromQualifier,
+    placementMatchesPlayed: data.placementMatchesPlayed,
+    inLegend: data.inLegend,
+  });
+  const placementLabel = eloBlock.title;
+  const serverEloKey = data.inLegend === true ? 'lenda' : eloForDivision(data.elo);
+  const eloArtKey =
+    serverEloKey ?? eloDisplay.elo ?? eloKeyForTier(data.qualifier) ?? eloKeyForTier(data.tier);
   const tagText = data.tag && data.tag !== '—' ? `#${data.tag}` : '';
   const levelLine = data.level != null ? `Nível ${data.level}` : '';
   const clanLine = data.clanName && data.clanName !== '—' ? data.clanName : '';
@@ -188,6 +207,9 @@ export function ProfileCard({
     presence: data.presence,
   });
   const eloBlockLabel = data.isSelf === false ? 'ELO' : 'SEU ELO';
+  const eloBlockAccessibility = `${eloBlockLabel}: ${placementLabel}${
+    eloBlock.op && eloBlock.op !== '—' ? ` · ${eloBlock.op} OP` : ''
+  }`;
   const emblem = (
     <PlayerAvatar
       size={EMBLEM_SIZE}
@@ -747,7 +769,7 @@ export function ProfileCard({
               overflow: 'hidden',
             }}
             accessible
-            accessibilityLabel={`${eloBlockLabel}: ${placementLabel}`}
+            accessibilityLabel={eloBlockAccessibility}
           >
             <View
               pointerEvents="none"
@@ -820,6 +842,45 @@ export function ProfileCard({
                   {placementLabel}
                 </Text>
               </View>
+              {eloBlock.op != null ? (
+                <View style={{ alignItems: 'flex-end', flexShrink: 0 }}>
+                  <Text
+                    numberOfLines={1}
+                    maxFontSizeMultiplier={1}
+                    style={[
+                      artShadow,
+                      {
+                        fontFamily: displayFamily,
+                        fontSize: ELO_TITLE,
+                        lineHeight: ELO_TITLE + 2,
+                        color: artText,
+                        fontVariant: ['tabular-nums'],
+                        includeFontPadding: false,
+                      },
+                    ]}
+                  >
+                    {eloBlock.op}
+                  </Text>
+                  <Text
+                    numberOfLines={1}
+                    maxFontSizeMultiplier={1}
+                    style={[
+                      artShadow,
+                      {
+                        fontSize: KICKER_SIZE - 1,
+                        lineHeight: KICKER_SIZE + 1,
+                        fontWeight: '800',
+                        letterSpacing: 1.2,
+                        textTransform: 'uppercase',
+                        color: artMuted,
+                        includeFontPadding: false,
+                      },
+                    ]}
+                  >
+                    OP
+                  </Text>
+                </View>
+              ) : null}
             </View>
           </View>
 

@@ -5,6 +5,7 @@ import {
   PROFILE_CARD_ASPECT_RATIO,
   profileCardBadgeSummary,
   profileCardChrome,
+  profileCardEloBlock,
   profileCardHeightForWidth,
   profileCardMetrics,
   profileCardSeasonBadge,
@@ -77,4 +78,75 @@ test('resumo de insígnias vazio tem o texto privado exato', () => {
   assert.equal(profileCardBadgeSummary(0, 0), 'Nenhuma insígnia equipada');
   assert.equal(profileCardBadgeSummary(1, 1), '1 insígnia conquistada');
   assert.equal(profileCardBadgeSummary(null, 2), '2 insígnias equipadas');
+});
+
+test('bloco do elo usa o estado do servidor: elo + subdivisão e OP', () => {
+  const base = {
+    fallbackLabel: 'SEM COLOCAÇÃO',
+    inPlacement: false,
+    placementMatchesPlayed: 0,
+    inLegend: false,
+  };
+  assert.deepEqual(profileCardEloBlock({ ...base, elo: 'INICIADO', subdivision: 4, op: 0 }), {
+    title: 'INICIADO IV',
+    op: '0',
+  });
+  assert.deepEqual(profileCardEloBlock({ ...base, elo: 'COMPETIDOR', subdivision: 3, op: 45 }), {
+    title: 'COMPETIDOR III',
+    op: '45',
+  });
+  assert.deepEqual(profileCardEloBlock({ ...base, elo: 'COROADO', subdivision: 1, op: 100 }), {
+    title: 'COROADO I',
+    op: '100',
+  });
+  assert.deepEqual(profileCardEloBlock({ ...base, elo: 'LENDA', subdivision: null, op: 130 }), {
+    title: 'LENDA',
+    op: '130',
+  });
+  assert.deepEqual(
+    profileCardEloBlock({ ...base, elo: 'COROADO', subdivision: 1, op: 130, inLegend: true }),
+    { title: 'LENDA', op: '130' },
+  );
+});
+
+test('colocação mostra N/5 e não inventa OP', () => {
+  const base = {
+    fallbackLabel: 'SEM COLOCAÇÃO',
+    elo: null,
+    subdivision: null,
+    op: 0,
+    inPlacement: true,
+    inLegend: false,
+  };
+  assert.deepEqual(profileCardEloBlock({ ...base, placementMatchesPlayed: 2 }), {
+    title: 'EM COLOCAÇÃO (2/5)',
+    op: '—',
+  });
+  assert.deepEqual(profileCardEloBlock({ ...base, placementMatchesPlayed: null }), {
+    title: 'EM COLOCAÇÃO',
+    op: '—',
+  });
+  assert.deepEqual(profileCardEloBlock({ ...base, placementMatchesPlayed: 9 }), {
+    title: 'EM COLOCAÇÃO (5/5)',
+    op: '—',
+  });
+});
+
+test('sem estado novo cai no rótulo legado e não mostra OP', () => {
+  const base = {
+    elo: null,
+    subdivision: null,
+    op: null,
+    inPlacement: false,
+    placementMatchesPlayed: null,
+    inLegend: null,
+  };
+  assert.deepEqual(profileCardEloBlock({ ...base, fallbackLabel: 'COMPETIDOR II' }), {
+    title: 'COMPETIDOR II',
+    op: null,
+  });
+  assert.deepEqual(profileCardEloBlock({ ...base, fallbackLabel: '' }), {
+    title: 'SEM COLOCAÇÃO',
+    op: null,
+  });
 });

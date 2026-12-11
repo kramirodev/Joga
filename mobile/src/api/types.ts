@@ -303,7 +303,10 @@ export type MatchParticipant = {
 
 export type MatchSummary = {
   id: string;
-  lobby_id: string;
+  /** Lobby de matchmaking; nulo quando a partida nasceu de um lobby fechado. */
+  lobby_id: string | null;
+  /** Vínculo da partida casual criada por lobby fechado; exclusivo com `lobby_id`. */
+  closed_lobby_id: string | null;
   state: string;
   scheduled_start_at: string;
   scheduled_end_at: string;
@@ -327,6 +330,16 @@ export type MyRating = {
   position: number | null;
   matches_played: number;
   last_rated_at: string | null;
+  /** OP da temporada; leitura pública nunca inclui MMR, RD ou volatilidade. */
+  op: number;
+  /** Elo canônico do servidor; nulo durante a colocação. */
+  elo: string | null;
+  /** 1 = I, 2 = II, 3 = III, 4 = IV; nulo na colocação e em Lenda. */
+  subdivision: number | null;
+  in_placement: boolean;
+  placement_matches_played: number;
+  in_legend: boolean;
+  placed_at: string | null;
 };
 
 export type RankingEntry = {

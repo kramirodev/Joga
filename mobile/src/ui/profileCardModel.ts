@@ -1,3 +1,4 @@
+import { ELO_LABEL, eloForDivision } from '../state/elo.ts';
 import { cardThemeName } from './themes.ts';
 
 /**
@@ -39,6 +40,58 @@ export function profileCardSeasonBadge(seasonLabel: string | null | undefined): 
 /** Rodapé do card: nome do tema atual, inclusive `sem-arte`. */
 export function profileCardThemeLabel(themeId: string | null | undefined): string {
   return cardThemeName(themeId).toUpperCase();
+}
+
+const SUBDIVISION_LABELS: Record<number, string> = { 1: 'I', 2: 'II', 3: 'III', 4: 'IV' };
+const PLACEMENT_MATCHES_TOTAL = 5;
+
+export type ProfileCardEloBlock = {
+  /** "COMPETIDOR III", "LENDA" ou "EM COLOCAÇÃO (N/5)". */
+  title: string;
+  /** Número de OP como texto; `—` na colocação e `null` quando não veio. */
+  op: string | null;
+};
+
+/**
+ * Bloco "SEU ELO": usa o estado canônico do servidor (`elo`, `subdivision`,
+ * `in_legend`, `in_placement`, `op`) e só recorre ao rótulo legado quando o
+ * contrato novo não veio. Nunca deriva OP de MMR/RD nem subdivisão de progresso.
+ */
+export function profileCardEloBlock(input: {
+  fallbackLabel: string | null | undefined;
+  elo: string | null | undefined;
+  subdivision: number | null | undefined;
+  op: number | null | undefined;
+  inPlacement: boolean | null | undefined;
+  placementMatchesPlayed: number | null | undefined;
+  inLegend: boolean | null | undefined;
+}): ProfileCardEloBlock {
+  const inPlacement = input.inPlacement === true;
+  let title: string;
+  if (inPlacement) {
+    const played =
+      input.placementMatchesPlayed != null && Number.isFinite(input.placementMatchesPlayed)
+        ? Math.max(0, Math.min(PLACEMENT_MATCHES_TOTAL, Math.trunc(input.placementMatchesPlayed)))
+        : null;
+    title = played != null ? `EM COLOCAÇÃO (${played}/5)` : 'EM COLOCAÇÃO';
+  } else if (input.inLegend === true) {
+    title = 'LENDA';
+  } else {
+    const key = eloForDivision(input.elo);
+    const subdivision =
+      input.subdivision != null ? SUBDIVISION_LABELS[Math.trunc(input.subdivision)] : null;
+    if (key) {
+      title = subdivision && key !== 'lenda' ? `${ELO_LABEL[key]} ${subdivision}` : ELO_LABEL[key];
+    } else {
+      title = input.fallbackLabel?.trim() || 'SEM COLOCAÇÃO';
+    }
+  }
+  const op = inPlacement
+    ? '—'
+    : input.op != null && Number.isFinite(input.op)
+      ? String(Math.trunc(input.op))
+      : null;
+  return { title, op };
 }
 
 /** Resumo de insígnias da variante `own`. */
@@ -92,9 +145,7 @@ export function profileCardChrome(
 export type ProfileCardMetric = {
   label: string;
   value: string;
-};
-
-/**
+}; /**
  * Três colunas do card. Valor ausente vira "Vazio"; não derivamos vitórias de
  * sequência nem preenchemos presença que o contrato não devolveu.
  */
