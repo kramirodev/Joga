@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import logging
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -12,6 +13,24 @@ from typing import Any, Protocol
 import httpx
 
 from app.core.config import Settings, get_settings
+
+logger = logging.getLogger("joga.payments")
+
+
+def _mp_cause_codes(response: httpx.Response) -> str:
+    """Codigos de causa do erro do Mercado Pago, sem corpo nem PII."""
+
+    try:
+        data = response.json()
+    except ValueError:
+        return ""
+    causes = data.get("cause") or []
+    codes = [
+        str(item.get("code")) for item in causes if isinstance(item, dict) and item.get("code")
+    ]
+    if codes:
+        return ",".join(codes)
+    return str(data.get("error") or "")
 
 
 class PspError(Exception):
@@ -315,7 +334,15 @@ class MercadoPagoAdapter:
         try:
             response = self._client.post("/v1/orders", json=payload, headers=headers)
             response.raise_for_status()
+        except httpx.HTTPStatusError as exc:
+            logger.warning(
+                "mercadopago order status=%s causes=%s",
+                exc.response.status_code,
+                _mp_cause_codes(exc.response),
+            )
+            raise PspUnavailable("falha ao criar ordem no Mercado Pago") from exc
         except httpx.HTTPError as exc:
+            logger.warning("mercadopago order transport=%s", type(exc).__name__)
             raise PspUnavailable("falha ao criar ordem no Mercado Pago") from exc
         try:
             return _parse_order(response.json(), request)
@@ -353,7 +380,15 @@ class MercadoPagoAdapter:
         try:
             response = self._client.post("/checkout/preferences", json=payload, headers=headers)
             response.raise_for_status()
+        except httpx.HTTPStatusError as exc:
+            logger.warning(
+                "mercadopago preference status=%s causes=%s",
+                exc.response.status_code,
+                _mp_cause_codes(exc.response),
+            )
+            raise PspUnavailable("falha ao criar preference no Mercado Pago") from exc
         except httpx.HTTPError as exc:
+            logger.warning("mercadopago preference transport=%s", type(exc).__name__)
             raise PspUnavailable("falha ao criar preference no Mercado Pago") from exc
         try:
             raw = response.json()
