@@ -1,4 +1,4 @@
-"""Testes do adaptador Mercado Pago e da assinatura de webhook (Fase 14A)."""
+﻿"""Testes do adaptador Mercado Pago e da assinatura de webhook (Fase 14A)."""
 
 from __future__ import annotations
 
@@ -231,7 +231,7 @@ def test_webhook_signature_round_trip() -> None:
     timestamp = "1700000000"
     request_id = "req-1"
     data_id = "ORD01"
-    manifest = f"id:{data_id.lower()};request-id:{request_id};ts:{timestamp};"
+    manifest = f"id:{data_id};request-id:{request_id};ts:{timestamp};"
     signature = hmac.new(secret.encode(), manifest.encode(), hashlib.sha256).hexdigest()
 
     assert verify_webhook_signature(
