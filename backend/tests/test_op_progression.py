@@ -14,10 +14,12 @@ from app.modules.matches.models import Match, MatchParticipant
 from app.modules.matchmaking.models import Lobby
 from app.modules.op.models import OpEvent, PlayerSeasonOp
 from app.modules.op.progression import (
+    apply_carry,
     delta_for,
     gain_for,
     mmr_ordinal,
     ordinal_for_elo,
+    placement_position,
 )
 from app.modules.op.service import OpNotApplicable, OpService
 from app.modules.profile.models import SportFormat
@@ -244,10 +246,58 @@ def test_ordinals_follow_iv_to_i_then_next_elo() -> None:
     assert mmr_ordinal(1800) == 16  # Lenda
 
 
+@pytest.mark.parametrize(
+    ("mmr", "expected"),
+    [
+        # Piso: abaixo de 1000 MMR a divisão é limitada a Iniciado IV.
+        (0, ("INICIADO", 4)),
+        (999, ("INICIADO", 4)),
+        (1000, ("INICIADO", 4)),
+        # Faixa Iniciado: 50 MMR por subdivisão, IV → I.
+        (1049, ("INICIADO", 4)),
+        (1050, ("INICIADO", 3)),
+        (1100, ("INICIADO", 2)),
+        (1150, ("INICIADO", 1)),
+        (1199, ("INICIADO", 1)),
+        # Cortes de elo: o limite inferior pertence à primeira subdivisão (IV).
+        (1200, ("COMPETIDOR", 4)),
+        (1249, ("COMPETIDOR", 4)),
+        (1250, ("COMPETIDOR", 3)),
+        (1300, ("COMPETIDOR", 2)),
+        (1350, ("COMPETIDOR", 1)),
+        (1400, ("CAMPEAO", 4)),
+        (1450, ("CAMPEAO", 3)),
+        (1500, ("CAMPEAO", 2)),
+        (1550, ("CAMPEAO", 1)),
+        (1600, ("COROADO", 4)),
+        (1649, ("COROADO", 4)),
+        # Teto da colocação: de 1650 em diante nunca passa de Coroado III.
+        (1650, ("COROADO", 3)),
+        (1700, ("COROADO", 3)),
+        (1799, ("COROADO", 3)),
+        (1800, ("COROADO", 3)),
+        (2500, ("COROADO", 3)),
+    ],
+)
+def test_placement_position_maps_mmr_with_floor_and_ceiling(
+    mmr: float,
+    expected: tuple[str, int],
+) -> None:
+    assert placement_position(mmr) == expected
+
+
+def test_placement_position_uses_floor_at_non_integer_boundaries() -> None:
+    # O mapping usa piso inteiro (// 50), sem arredondar para cima.
+    assert placement_position(1249.99) == ("COMPETIDOR", 4)
+    assert placement_position(1250.0) == ("COMPETIDOR", 3)
+    assert placement_position(1649.99) == ("COROADO", 4)
+    assert placement_position(1650.0) == ("COROADO", 3)
+
+
 # -- colocação ------------------------------------------------------------
 
 
-def test_five_ranked_matches_complete_placement_at_iniciado_iv(db_session: Session) -> None:
+def test_five_ranked_matches_complete_placement_by_mmr(db_session: Session) -> None:
     _, sport_format = make_format(db_session, team_size=1)
     users = [make_user(db_session), make_user(db_session)]
 
@@ -268,16 +318,127 @@ def test_five_ranked_matches_complete_placement_at_iniciado_iv(db_session: Sessi
     final_match = add_ranked_match(db_session, users, sport_format)
     play(db_session, final_match)
 
+    final_rating = db_session.scalar(
+        select(RatingEvent).where(
+            RatingEvent.match_id == final_match.id,
+            RatingEvent.user_id == users[0],
+        )
+    )
+    assert final_rating is not None
+    expected_position = placement_position(final_rating.rating_after)
+    assert expected_position[0] != "LENDA"
+
     placed = state_for(db_session, users[0], sport_format.id)
     assert placed is not None
     assert placed.placement_matches == 5
-    assert placed.elo == "INICIADO"
-    assert placed.subdivision == 4
+    assert (placed.elo, placed.subdivision) == expected_position
+    assert placed.elo is not None
+    assert placed.subdivision in (1, 2, 3, 4)
     assert placed.op == 0
     assert placed.placed_at == AT
 
     # A colocação não reaplica promoção/queda: todos os eventos valem 0.
     assert all(event.delta == 0 for event in events_for(db_session, final_match.id))
+    final_event = db_session.scalar(
+        select(OpEvent).where(
+            OpEvent.match_id == final_match.id,
+            OpEvent.user_id == users[0],
+        )
+    )
+    assert final_event is not None
+    assert final_event.event_type == "placement"
+    assert (final_event.elo_after, final_event.subdivision_after) == expected_position
+
+    # Reexecutar a 5ª partida não duplica evento nem reposiciona o jogador.
+    again = OpService(db_session).apply_match(final_match.id, now=AT)
+    assert again.applied == 0
+    assert again.already_applied is True
+    db_session.refresh(placed)
+    assert (placed.elo, placed.subdivision) == expected_position
+    assert placed.placement_matches == 5
+    assert placed.placed_at is not None
+    assert len(events_for(db_session, final_match.id)) == 2
+    assert (
+        db_session.scalar(
+            select(func.count())
+            .select_from(OpEvent)
+            .where(
+                OpEvent.match_id == final_match.id,
+                OpEvent.user_id == users[0],
+                OpEvent.event_type == "placement",
+            )
+        )
+        == 1
+    )
+
+
+@pytest.mark.parametrize(
+    ("mmr_after", "expected"),
+    [
+        (900.0, ("INICIADO", 4)),
+        (1249.0, ("COMPETIDOR", 4)),
+        (1250.0, ("COMPETIDOR", 3)),
+        (1650.0, ("COROADO", 3)),
+        (1799.0, ("COROADO", 3)),
+        (1800.0, ("COROADO", 3)),
+        (1900.0, ("COROADO", 3)),
+    ],
+)
+def test_fifth_placement_maps_rating_after_to_elo(
+    db_session: Session,
+    mmr_after: float,
+    expected: tuple[str, int],
+) -> None:
+    """A 5ª partida lê o MMR após a partida, não o estado fixo anterior."""
+
+    _, sport_format = make_format(db_session, team_size=1)
+    users = [make_user(db_session), make_user(db_session)]
+    target = users[0]
+    db_session.add(
+        PlayerSeasonOp(
+            user_id=target,
+            format_id=sport_format.id,
+            season_id=active_season_id(db_session),
+            elo=None,
+            subdivision=None,
+            op=0,
+            placement_matches=4,
+            placed_at=None,
+        )
+    )
+    db_session.flush()
+
+    match = add_ranked_match(db_session, users, sport_format)
+    RatingService(db_session).apply_match(match.id, now=AT)
+    rating = db_session.scalar(
+        select(RatingEvent).where(
+            RatingEvent.match_id == match.id,
+            RatingEvent.user_id == target,
+        )
+    )
+    assert rating is not None
+    rating.rating_after = mmr_after
+    db_session.flush()
+
+    OpService(db_session).apply_match(match.id, now=AT)
+
+    placed = state_for(db_session, target, sport_format.id)
+    assert placed is not None
+    assert (placed.elo, placed.subdivision) == expected
+    assert placed.op == 0
+    assert placed.placement_matches == 5
+    assert placed.placed_at is not None
+    event = db_session.scalar(
+        select(OpEvent).where(
+            OpEvent.match_id == match.id,
+            OpEvent.user_id == target,
+        )
+    )
+    assert event is not None
+    assert event.event_type == "placement"
+    assert (event.elo_after, event.subdivision_after) == expected
+    assert event.mmr_after is not None
+    assert float(event.mmr_after) == pytest.approx(mmr_after)
 
 
 def test_ranked_match_after_placement_applies_formula(db_session: Session) -> None:
@@ -285,6 +446,19 @@ def test_ranked_match_after_placement_applies_formula(db_session: Session) -> No
     users = [make_user(db_session), make_user(db_session)]
     for _ in range(5):
         play(db_session, add_ranked_match(db_session, users, sport_format))
+
+    placed = state_for(db_session, users[0], sport_format.id)
+    assert placed is not None
+    assert placed.elo is not None
+    assert placed.subdivision is not None
+
+    loser_placed = state_for(db_session, users[1], sport_format.id)
+    assert loser_placed is not None
+    assert loser_placed.elo is not None
+    assert loser_placed.subdivision is not None
+    loser_elo = loser_placed.elo
+    loser_subdivision = loser_placed.subdivision
+    assert loser_placed.op == 0
 
     winner, loser = users
     match = add_ranked_match(db_session, users, sport_format, result="TEAM_1")
@@ -296,6 +470,12 @@ def test_ranked_match_after_placement_applies_formula(db_session: Session) -> No
             RatingEvent.user_id == winner,
         )
     )
+    loser_rating = db_session.scalar(
+        select(RatingEvent).where(
+            RatingEvent.match_id == match.id,
+            RatingEvent.user_id == loser,
+        )
+    )
     winner_event = db_session.scalar(
         select(OpEvent).where(OpEvent.match_id == match.id, OpEvent.user_id == winner)
     )
@@ -303,6 +483,7 @@ def test_ranked_match_after_placement_applies_formula(db_session: Session) -> No
         select(OpEvent).where(OpEvent.match_id == match.id, OpEvent.user_id == loser)
     )
     assert winner_rating is not None
+    assert loser_rating is not None
     assert winner_event is not None
     assert loser_event is not None
 
@@ -310,8 +491,8 @@ def test_ranked_match_after_placement_applies_formula(db_session: Session) -> No
         expected=winner_rating.expected_score,
         result=winner_rating.result,
         mmr=winner_rating.rating_before,
-        elo="INICIADO",
-        subdivision=4,
+        elo=placed.elo,
+        subdivision=placed.subdivision,
     )
     assert winner_event.event_type == "ranked_match"
     assert winner_event.delta == expected.delta
@@ -319,12 +500,32 @@ def test_ranked_match_after_placement_applies_formula(db_session: Session) -> No
     assert winner_event.expected is not None
     assert winner_event.mmr_before is not None
 
-    # Derrota com piso em Iniciado IV: nunca exibe OP negativo.
+    # Derrota: a fórmula é a mesma e o carry nunca deixa OP negativo. Quem está
+    # acima de Iniciado IV pode descer um degrau levando o excedente.
+    expected_loss = delta_for(
+        expected=loser_rating.expected_score,
+        result=loser_rating.result,
+        mmr=loser_rating.rating_before,
+        elo=loser_elo,
+        subdivision=loser_subdivision,
+    )
+    expected_loser_position = apply_carry(
+        elo=loser_elo,
+        subdivision=loser_subdivision,
+        op=0,
+        delta=expected_loss.delta,
+    )
+    assert loser_event.delta == expected_loss.delta
     assert loser_event.delta <= 0
-    assert loser_event.op_after == 0
+    assert loser_event.op_after == expected_loser_position.op
+    assert loser_event.op_after >= 0
     loser_state = state_for(db_session, loser, sport_format.id)
     assert loser_state is not None
-    assert loser_state.op == 0
+    assert (loser_state.elo, loser_state.subdivision) == (
+        expected_loser_position.elo,
+        expected_loser_position.subdivision,
+    )
+    assert loser_state.op == expected_loser_position.op
 
 
 def test_placed_loss_consumes_op_and_never_goes_below_zero(db_session: Session) -> None:
